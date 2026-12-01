@@ -58,7 +58,7 @@ zero-initialised globals need no startup code.
 Keep a targeted program small: exercise the one path a change touched (one
 wide multiply, one shift loop, one memcmp), not a whole application. Runs
 cost real time: the simulator steps each microinstruction in JavaScript.
-Commit useful programs to `llvm/utils/cpu6/cenree/programs/`.
+Keep useful programs in `llvm/utils/cpu6/cenree/programs/`.
 
 ## 2. Open the page
 
@@ -86,7 +86,7 @@ Built-in browser tools (`mcp__Claude_Browser__*`):
 ```
 
 Bring-up baseline (2026-11-30, hosted v0.23, the backend as of
-`cpu6-cleanup/phase-B`, `-O2`). Several `run.js` calls can go in one
+`23.x-cpu6` at `a9438640`, `-O2`). Several `run.js` calls can go in one
 `javascript_tool` call, joined into an array:
 
 | Program | Image bytes | Instructions | Microcycles | Console |
@@ -100,7 +100,7 @@ Bring-up baseline (2026-11-30, hosted v0.23, the backend as of
   and every expected memory value.
 - `microcycles` is the whole run from the entry point to the `HLT`.
   This is the number a codegen change must not increase. Record it before
-  and after the change, in the commit message.
+  and after the change, in the change summary.
 - `console` is the MUX0 output with bit 7 stripped (`putchar` sends
   `'\n'` as CR LF).
 - `window.__log` holds `[next PC, cc, cycles]` for every instruction of

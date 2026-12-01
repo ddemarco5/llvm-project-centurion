@@ -11,15 +11,17 @@ description: >-
 
 # CPU6 build
 
-There is one Visual Studio 2022 tree, `build\`, at the root of the checkout
-you are working in (a worktree has its own; `/build*` is gitignored). It
+There is one Visual Studio 2022 tree, `build\`, at the root of the main
+checkout `C:\Users\Dominic\Desktop\llvm-project-centurion` (`/build*` is
+gitignored). It
 builds LLVM with Clang and lld enabled as projects, so `clang.exe` and
 `ld.lld.exe` sit next to `llc.exe` and link the same freshly built
 `LLVMCPU6*.lib`. The `llvm/utils/cpu6` scripts use `$env:CPU6_BUILD` if set,
 else `<checkout>\build`.
 
 **Configure with `-DCMAKE_INTERMEDIATE_DIR_STRATEGY=SHORT`** (CMake 4.2+).
-A Claude worktree path is about 100 characters before `build\` starts. With
+It is not strictly needed in the main checkout, but keep it: under a deeper
+path (a git worktree is about 100 characters before `build\` starts), with
 the default `<target>.dir` intermediate directories, clang's deepest object
 (`...\clangScalableStaticAnalysisSourceTransformation.dir\Release\SARIFTransformationReportFormat.obj`)
 is 261 characters, over MSVC's 260 limit. `cl.exe` then fails with

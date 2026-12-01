@@ -15,7 +15,7 @@ A read-only audit also found real bugs.
 
 **Decisions from the user:**
 - **Private fork.** Keep the generic `orderFrameObjectsForCorrectness` PEI hook. No upstream-style mandates.
-- **Bugs first.** Fix the bugs in their own commits, each with a regression test, before any refactor.
+- **Bugs first.** Fix each bug as its own reviewable change with a regression test, before any refactor.
 - **Output may change, but must never get worse.** Every step must emit code that is *at least as good* (size, instruction count, spills) as before. A cleanup that simplifies the source but emits worse code is rejected.
 - **Build trees must be rebuilt.** `build/`, `build-clang/` and `build-lld/` were deleted to save disk space.
 
@@ -23,8 +23,8 @@ A read-only audit also found real bugs.
 
 ## Ground rules for every agent (read before any phase)
 
-1. **One worktree, sequential phases.** Most phases touch the same files (`CPU6ISelLowering.*`, `CPU6InstrInfo.td`), and disk space only allows one set of build trees. Run phases one after another on a chain of branches: `cpu6-cleanup/phase-N`, each based on the previous, one PR per phase into `23.x-cpu6`. One commit per numbered task (e.g. `[CPU6] 4.3: share compare-to-branch helper`).
-2. **Read the skills.** After Phase B they live in `.claude/skills/cpu6-*`. Before then, use the main checkout's `.cursor/skills/`. Use `cpu6-build` for incremental rebuilds (always `--config Release -- /p:BuildProjectReferences=false`), `cpu6-tests` for lit, `cpu6-asm-listing` for spill counting, and `cpu6-architecture` / `cpu6-cenree-validation` before touching any instruction semantics. Microcode is the authority.
+1. **Main checkout, sequential phases, user commits.** Work directly in `C:\Users\Dominic\Desktop\llvm-project-centurion` on `23.x-cpu6`. No git worktrees, no new branches, no commits or pushes: the user reviews the uncommitted changes and commits/pushes from their GitHub GUI. Most phases touch the same files (`CPU6ISelLowering.*`, `CPU6InstrInfo.td`), so do the phases in order. Keep each numbered task a separately reviewable change, and suggest a commit title for it (e.g. `[CPU6] 4.3: share compare-to-branch helper`). Stop after a phase (or a natural batch of tasks) for review.
+2. **Read the skills.** They live in `.claude/skills/cpu6-*`. Use `cpu6-build` for incremental rebuilds (always `--config Release -- /p:BuildProjectReferences=false`), `cpu6-tests` for lit, `cpu6-asm-listing` for spill counting, and `cpu6-architecture` / `cpu6-cenree-validation` before touching any instruction semantics. Microcode is the authority.
 3. **Tests before and after every task:**
    ```
    python build\Release\bin\llvm-lit.py -v llvm\test\CodeGen\CPU6 llvm\test\MC\CPU6
@@ -33,31 +33,31 @@ A read-only audit also found real bugs.
    ```
 4. **Codegen quality gate** (Phase B.4 builds the tool). After each task, run `python llvm\utils\cpu6\codegen-metrics.py compare llvm\utils\cpu6\baselines\codegen.json`.
    - **Hard fail** if any function's byte size, instruction count, or Folded Spill + Reload count increases. Fix it, or drop the change.
-   - A justified exception (e.g. a correctness fix) needs a note in the commit message and an updated baseline.
+   - A justified exception (e.g. a correctness fix) needs a note in the change summary and an updated baseline.
    - Improvements are welcome. Refresh the baseline at the end of each phase.
 5. **NFC tasks** (marked **[NFC]**) must produce byte-identical `.s` across the whole corpus. Diff, don't eyeball.
 6. **Targeted emulator checks.** Emulator runs are slow, so there is no full-corpus run. Any task that significantly changes codegen or restructures lowering gets a run of the change itself. That covers anything that changes `.s` output, instruction semantics, flags, bignum/block lowering, custom inserters or calling convention: all of Phase 0, 2.5, 3.3, 4.1–4.3, 4.9, and all of Phase 6.
    - Write or reuse a **small, targeted** program in `llvm/utils/cpu6/cenree/programs/` that exercises exactly the changed path, e.g. one bignum `mul` for 0.1, or one shift loop for 4.2.
    - Build it with `image.py` and run it via `cpu6-cenree-browser`, before and after the change.
-   - Record in the commit message: pass, and the microcycles before → after. The result must stay correct, and the cycle count must not get worse.
+   - Report in the change summary: pass, and the microcycles before → after. The result must stay correct, and the cycle count must not get worse.
    - **[NFC]** tasks with a byte-identical `diff-asm` need no emulator run.
 7. **Encoding-only tasks** (TableGen formats) must produce identical encodings. Phase B.5 adds a record-dump check for that: same opcodes, `Inst` bits, `Size`, `AsmString`, and Defs/Uses per record. A record rename is only allowed when it is listed in the task.
-8. **No CHECK-line churn for its own sake.** CPU6 tests are hand-written; `update_llc_test_checks.py` has no CPU6 support. Update CHECK lines only when output intentionally changes, and say why in the commit.
+8. **No CHECK-line churn for its own sake.** CPU6 tests are hand-written; `update_llc_test_checks.py` has no CPU6 support. Update CHECK lines only when output intentionally changes, and say why in the change summary.
 
 ---
 
 ## Phase B: bring up the build and the safety nets
 
-> **Status: done** on branch `cpu6-cleanup/phase-B` (2026-11-30). Phase 0 starts from there.
+> **Status: done**, merged into `23.x-cpu6` as PR #12 (2026-11-30). Phase 0 starts from there.
 > - **Build:** a single combined tree in `build\`, configured with `CMAKE_INTERMEDIATE_DIR_STRATEGY=SHORT`. The configure line is in the `cpu6-build` skill.
 > - **Lit:** all suites green; see `llvm/utils/cpu6/KNOWN_FAILURES.md`.
 > - **Baselines:** `llvm/utils/cpu6/baselines/codegen.json` (113 units, 1116 functions) and `baselines/td-encodings.json` (770 records).
 > - **Emulator:** the four bring-up programs pass in hosted CenREE (v0.23); their cycle counts are in the `cpu6-cenree-browser` skill.
-> - **For NFC diffs:** before starting a task, run `codegen-metrics.py snapshot <tmp.json> --asm-dir build\cpu6-asm-baseline` on that phase's starting commit.
+> - **For NFC diffs:** before starting a task, run `codegen-metrics.py snapshot <tmp.json> --asm-dir build\cpu6-asm-baseline` before touching any code.
 
 | # | Task | Done when |
 |---|---|---|
-| B.1 | **Configure one combined tree** `build\` in the cleanup worktree (`/build*` is gitignored), with `CMAKE_INTERMEDIATE_DIR_STRATEGY=SHORT` (otherwise one clang object path overflows MSVC's 260-character limit under a worktree path): VS 2022 x64 `-T host=x64`, `LLVM_ENABLE_PROJECTS=clang;lld`, `LLVM_TARGETS_TO_BUILD=` (empty), `LLVM_EXPERIMENTAL_TARGETS_TO_BUILD=CPU6`, assertions ON, `LLVM_ENABLE_DIA_SDK=OFF`. (This replaces the old three-tree `build`/`build-clang`/`build-lld` layout: `clang.exe`, `ld.lld.exe` and `llvm-lit.py` all sit in `build\Releasein`.) Exact commands are in the `cpu6-build` skill. | Tree builds; lit runs. **Done.** |
+| B.1 | **Configure one combined tree** `build\` in the main checkout (`/build*` is gitignored), with `CMAKE_INTERMEDIATE_DIR_STRATEGY=SHORT` (otherwise one clang object path overflows MSVC's 260-character limit under a worktree path): VS 2022 x64 `-T host=x64`, `LLVM_ENABLE_PROJECTS=clang;lld`, `LLVM_TARGETS_TO_BUILD=` (empty), `LLVM_EXPERIMENTAL_TARGETS_TO_BUILD=CPU6`, assertions ON, `LLVM_ENABLE_DIA_SDK=OFF`. (This replaces the old three-tree `build`/`build-clang`/`build-lld` layout: `clang.exe`, `ld.lld.exe` and `llvm-lit.py` all sit in `build\Releasein`.) Exact commands are in the `cpu6-build` skill. | Tree builds; lit runs. **Done.** |
 | B.2 | **Green baseline.** Run every suite in ground rule 3. Record any pre-existing failures in `llvm/utils/cpu6/KNOWN_FAILURES.md` rather than fixing them here. | Suites run; failures listed. |
 | B.3 | **Port all eight skills into the repo.** The Cursor skills sit untracked in the main checkout's `.cursor/skills/`, so agents in worktrees cannot see them. Copy them to `.claude/skills/cpu6-*/SKILL.md` and commit them, then fix each one:<br>• `cpu6-project`: test list says `llvm/test/tools/llvm-cpu6-ld`; it is now `lld/test/ELF/cpu6-*.s`. Add `llvm/utils/cpu6/` and the webCenREE checkout to the paths.<br>• `cpu6-build`: build paths are relative to the cleanup worktree. Add the `build-lld` configure line (with the DIA preload) and a pointer to `cpu6-cenree-browser` for building emulator images.<br>• `cpu6-tests`: replace the `llvm-cpu6-ld` suite with lld's `cpu6-*` tests (`ld.lld -m elf32cpu6 -T lld/ELF/cpu6.ld --image-base=0x100`). Add the metrics gate (B.4), the TableGen dump (B.5) and the targeted emulator-run rule (ground rule 6).<br>• `cpu6-asm-listing`: its front-matter `name: cpu6-asm-profile` must match the folder name.<br>• `cpu6-cenree-browser`: ported to Claude's built-in browser and the repo harness (B.6).<br>• `cpu6-cenree-validation`: keep; check that its pointer to `cpu6-cenree-browser` still resolves.<br>• `cpu6-architecture`, `cpu6-mmu`: carry over unchanged, checking the paths.<br>`.cursor/rules/` is empty, so nothing to port there. | Eight skills under `.claude/skills/`. No `llvm-cpu6-ld`, `cursor-ide-browser`, or `browser_cdp` references remain. |
 | B.4 | **Write `llvm/utils/cpu6/codegen-metrics.py`.** Corpus: every `llvm/test/CodeGen/CPU6/*.ll` at the `-O` level on its RUN lines plus `-O2`; `clang/test/CodeGen/CPU6/*.c` at `-O0/-O2/-Os`; `cent_stdlibs/*.c`; the compiler-rt float and double builtin sets listed in `cpu6-build`. Per function it records: byte size (from `llc -filetype=obj` + `llvm-nm -S`), instruction count, and Folded Spill/Reload counts (from `-S`, per the `cpu6-asm-listing` rules). Subcommands: `snapshot out.json`, `compare base.json` (prints regressions, exit 1 on any), and `diff-asm base_dir` for NFC checks. | Snapshot taken at Phase B tip and committed as the Phase-0 baseline. |
@@ -65,7 +65,7 @@ A read-only audit also found real bugs.
 | B.7 | **Emulator bring-up only.** Create `llvm/utils/cpu6/cenree/programs/` with 2-3 tiny self-checking C programs, compiled at `-O2` through clang and linked with `crt0.s`:<br>• add two numbers and store the sum to a result buffer<br>• a call with arguments plus a return value<br>• a short counted loop<br>Each writes its result to a fixed buffer and HLTs. That proves the whole path: clang → `ld.lld` → `image.py` → `run.js` → hosted CenREE → result read back.<br>Later phases add one targeted program per significant change (ground rule 6). The folder grows only as needed; nothing runs the whole set routinely. | The bring-up programs pass, with plausible cycle counts recorded in the skill as a worked example. |
 | B.5 | **Write `llvm/utils/cpu6/td-encoding-dump.py`.** It runs `llvm-tblgen -I llvm/include -I llvm/lib/Target/CPU6 --dump-json CPU6.td` and emits a sorted table of every `Instruction` record: name, `Inst` bits, Size, AsmString, Defs, Uses, isPseudo/isCodeGenOnly, mayLoad/mayStore/hasSideEffects. It also has a compare mode. | Baseline dump committed. |
 
-## Phase 0: bug fixes (one commit each, test first)
+## Phase 0: bug fixes (one reviewable change each, test first)
 
 | # | Bug | Location | Fix and test |
 |---|---|---|---|
@@ -85,7 +85,7 @@ Re-snapshot the metrics baseline at the end of Phase 0. Correctness fixes may co
 
 | # | Task |
 |---|---|
-| 1.1 | Delete stray committed root files: `cpu6-mul.c` (move to `llvm/utils/cpu6/probes/` if the MUL-probe notes are still wanted), `cpu6-mul.o`, `tmp_ir_probe.py`. |
+| 1.1 | **Done** (pre-Phase-0 cleanup): `cpu6-mul.c` moved to `llvm/utils/cpu6/probes/`; `cpu6-mul.o` and `tmp_ir_probe.py` deleted. The untracked `.cursor/` folder (Cursor skills, now in `.claude/skills/`) was removed too. |
 | 1.2 | **Remove dead code:**<br>• the `CPU6ISD::NOP` node, name, `CPU6noop`, and its pattern<br>• `CPU6brcc` SDNode (until 4.9 gives it a pattern)<br>• `getImmOpValue` (CPU6MCCodeEmitter.cpp:63-65, 220-233)<br>• `DecodeGPRhiRegisterClass`<br>• the undefined `validateInstruction` declaration<br>• `mayNeedRelaxation` / `relaxInstruction` overrides (CPU6AsmBackend.cpp:90-98)<br>• the `Setup == ~0u` check (CPU6FrameLowering.cpp:346)<br>• the `Is64Bit` plumbing<br>• `FeatureSet`, `m_FeatureSetDummy`, `FeatureCPU6` / `m_isCPU6`<br>• `uimm16`<br>• commented-out `PCOffsetOperand`<br>• unused `DEBUG_TYPE` in CPU6Subtarget.cpp<br>• unused includes (`<bitset>`, `DataExtractor`, `Pass.h` in CPU6.h, `llvm/Config/config.h` in CPU6MCTargetDesc.h)<br>• `(void)` casts on unused parameters (drop the names instead)<br>• the unused `Mnemonic` parameter<br>• the hand-written `CPU6Operand` copy constructor<br>• per-instruction `LLVM_DEBUG` in the CodeEmitter |
 | 1.3 | **Remove the probably-dead shift-PARTS path:** `SHL/SRL/SRA_PARTS` Custom (CPU6ISelLowering.cpp:178-179), `LowerShiftParts`, and the LowerOperation cases. First prove it is unreachable: replace the body with `llvm_unreachable` and run the full corpus. Then set PARTS to Expand like AVR and MSP430. Re-check `preferredShiftLegalizationStrategy` (h:177-185) and fix its comment, which says i32/i64 are custom while i128 is too. |
 | 1.4 | **Remove redundant constructor settings:** `setBooleanVectorContents`, `setMinFunctionAlignment(Align(1))`, and `setMinimumJumpTableEntries(UINT_MAX)` (BR_JT is already Expand). Keep `setMaxAtomicSizeInBitsSupported(0)` (documentary) and `Sched::Source`, but rewrite the stale "while the patterns are new" rationale. Remove the `report_fatal_error` in `LowerVASTART` that the Verifier already covers. |
@@ -166,5 +166,5 @@ Re-snapshot the metrics baseline at the end of Phase 0. Correctness fixes may co
 1. Rebuild per `cpu6-build`: tablegen target, then the five CPU6 libraries, then `llc llvm-mc llvm-objdump`, then relink `clang`, and rebuild `lld` when MC or ELF changed.
 2. All lit suites green: CodeGen/CPU6, MC/CPU6, lld cpu6. Clang C tests via their RUN lines at -O0/-O2 with `-verify-machineinstrs`.
 3. `codegen-metrics.py compare`: zero regressions. **[NFC]** tasks show an empty `diff-asm`. Phase 3 shows an empty `td-encoding-dump` diff.
-4. **Targeted emulator runs** (ground rule 6), only for tasks that significantly change codegen or restructure lowering. Build the change's targeted program with `image.py` and run its `run.js` in the hosted CenREE tab via `cpu6-cenree-browser`, before and after. It must give the correct result and must not use more microcycles. Put both numbers in the commit message.
+4. **Targeted emulator runs** (ground rule 6), only for tasks that significantly change codegen or restructure lowering. Build the change's targeted program with `image.py` and run its `run.js` in the hosted CenREE tab via `cpu6-cenree-browser`, before and after. It must give the correct result and must not use more microcycles. Report both numbers in the change summary.
 5. The disassembler round-trips `llvm/test/MC/CPU6/WIPL_DMP.bin`.

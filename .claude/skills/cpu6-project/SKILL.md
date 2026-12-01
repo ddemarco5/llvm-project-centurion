@@ -43,10 +43,13 @@ How to build is in `cpu6-build`. How to run tests and the quality gates is in
 
 A phased cleanup of the backend is under way: bugs first, then hygiene,
 then TableGen infrastructure, then consolidation and deduplication, then
-changes that alter output. Each phase is a branch `cpu6-cleanup/phase-<N>`
-based on the previous one. The full plan, with the audit findings and line
+changes that alter output. The full plan, with the audit findings and line
 references, is `llvm/utils/cpu6/CLEANUP_PLAN.md`. Read it before starting
 a phase.
+
+Work directly in the main checkout on `23.x-cpu6`: no worktrees, no new
+branches, no commits or pushes. The user reviews the uncommitted changes and
+commits them from their own GitHub GUI.
 
 # Reference repositories
 

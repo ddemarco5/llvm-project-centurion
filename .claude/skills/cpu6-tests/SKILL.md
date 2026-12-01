@@ -4,7 +4,8 @@ description: >-
   Where CPU6 LLVM/Clang/lld lit tests live, how to run them, and the cleanup
   quality gates (codegen metrics, TableGen encoding dump, targeted emulator
   runs). Use when adding, updating, or running CodeGen/MC/linker/clang CPU6
-  tests, when diagnosing lit failures, or before committing a backend change.
+  tests, when diagnosing lit failures, or before handing a backend change
+  to the user for review.
 ---
 
 # CPU6 tests
@@ -26,7 +27,8 @@ Pre-existing failures are listed in `llvm/utils/cpu6/KNOWN_FAILURES.md`.
   `llc -mtriple=cpu6` and `FileCheck`; `.mir` adds `-run-pass=`. The
   optimization level is the one on that file's `RUN` line. CHECK lines are
   hand-written: `update_llc_test_checks.py` has no CPU6 support. Change a
-  CHECK line only when output changes on purpose, and say why in the commit.
+  CHECK line only when output changes on purpose, and say why in the change
+  summary.
 - `llvm/test/MC/CPU6/`: assembly and encodings via `llvm-mc -triple=cpu6`,
   sometimes `llvm-objdump`. `WIPL_DMP.bin` is a real ROM image the
   disassembler must round-trip.
@@ -59,7 +61,7 @@ Every backend change runs these on top of lit:
    behavior-preserving (NFC) change must also show no assembly difference:
    `snapshot --asm-dir <dir>` before, then `diff-asm <dir>` after. Refresh
    the baseline (`snapshot`) only at the end of a phase, or with a note in the
-   commit explaining an accepted regression (e.g. a correctness fix).
+   change summary explaining an accepted regression (e.g. a correctness fix).
 2. **TableGen encoding dump** for `.td` refactors.
    `python llvm\utils\cpu6\td-encoding-dump.py compare llvm\utils\cpu6\baselines\td-encodings.json`
    fails if any instruction's encoding bits, size, asm string, Defs/Uses, or
@@ -71,5 +73,5 @@ Every backend change runs these on top of lit:
    self-checking program in `llvm/utils/cpu6/cenree/programs/` that exercises
    just the changed path, build it with `image.py`, and run it in CenREE before
    and after the change (`cpu6-cenree-browser`). It must still pass, and its
-   microcycle count must not go up. Put both counts in the commit message.
+   microcycle count must not go up. Report both counts in the change summary.
    Don't run the whole folder routinely; emulator runs are slow.

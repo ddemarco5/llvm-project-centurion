@@ -1,4 +1,5 @@
-/* MUL probe. clang -target cpu6 -O0 -c cpu6-mul.c -o cpu6-mul.o
+/* MUL probe (moved from the repo root). Build with:
+ *   clang -target cpu6 -O0 -c cpu6-mul.c -o cpu6-mul.o
  *
  * Each letter is one multiply. The two hex fields are the even register
  * and the register after it: A then B, or X then Y. 1111 is a sentinel
