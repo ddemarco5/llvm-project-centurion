@@ -23,7 +23,11 @@ include "CPU6InstrInfo.td"
 
 // Patterns that map SelectionDAG nodes onto the instructions above.
 include "CPU6InstrPatterns.td"
-def CPU6InstrInfo : InstrInfo;
+// Every instruction states hasSideEffects, mayLoad, and mayStore, or a
+// pattern implies them; TableGen does not guess.
+def CPU6InstrInfo : InstrInfo {
+  let guessInstructionProperties = 0;
+}
 
 
 // Assembly Printers

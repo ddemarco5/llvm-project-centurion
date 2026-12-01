@@ -119,3 +119,7 @@ def rV : CPU6Reg<16, "V">;
 def rM : CPU6Reg<17, "M">;
 def rF : CPU6Reg<18, "F">;
 def rL : CPU6Reg<19, "L">;
+
+// The flag sets instructions write: all four, or Minus and Value only.
+defvar FLMV = [rF, rL, rM, rV];
+defvar MV = [rM, rV];

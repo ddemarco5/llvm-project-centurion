@@ -120,10 +120,15 @@ def abs16_t3 : Abs16Operand<3>;
 // This is a subclass of CenturionInst8 meant for control ops with no in or out dags, so we
 // provide an empty list to the superclass and just use this to hold an opcode.
 // We aren't using a class like SingleArg16 or anything because we're just writing a single opcode
+// Most of these change machine state no operand describes (interrupts, the
+// halt, the teletype link), so that is the default; the defs below that only
+// write a flag or X say otherwise.
 class Control<bits<8> opcode, string opstr>
         : CenturionInst8<(outs), (ins), opstr> {
-      //: CenturionInst8<outs, ins, asmstr> {
     let Inst{7-0} = opcode;
+    let hasSideEffects = 1;
+    let mayLoad = 0;
+    let mayStore = 0;
 }
 
 // CenREE: after HLT the microcode reaches no further instruction boundary, so
@@ -131,31 +136,34 @@ class Control<bits<8> opcode, string opstr>
 // terminator as well.
 let isTerminator = 1, isBarrier = 1 in
 def HLT : Control<0x00, "HLT">;     // Halt
+let hasSideEffects = 0 in
 def NOP : Control<0x01, "NOP">;     // No-op
 // SF and RF write Fault and leave the other three bits alone.
-let Defs = [rF] in {
+let Defs = [rF], hasSideEffects = 0 in {
 def SF : Control<0x02, "SF">;       // Set Fault
 def RF : Control<0x03, "RF">;       // Reset Fault
 }
 def EI : Control<0x04, "EI">;       // Enable Interrupt System
 def DI : Control<0x05, "DI">;       // Disable Interrupt System
 // SL and RL write Link. CL reads it as well, because it flips the bit.
-let Defs = [rL] in {
+let Defs = [rL], hasSideEffects = 0 in {
 def SL : Control<0x06, "SL">;       // Set Link
 def RL : Control<0x07, "RL">;       // Reset Link
 }
-let Uses = [rL], Defs = [rL] in
+let Uses = [rL], Defs = [rL], hasSideEffects = 0 in
 def CL : Control<0x08, "CL">;       // Complement Link
 // isReturn marks the function exit. isTerminator and isBarrier tell the
 // machine verifier that control does not fall out of the block. The
-// CPU6retglue pattern in CPU6InstrPatterns.td selects this opcode.
-let isReturn = 1, isTerminator = 1, isBarrier = 1 in
+// CPU6retglue pattern in CPU6InstrPatterns.td selects this opcode. It pops
+// the X that JSR saved.
+let isReturn = 1, isTerminator = 1, isBarrier = 1, hasSideEffects = 0,
+    mayLoad = 1 in
 def RSR : Control<0x09, "RSR">;     // Return from Subroutine
 // RI is marked FLMV: returning from an interrupt restores the flags. It is not
 // a terminator. Each interrupt level keeps its own PC, so a handler's code
 // after RI runs the next time that level is entered; at level 0 (CenREE) RI
 // goes straight on to the next instruction.
-let Defs = [rF, rL, rM, rV] in
+let Defs = FLMV in
 def RI : Control<0x0A, "RI">;       // Return from Interrupt
 // webCenREE's opcode table lists 0x0B as illegal. In CenREE it jumped to 0,
 // so it is neither a return nor a plain fall-through; no flags are claimed.
@@ -163,12 +171,12 @@ def RIM : Control<0x0B, "RIM">;     // Return from Interrupt Modified
 def SYN : Control<0x0C, "SYN">;     // Enable link to teletype
 // CenREE: X becomes the address of the next instruction; the flags are
 // unchanged.
-let Defs = [rX] in
+let Defs = [rX], hasSideEffects = 0 in
 def PCX : Control<0x0D, "PCX">;     // Move PC to X
 def DLY : Control<0x0E, "DLY">;     // Delay
 // The return from SVC. CenREE: the PC comes off the stack, and control does
 // not fall through.
-let isReturn = 1, isTerminator = 1, isBarrier = 1 in
+let isReturn = 1, isTerminator = 1, isBarrier = 1, mayLoad = 1 in
 def RSV: Control<0x0F, "RSV">;    // Return from JSYS using stack
 
 //===----------------------------------------------------------------------===//
@@ -184,7 +192,11 @@ def RSV: Control<0x0F, "RSV">;    // Return from JSYS using stack
 // displacement = 8 bits
 //------------------------------------//
 class Branch<bits<8> opcode, string opstr>
-      : SingleArg16<opcode, (outs), (ins brtarget:$argbyte), opstr, "$argbyte"> { }
+      : SingleArg16<opcode, (outs), (ins brtarget:$argbyte), opstr, "$argbyte"> {
+  let hasSideEffects = 0;
+  let mayLoad = 0;
+  let mayStore = 0;
+}
 
 // webCenREE f_branch tests one bit, or Minus|Value for BGZ and BLE.
 // BGZ is taken when neither bit is set. BLE is taken when either is.
@@ -205,16 +217,19 @@ let Uses = [rM] in {
 def BM : Branch<0x16, "BM">;    // Branch if Minus Set
 def BP : Branch<0x17, "BP">;    // Branch on Plus
 }
-let Uses = [rM, rV] in {
+let Uses = MV in {
 def BGZ: Branch<0x18, "BGZ">;   // Branch if Greater than Zero
 def BLE: Branch<0x19, "BLE">;   // Branch if Less Than or Equal to Zero
 }
+// The sense switches and the interrupt state are not registers here.
+let hasSideEffects = 1 in {
 def BS1: Branch<0x1A, "BS1">;   // Branch if Sense Switch 1 Set
 def BS2: Branch<0x1B, "BS2">;   // Branch if Sense Switch 2 Set
 def BS3: Branch<0x1C, "BS3">;   // Branch if Sense Switch 3 Set
 def BS4: Branch<0x1D, "BS4">;   // Branch if Sense Switch 4 Set
 def BI: Branch<0x1E, "BI">;   // Branch on interrupts enabled
 def BCK: Branch<0x1F, "BCK">;   // Branch on AH at interrupt level 1 bit 0 set (probably)
+}
 }
 
 // Each flag test and its inverse, for branch analysis and for reversing a
@@ -242,6 +257,7 @@ def CPU6OppositeBranchTable : GenericTable {
 
 // The byte is a service number, not a displacement. CenREE: SVC 9 at 0x103
 // and SVC 200 at 0x101 go to the same place.
+let hasSideEffects = 1, mayLoad = 0, mayStore = 0 in
 def SVC : SingleArg16<0x66, (outs), (ins uimm8:$argbyte), "SVC", "$argbyte">; // System call
 
 //===----------------------------------------------------------------------===//
@@ -309,7 +325,7 @@ class SingleReg16H_B<bits<8> opcode, string opstr>
 // webCenREE's table (its ISA handler replaces all four bits instead). Defs
 // still lists rL: claiming the write is safe, and nothing relies on Link
 // surviving.
-let Defs = [rF, rL, rM, rV] in {
+let Defs = FLMV in {
 def INR : SingleReg16<0x30, "INR">;      // Increment Register
 def INRB: SingleReg16_B<0x20, "INRB">;   // Increment Register (Byte mode)
 def DCR : SingleReg16<0x31, "DCR">;      // Decrement Register
@@ -319,19 +335,19 @@ def DCRB: SingleReg16_B<0x21, "DCRB">;   // Decrement Register (Byte mode)
 // clr A, #1 and `32 02` is clr A, #2. f1 `22 32` is clr BL, #2.
 // Phire prints that nibble as the count; the encoded nibble is the value.
 // CLR writes Fault and Link as 0 and sets Minus and Value from the result.
-let Defs = [rF, rL, rM, rV] in {
+let Defs = FLMV in {
 def CLR : SingleReg16W<0x32, "CLR">;     // Clear Register
 def CLRB: SingleReg16W_B<0x22, "CLRB">;  // Clear Register (Byte mode)
 }
 // NOT only updates Minus and Value (flags_*vm keeps Fault and Link).
-let Defs = [rM, rV] in {
+let Defs = MV in {
 def IVR : SingleReg16<0x33, "IVR">;      // Invert Register
 def IVRB: SingleReg16H_B<0x23, "IVRB">;  // Invert Register (Byte mode)
 }
 // Shifts compute a new Fault and Link from the data and write all four bits.
 // They do not read the old flags. SLR shifts left and SRR shifts right
 // arithmetically; the count nibble n means a shift of n + 1.
-let Defs = [rF, rL, rM, rV] in {
+let Defs = FLMV in {
 def SRR : SingleReg16<0x34, "SRR">;      // Shift Register Right
 def SRRB: SingleReg16_B<0x24, "SRRB">;   // Shift Register Right (Byte mode)
 def SLR : SingleReg16<0x35, "SLR">;      // Shift Register Left
@@ -345,7 +361,7 @@ def SLRB: SingleReg16_B<0x25, "SLRB">;   // Shift Register Left (Byte mode)
 // CenREE's live interpreter has no handler. Its dead 0x36 path is the
 // one-bit case; the dead 0x26 loop refills from the original Link and does
 // not match that diag.
-let Uses = [rL], Defs = [rF, rL, rM, rV] in {
+let Uses = [rL], Defs = FLMV in {
 def RRR : SingleReg16<0x36, "RRR">;      // Rotate Register Right
 def RRRB: SingleReg16_B<0x26, "RRRB">;   // Rotate Register Right (Byte mode)
 def RLR : SingleReg16<0x37, "RLR">;      // Rotate Register Left
@@ -388,21 +404,21 @@ class CountIdx32<bits<8> opcode, string opstr>
   let Inst{19-16} = count;
   let Inst{15-0} = disp;
 }
-let Defs = [rF, rL, rM, rV] in {
+let Defs = FLMV in {
 def INRmem : CountMem32<0x30, "INR">;
 def INRidx : CountIdx32<0x30, "INR">;
 def DCRmem : CountMem32<0x31, "DCR">;
 def DCRidx : CountIdx32<0x31, "DCR">;
 }
-let mayLoad = 0, Defs = [rF, rL, rM, rV] in {
+let mayLoad = 0, Defs = FLMV in {
 def CLRmem : CountMem32<0x32, "CLR">;
 def CLRidx : CountIdx32<0x32, "CLR">;
 }
-let Defs = [rM, rV] in {
+let Defs = MV in {
 def IVRmem : CountMem32<0x33, "IVR">;
 def IVRidx : CountIdx32<0x33, "IVR">;
 }
-let Defs = [rF, rL, rM, rV] in {
+let Defs = FLMV in {
 def SRRmem : CountMem32<0x34, "SRR">;
 def SRRidx : CountIdx32<0x34, "SRR">;
 }
@@ -418,6 +434,8 @@ def SRRidx : CountIdx32<0x34, "SRR">;
 class Implicit<bits<8> opcode, string opstr>
         : CenturionInst8<(outs), (ins), opstr> {
     let Inst{7-0} = opcode;
+    let mayLoad = 0;
+    let mayStore = 0;
 }
 
 // The byte forms work on AL (webCenREE dr: REG.AL). INAB/DCAB add or subtract
@@ -501,15 +519,15 @@ class DoubleReg16_BRMW<bits<8> opcode, string opstr>
 // ADD and SUB replace all four flags (flags_a*vmfl). AND, OR and XOR do
 // too: flags_n*vmfl clears Link and sets Fault from a sign change, even
 // though the fl label on those opcodes says MV.
-let Defs = [rF, rL, rM, rV], isCommutable = 1 in {
+let Defs = FLMV, isCommutable = 1 in {
 def ADD : DoubleReg16RMW<0x50, "ADD">;     // Add
 def ADDB: DoubleReg16_BRMW<0x40, "ADDB">;  // Add (Byte mode)
 }
-let Defs = [rF, rL, rM, rV] in {
+let Defs = FLMV in {
 def SUB : DoubleReg16RMW<0x51, "SUB">;     // Subtract
 def SUBB: DoubleReg16_BRMW<0x41, "SUBB">;  // Subtract (Byte mode)
 }
-let Defs = [rF, rL, rM, rV], isCommutable = 1 in {
+let Defs = FLMV, isCommutable = 1 in {
 def AND : DoubleReg16RMW<0x52, "AND">;     // AND
 def ANDB: DoubleReg16_BRMW<0x42, "ANDB">;  // AND (Byte mode)
 def ORI : DoubleReg16RMW<0x53, "ORI">;     // OR Inclusive
@@ -525,7 +543,7 @@ def OREB: DoubleReg16_BRMW<0x44, "OREB">;  // OR Exclusive (Byte mode)
 // ADD X, X, 0xffec. The even/even register form is DoubleReg16, so the two
 // encodings do not alias. The literal forms write the same flags as the
 // register forms.
-let hasSideEffects = 0, mayLoad = 0, mayStore = 0, Defs = [rF, rL, rM, rV] in
+let hasSideEffects = 0, mayLoad = 0, mayStore = 0, Defs = FLMV in
 class DoubleRegImm32<bits<8> opcode, string opstr>
       : CenturionInst32<(outs GPR:$dst), (ins GPR:$src, abs16:$imm),
                         opstr, "$src,$dst,$imm"> {
@@ -556,9 +574,9 @@ def OREimm : DoubleRegImm32<0x54, "ORE">;
 //===----------------------------------------------------------------------===//
 
 // XFR sets Minus and Value from the value moved and leaves Fault and Link.
-let hasSideEffects = 0, mayLoad = 0, mayStore = 0, Defs = [rM, rV] in
+let hasSideEffects = 0, mayLoad = 0, mayStore = 0, Defs = MV in
 def XFR : DoubleReg16<0x55, "XFR">;     // Transfer
-let hasSideEffects = 0, mayLoad = 0, mayStore = 0, Defs = [rM, rV] in
+let hasSideEffects = 0, mayLoad = 0, mayStore = 0, Defs = MV in
 def XFRB: DoubleReg16_B<0x45, "XFRB">;  // Transfer (Byte mode)
 
 // XFR literal ignores the source register. Phire writes the destination
@@ -569,7 +587,7 @@ def XFRB: DoubleReg16_B<0x45, "XFRB">;  // Transfer (Byte mode)
 // result, so a second copy is safe and smaller than a spill plus reload.
 // isReMaterializableImpl allows those dead defs; a live one still is not.
 let hasSideEffects = 0, mayLoad = 0, mayStore = 0, isMoveImm = 1,
-    isAsCheapAsAMove = 1, isReMaterializable = 1, Defs = [rM, rV] in
+    isAsCheapAsAMove = 1, isReMaterializable = 1, Defs = MV in
 class XFRImm32
       : CenturionInst32<(outs GPR:$dst), (ins abs16:$imm),
                         "XFR", "$dst,$imm"> {
@@ -592,7 +610,7 @@ def XFRimm : XFRImm32;
 // webCenREE rrfetchw adds get_rw(high) to the literal and loads low from
 // there. The inverse of STRidx, and loadRegFromStackSlot's reload with S
 // as the base and a frame index as the displacement.
-let hasSideEffects = 0, mayLoad = 1, mayStore = 0, Defs = [rM, rV] in
+let hasSideEffects = 0, mayLoad = 1, mayStore = 0, Defs = MV in
 class XFRIdx32
       : CenturionInst32<(outs GPR:$dst), (ins GPR:$base, i16imm:$disp),
                         "XFR", "(${base}),$dst,$disp"> {
@@ -619,7 +637,7 @@ def XFRidx : XFRIdx32;
 // so the high nibble is not a second operand. Both nibbles name the
 // destination, matching STRmem (`d6 89 92 b7` stores Z; `55 89 92 b7`
 // loads Z). The result is any word register, not only A.
-let hasSideEffects = 0, mayLoad = 1, mayStore = 0, Defs = [rM, rV] in
+let hasSideEffects = 0, mayLoad = 1, mayStore = 0, Defs = MV in
 class XFRAbs32
       : CenturionInst32<(outs GPR:$dst), (ins abs16:$addr),
                         "XFR", "(${addr}),$dst"> {
@@ -667,9 +685,9 @@ def XFRabs : XFRAbs32;
 // product uses MULB / MULimmLo. The register form still reads the dividend
 // from the destination: DIVB is B = B / src. The literal form is
 // three-address, like ADDimm: dst = src / imm.
-let Defs = [rF, rL, rM, rV], isCommutable = 1 in
+let Defs = FLMV, isCommutable = 1 in
 def MUL: DoubleReg16RMW<0x77, "MUL">;
-let Defs = [rF, rL, rM, rV] in
+let Defs = FLMV in
 def DIV: DoubleReg16RMW<0x78, "DIV">;
 def MULimm : DoubleRegImm32<0x77, "MUL">;
 def DIVimm : DoubleRegImm32<0x78, "DIV">;
@@ -681,7 +699,7 @@ class DoubleReg16RMWLo<bits<8> opcode, string opstr>
       : SingleArg16HL<opcode, (outs MulLo:$arglnibble),
                       (ins GPR:$arghnibble, MulLo:$base),
                       opstr, "$arghnibble,$arglnibble"> { }
-let Defs = [rF, rL, rM, rV], isCodeGenOnly = 1 in
+let Defs = FLMV, isCodeGenOnly = 1 in
 def MULlo : DoubleReg16RMWLo<0x77, "MUL">;
 // Same encoding as MUL with destination A. The operand in A is one factor
 // and is overwritten with the high half. B receives the low half and is
@@ -718,7 +736,7 @@ def DIVB : CenturionInst16<(outs), (ins GPR:$src), "DIV", "$src,B"> {
 // Literal MUL, destination restricted the same way. dst = src * imm, and
 // only B or Y are selected, so the written register is the low half.
 let hasSideEffects = 0, mayLoad = 0, mayStore = 0, isCodeGenOnly = 1,
-    Defs = [rF, rL, rM, rV] in
+    Defs = FLMV in
 def MULimmLo : CenturionInst32<(outs MulLo:$dst), (ins GPR:$src, abs16:$imm),
                                "MUL", "$src,$dst,$imm"> {
   bits<4> src;
@@ -735,7 +753,7 @@ def MULimmLo : CenturionInst32<(outs MulLo:$dst), (ins GPR:$src, abs16:$imm),
 // Literal DIV, destination restricted the same way. dst = src / imm, and
 // only B or Y are selected, so the written register is the quotient.
 let hasSideEffects = 0, mayLoad = 0, mayStore = 0, isCodeGenOnly = 1,
-    Defs = [rF, rL, rM, rV] in
+    Defs = FLMV in
 def DIVimmLo : CenturionInst32<(outs MulLo:$dst), (ins GPR:$src, abs16:$imm),
                                "DIV", "$src,$dst,$imm"> {
   bits<4> src;
@@ -754,7 +772,7 @@ def DIVimmLo : CenturionInst32<(outs MulLo:$dst), (ins GPR:$src, abs16:$imm),
 // is the index with its low bit set. Low nibble is the destination
 // with its low bit set. The tail is a big-endian displacement.
 // The literal form keeps the destination even, so the two do not alias.
-let Defs = [rF, rL, rM, rV] in
+let Defs = FLMV, hasSideEffects = 0, mayLoad = 1, mayStore = 0 in
 class DIVIdx32
       : CenturionInst32<(outs), (ins GPR:$src, GPR:$dst, i16imm:$disp),
                         "DIV", "(${src}),$dst,$disp"> {
@@ -785,6 +803,8 @@ def DIVidx : DIVIdx32;
 class ImplicitReg<bits<8> opcode, string opstr>
         : CenturionInst8<(outs), (ins), opstr> {
     let Inst{7-0} = opcode;
+    let mayLoad = 0;
+    let mayStore = 0;
 }
 
 // webCenREE sr: REG.A, dr: the named register; the byte forms use the low
@@ -878,11 +898,11 @@ def : CompressPat<(XFR rS, rA), (XAS)>;
 // STK reads the named register (and, at the prologue, the rest of the run as
 // implicit uses). POP writes it. S is both: the instruction reads the old
 // pointer and leaves the new one. The assembler syntax stays `STK X,5`.
-let Uses = [rS], Defs = [rS], mayStore = 1 in
+let Uses = [rS], Defs = [rS], hasSideEffects = 0, mayLoad = 0, mayStore = 1 in
 def STK : SingleArg16HL<0x7E, (outs),
                         (ins GPR:$arghnibble, uimm4:$arglnibble),
                         "STK", "$arghnibble,$arglnibble">;
-let Uses = [rS], Defs = [rS], mayLoad = 1 in
+let Uses = [rS], Defs = [rS], hasSideEffects = 0, mayLoad = 1, mayStore = 0 in
 def POP : SingleArg16HL<0x7F, (outs GPR:$arghnibble),
                         (ins uimm4:$arglnibble),
                         "POP", "$arghnibble,$arglnibble">;
@@ -1028,7 +1048,7 @@ foreach OP = [
   defvar DataUses = !if(OP.IsLoad, []<Register>, [OP.Reg]);
   defvar IsStore = !not(OP.IsLoad);
   // Every one of these is AOP.XFR: Minus and Value follow the value moved.
-  let Defs = !listconcat(DataDefs, [rM, rV]), Uses = DataUses, hasSideEffects = 0 in {
+  let Defs = !listconcat(DataDefs, MV), Uses = DataUses, hasSideEffects = 0 in {
     let mayLoad = 0, mayStore = IsStore in {
       if OP.IsWord then
         def OP.Name#_0 : MemRef24<OP.Opcode, 0x0, abs16, OP.Name>;                   //literal
@@ -1063,7 +1083,7 @@ foreach OP = [
                RegDirect<"X", rX, 0xA>, RegDirect<"Y", rY, 0xB>,
                RegDirect<"Z", rZ, 0xC>, RegDirect<"S", rS, 0xD>,
                RegDirect<"C", rC, 0xE>, RegDirect<"P", rP, 0xF>] in
-    let Defs = !listconcat(DataDefs, [rM, rV]), Uses = !listconcat(DataUses, [R.Reg]),
+    let Defs = !listconcat(DataDefs, MV), Uses = !listconcat(DataUses, [R.Reg]),
         hasSideEffects = 0, mayLoad = OP.IsLoad, mayStore = IsStore in
     def OP.Name#_#R.Sfx : MemRef8<OP.Opcode, R.M, OP.Name#"_"#R.Sfx>;
 }
@@ -1085,7 +1105,7 @@ foreach OP = [
             DataMemop<"STX", 0b01101, rX, 0, 1>
         ] in {
   defvar IsStore = !not(OP.IsLoad);
-  let Defs = !listconcat(!if(OP.IsLoad, [OP.Reg], []<Register>), [rM, rV]),
+  let Defs = !listconcat(!if(OP.IsLoad, [OP.Reg], []<Register>), MV),
       Uses = !if(OP.IsLoad, []<Register>, [OP.Reg]), hasSideEffects = 0 in {
     let mayLoad = 0, mayStore = IsStore in
     def OP.Name#_0 : MemRef24Strange<OP.Opcode, 0b000, abs16, OP.Name>;
@@ -1123,7 +1143,7 @@ foreach OP = [
 // Both-even and left-odd/right-even are the webCenREE rrsrfetchw modes
 // added below.
 // STR is AOP.XFR, so it sets Minus and Value from the stored word.
-let Defs = [rM, rV] in
+let Defs = MV, hasSideEffects = 0, mayLoad = 0, mayStore = 1 in
 class STRMem32
       : CenturionInst32<(outs), (ins GPR:$src, abs16:$addr),
                         "STR", "$src,(${addr})"> {
@@ -1143,7 +1163,7 @@ class STRMem32
 def STRmem : STRMem32;
 // storeRegToStackSlot emits this with S as the base and a frame index as
 // the displacement.
-let hasSideEffects = 0, mayLoad = 0, mayStore = 1, Defs = [rM, rV] in
+let hasSideEffects = 0, mayLoad = 0, mayStore = 1, Defs = MV in
 class STRIdx32
       : CenturionInst32<(outs), (ins GPR:$src, GPR:$base, i16imm:$disp),
                         "STR", "$src,(${base}),$disp"> {
@@ -1163,7 +1183,7 @@ class STRIdx32
 }
 def STRidx : STRIdx32;
 
-let Defs = [rM, rV] in
+let Defs = MV, hasSideEffects = 0, mayLoad = 0, mayStore = 1 in
 class STRReg16
       : CenturionInst16<(outs), (ins GPR:$src, GPR:$dst),
         "STR", "$src,$dst"> {
@@ -1174,7 +1194,7 @@ class STRReg16
   let Inst{3-0} = dst;
 }
 
-let Defs = [rM, rV] in
+let Defs = MV, hasSideEffects = 0, mayLoad = 0, mayStore = 1 in
 class STRLit32
       : CenturionInst32<(outs), (ins GPR:$dst, abs16:$imm),
         "STR", "$dst,$imm"> {
@@ -1201,27 +1221,50 @@ def STRLit : STRLit32;
 // because the push reads it. The call's register mask says which other
 // registers the callee gives back.
 // Ind marks the forms whose target is read from a register or memory.
+// The target is in the instruction, read from memory (the double
+// parentheses), or the register; an _I or _D form also steps that register,
+// which is not an operand here, so it counts as a side effect. JSR also
+// pushes X, which is not marked as a store: isCall already orders it, and the
+// call node its patterns match does not store.
 multiclass DirJump<bits<5> opcode, bit Ind = 0> {
+  let mayStore = 0 in {
+  let hasSideEffects = 0, mayLoad = 0 in {
   def _1 : MemRef24Strange<opcode, 0b001, abs16, NAME, "(${arg})">;
   def _3 : MemRef16Strange<opcode, 0b011, pcoff8, NAME, "(PC),$arg">;
+  }
   let isIndirectBranch = Ind in {
+  let hasSideEffects = 0, mayLoad = 1 in {
   def _2 : MemRef24Strange<opcode, 0b010, abs16, NAME, "((${arg}))">;
   def _4 : MemRef16Strange<opcode, 0b100, pcoff8, NAME, "((PC),${arg})">;
+  }
+  let hasSideEffects = 0, mayLoad = 0 in
   def _5_0: MemRef16IndexStrange<opcode, 0x0, GPR, NAME, "(${arg})">;
+  let hasSideEffects = 1, mayLoad = 0 in {
   def _5_1: MemRef16IndexStrange<opcode, 0x1, GPR, NAME#"_I", "(${arg})">;
   def _5_2: MemRef16IndexStrange<opcode, 0x2, GPR, NAME#"_D", "(${arg})">;
+  }
   // 3 is not used
+  let hasSideEffects = 0, mayLoad = 1 in
   def _5_4: MemRef16IndexStrange<opcode, 0x4, GPR, NAME, "((${arg}))">;
+  let hasSideEffects = 1, mayLoad = 1 in {
   def _5_5: MemRef16IndexStrange<opcode, 0x5, GPR, NAME#"_I", "((${arg}))">;
   def _5_6: MemRef16IndexStrange<opcode, 0x6, GPR, NAME#"_D", "((${arg}))">;
+  }
   // 7 is not used
+  let hasSideEffects = 0, mayLoad = 0 in
   def _5_8: MemRef24IndexStrange<opcode, 0x8, GPR, NAME, "(${r}),$arg">;
+  let hasSideEffects = 1, mayLoad = 0 in {
   def _5_9: MemRef24IndexStrange<opcode, 0x9, GPR, NAME#"_I", "(${r}),$arg">;
   def _5_A: MemRef24IndexStrange<opcode, 0xA, GPR, NAME#"_D", "(${r}),$arg">;
+  }
   // B is not used
+  let hasSideEffects = 0, mayLoad = 1 in
   def _5_C: MemRef24IndexStrange<opcode, 0xC, GPR, NAME#"_?", "(${r}),${arg}">;
+  let hasSideEffects = 1, mayLoad = 1 in {
   def _5_D: MemRef24IndexStrange<opcode, 0xD, GPR, NAME#"_I", "((${r})),$arg">;
   def _5_E: MemRef24IndexStrange<opcode, 0xE, GPR, NAME#"_D", "((${r})),$arg">;
+  }
+  }
   }
 }
 // JMP (PC),b is the selected jump; JMP (addr) is its long form after branch
@@ -1237,7 +1280,7 @@ defm JMP : DirJump<0b01110, 1>;
 // JMP (addr), does not grow a second copy of those bits. Size is 3 so a
 // short branch that jumps over this call measures it.
 let isReturn = 1, isTerminator = 1, isBarrier = 1, isCodeGenOnly = 1,
-    isPseudo = 1, hasSideEffects = 1, Size = 3 in
+    isPseudo = 1, hasSideEffects = 1, mayLoad = 0, mayStore = 0, Size = 3 in
 def TAILJMP : CenturionInst<(outs), (ins abs16:$dst), "JMP", "(${dst})">,
               PseudoInstExpansion<(JMP_1 abs16:$dst)>;
 let isCall = 1, hasSideEffects = 1, Uses = [rS] in
@@ -1245,8 +1288,8 @@ defm JSR : DirJump<0b01111>;
 
 // CALLSEQ_START/END. The outgoing area is reserved in the prologue, so
 // CPU6FrameLowering::eliminateCallFramePseudoInstr deletes these.
-let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1, Uses = [rS],
-    Defs = [rS] in {
+let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1, mayLoad = 0,
+    mayStore = 0, Uses = [rS], Defs = [rS] in {
 def ADJCALLSTACKDOWN : CenturionInst<(outs), (ins i16imm:$amt1, i16imm:$amt2),
                                     "#ADJCALLSTACKDOWN", "$amt1, $amt2">;
 def ADJCALLSTACKUP   : CenturionInst<(outs), (ins i16imm:$amt1, i16imm:$amt2),
@@ -1295,9 +1338,9 @@ class BlockLit48<bits<4> sel, string name>
 // MVF clears Minus and Value, then sets them from the bytes it copied.
 // Fault and Link are left alone. FIL does not touch the flags. The absolute
 // FIL is the memset of a global; MVF's literal form is assembler-only.
-let Defs = [rM, rV] in
+let Defs = MV, hasSideEffects = 0, mayLoad = 1, mayStore = 1 in
 def MVF : BlockLit48<4, "MVF">;
-let mayStore = 1, hasSideEffects = 0 in
+let mayStore = 1, mayLoad = 0, hasSideEffects = 0 in
 def FIL : BlockLit48<9, "FIL">;
 
 class MVFR24
@@ -1311,7 +1354,7 @@ class MVFR24
   let Inst{7-4} = src;
   let Inst{3-0} = dst;
 }
-let Uses = [rAL], Defs = [rM, rV], mayLoad = 1, mayStore = 1,
+let Uses = [rAL], Defs = MV, mayLoad = 1, mayStore = 1,
     hasSideEffects = 0 in
 def MVFR : MVFR24;
 
@@ -1926,8 +1969,8 @@ class Fil67I16<bits<4> sel, string name>
 }
 
 foreach OP = [
-    OpSel<"MVF", 4, [rM, rV]>,
-    OpSel<"CPF", 8, [rF, rL, rM, rV]>
+    OpSel<"MVF", 4, MV>,
+    OpSel<"CPF", 8, FLMV>
 ] in {
   let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
       hasSideEffects = 0 in
@@ -1935,8 +1978,8 @@ foreach OP = [
 }
 
 foreach OP = [
-    OpSel<"MVF", 4, [rM, rV]>,
-    OpSel<"CPF", 8, [rF, rL, rM, rV]>
+    OpSel<"MVF", 4, MV>,
+    OpSel<"CPF", 8, FLMV>
 ] in {
   let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
       hasSideEffects = 0 in
@@ -1944,8 +1987,8 @@ foreach OP = [
 }
 
 foreach OP = [
-    OpSel<"MVF", 4, [rM, rV]>,
-    OpSel<"CPF", 8, [rF, rL, rM, rV]>
+    OpSel<"MVF", 4, MV>,
+    OpSel<"CPF", 8, FLMV>
 ] in {
   let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
       hasSideEffects = 0 in
@@ -1953,8 +1996,8 @@ foreach OP = [
 }
 
 foreach OP = [
-    OpSel<"MVF", 4, [rM, rV]>,
-    OpSel<"CPF", 8, [rF, rL, rM, rV]>
+    OpSel<"MVF", 4, MV>,
+    OpSel<"CPF", 8, FLMV>
 ] in {
   let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
       hasSideEffects = 0 in
@@ -1962,8 +2005,8 @@ foreach OP = [
 }
 
 foreach OP = [
-    OpSel<"MVF", 4, [rM, rV]>,
-    OpSel<"CPF", 8, [rF, rL, rM, rV]>
+    OpSel<"MVF", 4, MV>,
+    OpSel<"CPF", 8, FLMV>
 ] in {
   let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
       hasSideEffects = 0 in
@@ -1971,8 +2014,8 @@ foreach OP = [
 }
 
 foreach OP = [
-    OpSel<"MVF", 4, [rM, rV]>,
-    OpSel<"CPF", 8, [rF, rL, rM, rV]>
+    OpSel<"MVF", 4, MV>,
+    OpSel<"CPF", 8, FLMV>
 ] in {
   let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
       hasSideEffects = 0 in
@@ -1980,8 +2023,8 @@ foreach OP = [
 }
 
 foreach OP = [
-    OpSel<"MVF", 4, [rM, rV]>,
-    OpSel<"CPF", 8, [rF, rL, rM, rV]>
+    OpSel<"MVF", 4, MV>,
+    OpSel<"CPF", 8, FLMV>
 ] in {
   let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
       hasSideEffects = 0 in
@@ -1989,8 +2032,8 @@ foreach OP = [
 }
 
 foreach OP = [
-    OpSel<"MVF", 4, [rM, rV]>,
-    OpSel<"CPF", 8, [rF, rL, rM, rV]>
+    OpSel<"MVF", 4, MV>,
+    OpSel<"CPF", 8, FLMV>
 ] in {
   let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
       hasSideEffects = 0 in
@@ -1998,8 +2041,8 @@ foreach OP = [
 }
 
 foreach OP = [
-    OpSel<"MVF", 4, [rM, rV]>,
-    OpSel<"CPF", 8, [rF, rL, rM, rV]>
+    OpSel<"MVF", 4, MV>,
+    OpSel<"CPF", 8, FLMV>
 ] in {
   let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
       hasSideEffects = 0 in
@@ -2007,8 +2050,8 @@ foreach OP = [
 }
 
 foreach OP = [
-    OpSel<"MVF", 4, [rM, rV]>,
-    OpSel<"CPF", 8, [rF, rL, rM, rV]>
+    OpSel<"MVF", 4, MV>,
+    OpSel<"CPF", 8, FLMV>
 ] in {
   let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
       hasSideEffects = 0 in
@@ -2016,8 +2059,8 @@ foreach OP = [
 }
 
 foreach OP = [
-    OpSel<"MVF", 4, [rM, rV]>,
-    OpSel<"CPF", 8, [rF, rL, rM, rV]>
+    OpSel<"MVF", 4, MV>,
+    OpSel<"CPF", 8, FLMV>
 ] in {
   let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
       hasSideEffects = 0 in
@@ -2048,7 +2091,7 @@ foreach OP = [
 // CenREE: AL is count-1, AU is ignored, and the flags match CPF (V equal,
 // Minus if dst's first differing byte is unsigned-less than src).
 foreach OP = [
-    OpSel<"CPFR", 8, [rF, rL, rM, rV]>
+    OpSel<"CPFR", 8, FLMV>
 ] in {
   let Uses = [rAL], Defs = OP.Flags, mayLoad = 1, mayStore = 0,
       hasSideEffects = 0 in
@@ -2059,7 +2102,8 @@ foreach OP = [
     OpSel<"MVFR", 4>,
     OpSel<"CPFR", 8>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
+      mayStore = !ne(OP.Name, "CPFR") in
   def OP.Name#_RD : Mem67RD<OP.Sel, OP.Name>;
 }
 
@@ -2067,7 +2111,8 @@ foreach OP = [
     OpSel<"MVFR", 4>,
     OpSel<"CPFR", 8>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
+      mayStore = !ne(OP.Name, "CPFR") in
   def OP.Name#_DR : Mem67DR<OP.Sel, OP.Name>;
 }
 
@@ -2075,7 +2120,8 @@ foreach OP = [
     OpSel<"MVFR", 4>,
     OpSel<"CPFR", 8>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
+      mayStore = !ne(OP.Name, "CPFR") in
   def OP.Name#_DD : Mem67DD<OP.Sel, OP.Name>;
 }
 
@@ -2083,7 +2129,8 @@ foreach OP = [
     OpSel<"MVFR", 4>,
     OpSel<"CPFR", 8>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
+      mayStore = !ne(OP.Name, "CPFR") in
   def OP.Name#_I8R : Mem67I8R<OP.Sel, OP.Name>;
 }
 
@@ -2091,7 +2138,8 @@ foreach OP = [
     OpSel<"MVFR", 4>,
     OpSel<"CPFR", 8>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
+      mayStore = !ne(OP.Name, "CPFR") in
   def OP.Name#_RI8 : Mem67RI8<OP.Sel, OP.Name>;
 }
 
@@ -2099,7 +2147,8 @@ foreach OP = [
     OpSel<"MVFR", 4>,
     OpSel<"CPFR", 8>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
+      mayStore = !ne(OP.Name, "CPFR") in
   def OP.Name#_I8D : Mem67I8D<OP.Sel, OP.Name>;
 }
 
@@ -2107,7 +2156,8 @@ foreach OP = [
     OpSel<"MVFR", 4>,
     OpSel<"CPFR", 8>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
+      mayStore = !ne(OP.Name, "CPFR") in
   def OP.Name#_DI8 : Mem67DI8<OP.Sel, OP.Name>;
 }
 
@@ -2115,7 +2165,8 @@ foreach OP = [
     OpSel<"MVFR", 4>,
     OpSel<"CPFR", 8>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
+      mayStore = !ne(OP.Name, "CPFR") in
   def OP.Name#_I8I8 : Mem67I8I8<OP.Sel, OP.Name>;
 }
 
@@ -2123,7 +2174,8 @@ foreach OP = [
     OpSel<"MVFR", 4>,
     OpSel<"CPFR", 8>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
+      mayStore = !ne(OP.Name, "CPFR") in
   def OP.Name#_I16R : Mem67I16R<OP.Sel, OP.Name>;
 }
 
@@ -2131,7 +2183,8 @@ foreach OP = [
     OpSel<"MVFR", 4>,
     OpSel<"CPFR", 8>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
+      mayStore = !ne(OP.Name, "CPFR") in
   def OP.Name#_RI16 : Mem67RI16<OP.Sel, OP.Name>;
 }
 
@@ -2139,7 +2192,8 @@ foreach OP = [
     OpSel<"MVFR", 4>,
     OpSel<"CPFR", 8>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
+      mayStore = !ne(OP.Name, "CPFR") in
   def OP.Name#_I16D : Mem67I16D<OP.Sel, OP.Name>;
 }
 
@@ -2147,7 +2201,8 @@ foreach OP = [
     OpSel<"MVFR", 4>,
     OpSel<"CPFR", 8>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
+      mayStore = !ne(OP.Name, "CPFR") in
   def OP.Name#_DI16 : Mem67DI16<OP.Sel, OP.Name>;
 }
 
@@ -2155,7 +2210,8 @@ foreach OP = [
     OpSel<"MVFR", 4>,
     OpSel<"CPFR", 8>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
+      mayStore = !ne(OP.Name, "CPFR") in
   def OP.Name#_I8I16 : Mem67I8I16<OP.Sel, OP.Name>;
 }
 
@@ -2163,35 +2219,40 @@ foreach OP = [
     OpSel<"MVFR", 4>,
     OpSel<"CPFR", 8>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
+      mayStore = !ne(OP.Name, "CPFR") in
   def OP.Name#_I16I8 : Mem67I16I8<OP.Sel, OP.Name>;
 }
 
 foreach OP = [
     OpSel<"FILR", 9>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
+      mayStore = !ne(OP.Name, "CPFR") in
   def OP.Name#_R : Fil67R<OP.Sel, OP.Name>;
 }
 
 foreach OP = [
     OpSel<"FILR", 9>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
+      mayStore = !ne(OP.Name, "CPFR") in
   def OP.Name#_D : Fil67D<OP.Sel, OP.Name>;
 }
 
 foreach OP = [
     OpSel<"FILR", 9>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
+      mayStore = !ne(OP.Name, "CPFR") in
   def OP.Name#_I8 : Fil67I8<OP.Sel, OP.Name>;
 }
 
 foreach OP = [
     OpSel<"FILR", 9>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
+      mayStore = !ne(OP.Name, "CPFR") in
   def OP.Name#_I16 : Fil67I16<OP.Sel, OP.Name>;
 }
 
@@ -2452,14 +2513,14 @@ class BN_RR<bits<4> sel, string name>
 // Every 0x46 selector, shared by the register/address forms and the literal
 // forms below. Flags is what the selector writes.
 defvar BigOps = [
-    OpSel<"BNA", 0, [rF, rL, rM, rV]>,
-    OpSel<"BNS", 1, [rF, rL, rM, rV]>,
-    OpSel<"BNC", 2, [rF, rL, rM, rV]>,
+    OpSel<"BNA", 0, FLMV>,
+    OpSel<"BNS", 1, FLMV>,
+    OpSel<"BNC", 2, FLMV>,
     OpSel<"ZAD", 3, [rF, rM, rV]>,
-    OpSel<"ZSU", 4, [rF, rL, rM, rV]>,
-    OpSel<"M", 5, [rF, rL, rM, rV]>,
-    OpSel<"D", 6, [rF, rL, rM, rV]>,
-    OpSel<"DRM", 7, [rF, rL, rM, rV]>,
+    OpSel<"ZSU", 4, FLMV>,
+    OpSel<"M", 5, FLMV>,
+    OpSel<"D", 6, FLMV>,
+    OpSel<"DRM", 7, FLMV>,
     OpSel<"CTB", 8, [rL]>,
     OpSel<"CFB", 9>
 ];
@@ -2468,6 +2529,7 @@ defvar BigOps = [
 // destination back. DRM also reads the remainder's address from A.
 foreach OP = BigOps in {
   let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "BNC"),
+      hasSideEffects = 0,
       Uses = !if(!eq(OP.Name, "DRM"), [rA], []<Register>) in {
     def OP.Name#_AA : BN_AA<OP.Sel, OP.Name>;
     def OP.Name#_AX : BN_AX<OP.Sel, OP.Name>;
@@ -2589,6 +2651,7 @@ class BN6LitI16<bits<4> sel, string name>
 // assembles: BNA 1,255,(613).
 foreach OP = BigOps in {
   let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "BNC"),
+      hasSideEffects = 0,
       Uses = !if(!eq(OP.Name, "DRM"), [rA], []<Register>) in {
     def OP.Name#_LitD : BN6LitD<OP.Sel, OP.Name>;
     def OP.Name#_LitI8 : BN6LitI8<OP.Sel, OP.Name>;
@@ -2608,7 +2671,10 @@ foreach OP = BigOps in {
 // sel: byte 2 high nibble
 // M and N: byte 2 low nibble, 2 bits each
 
-// 0x2E page-table ops. The wiki form is `2E ssssmmnn`
+// 0x2E page-table ops. They change the MMU's page map, and each moves map
+// entries to or from memory; which way FLM and MFM go is not characterized,
+// so every form is marked as both loading and storing.
+// The wiki form is `2E ssssmmnn`
 // and load7 uses both 5-byte and 6-byte tails (`2e 1c 78 80 d3`,
 // `2e 30 a1 fc a0 fb`). The mode bits change the tail width.
 
@@ -2951,7 +3017,7 @@ foreach OP = [
     OpSel<"FLM", 4>,
     OpSel<"MFM", 5>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
   def OP.Name#_M3D : PageM3D<OP.Sel, OP.Name>;
 }
 
@@ -2963,7 +3029,7 @@ foreach OP = [
     OpSel<"FLM", 4>,
     OpSel<"MFM", 5>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
   def OP.Name#_M3R : PageM3R<OP.Sel, OP.Name>;
 }
 
@@ -2975,7 +3041,7 @@ foreach OP = [
     OpSel<"FLM", 4>,
     OpSel<"MFM", 5>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
   def OP.Name#_M3I8 : PageM3I8<OP.Sel, OP.Name>;
 }
 
@@ -2987,7 +3053,7 @@ foreach OP = [
     OpSel<"FLM", 4>,
     OpSel<"MFM", 5>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
   def OP.Name#_M3I16 : PageM3I16<OP.Sel, OP.Name>;
 }
 
@@ -2999,7 +3065,7 @@ foreach OP = [
     OpSel<"FLM", 4>,
     OpSel<"MFM", 5>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
   def OP.Name#_DD : PageDD<OP.Sel, OP.Name>;
 }
 
@@ -3011,7 +3077,7 @@ foreach OP = [
     OpSel<"FLM", 4>,
     OpSel<"MFM", 5>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
   def OP.Name#_DR : PageDR<OP.Sel, OP.Name>;
 }
 
@@ -3023,7 +3089,7 @@ foreach OP = [
     OpSel<"FLM", 4>,
     OpSel<"MFM", 5>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
   def OP.Name#_DI8 : PageDI8<OP.Sel, OP.Name>;
 }
 
@@ -3035,7 +3101,7 @@ foreach OP = [
     OpSel<"FLM", 4>,
     OpSel<"MFM", 5>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
   def OP.Name#_DI16 : PageDI16<OP.Sel, OP.Name>;
 }
 
@@ -3047,7 +3113,7 @@ foreach OP = [
     OpSel<"FLM", 4>,
     OpSel<"MFM", 5>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
   def OP.Name#_RD : PageRD<OP.Sel, OP.Name>;
 }
 
@@ -3059,7 +3125,7 @@ foreach OP = [
     OpSel<"FLM", 4>,
     OpSel<"MFM", 5>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
   def OP.Name#_RR : PageRR<OP.Sel, OP.Name>;
 }
 
@@ -3071,7 +3137,7 @@ foreach OP = [
     OpSel<"FLM", 4>,
     OpSel<"MFM", 5>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
   def OP.Name#_RI8 : PageRI8<OP.Sel, OP.Name>;
 }
 
@@ -3083,7 +3149,7 @@ foreach OP = [
     OpSel<"FLM", 4>,
     OpSel<"MFM", 5>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
   def OP.Name#_RI16 : PageRI16<OP.Sel, OP.Name>;
 }
 
@@ -3095,7 +3161,7 @@ foreach OP = [
     OpSel<"FLM", 4>,
     OpSel<"MFM", 5>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
   def OP.Name#_I8D : PageI8D<OP.Sel, OP.Name>;
 }
 
@@ -3107,7 +3173,7 @@ foreach OP = [
     OpSel<"FLM", 4>,
     OpSel<"MFM", 5>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
   def OP.Name#_I8R : PageI8R<OP.Sel, OP.Name>;
 }
 
@@ -3119,7 +3185,7 @@ foreach OP = [
     OpSel<"FLM", 4>,
     OpSel<"MFM", 5>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
   def OP.Name#_I8I8 : PageI8I8<OP.Sel, OP.Name>;
 }
 
@@ -3131,7 +3197,7 @@ foreach OP = [
     OpSel<"FLM", 4>,
     OpSel<"MFM", 5>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
   def OP.Name#_I8I16 : PageI8I16<OP.Sel, OP.Name>;
 }
 
@@ -3143,7 +3209,7 @@ foreach OP = [
     OpSel<"FLM", 4>,
     OpSel<"MFM", 5>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
   def OP.Name#_I16D : PageI16D<OP.Sel, OP.Name>;
 }
 
@@ -3155,7 +3221,7 @@ foreach OP = [
     OpSel<"FLM", 4>,
     OpSel<"MFM", 5>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
   def OP.Name#_I16R : PageI16R<OP.Sel, OP.Name>;
 }
 
@@ -3167,7 +3233,7 @@ foreach OP = [
     OpSel<"FLM", 4>,
     OpSel<"MFM", 5>
 ] in {
-  let Defs = OP.Flags in
+  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
   def OP.Name#_I16I8 : PageI16I8<OP.Sel, OP.Name>;
 }
 
@@ -3181,11 +3247,19 @@ foreach OP = [
 // form text says `2e rs`. 0x2E is the page-table group above.
 // ------------------
 class SingleReg16DMA<bits<8> opcode, bits<4> sel, string opstr>
-      : SingleArg16DMA<opcode, sel, (outs), (ins GPR: $argnib), opstr, "$argnib"> { }
+      : SingleArg16DMA<opcode, sel, (outs), (ins GPR: $argnib), opstr, "$argnib"> {
+  let hasSideEffects = 1;
+  let mayLoad = 0;
+  let mayStore = 0;
+}
 // SDV's high nibble is the DMA mode constant. Mode 0 is `2f 04`;
 // that constant is not a GPR (register A only happens to encode as 0).
 class SingleImm16DMA<bits<8> opcode, bits<4> sel, string opstr>
-      : SingleArg16DMA<opcode, sel, (outs), (ins uimm4:$argnib), opstr, "$argnib"> { }
+      : SingleArg16DMA<opcode, sel, (outs), (ins uimm4:$argnib), opstr, "$argnib"> {
+  let hasSideEffects = 1;
+  let mayLoad = 0;
+  let mayStore = 0;
+}
 
 def SAD: SingleReg16DMA<0x2F, 0x0, "SAD">;
 def RAD: SingleReg16DMA<0x2F, 0x1, "RAD">;
@@ -3206,9 +3280,13 @@ def RMN: SingleReg16DMA<0x2F, 0x9, "RMN">;
 // `d7 6e` stores A into P at level 6. `e6 60` loads A from A at level 6.
 class ILMove16<bits<8> opcode, string opstr>
       : SingleArg16HL<opcode, (outs), (ins uimm4:$arghnibble, GPR:$arglnibble),
-                     opstr, "$arghnibble,$arglnibble"> {}
+                     opstr, "$arghnibble,$arglnibble"> {
+  let hasSideEffects = 1;
+  let mayLoad = 0;
+  let mayStore = 0;
+}
 // fl is ArithFLMV. The interpreter does not implement the body.
-let Defs = [rF, rL, rM, rV] in {
+let Defs = FLMV in {
 def SAR : ILMove16<0xD7, "SAR">;
 def LAR : ILMove16<0xE6, "LAR">;
 }
@@ -3229,6 +3307,10 @@ class MMIO24<bit dir, string opstr>
   let Inst{9} = base{1};
   let Inst{8} = dir;
   let Inst{7-0} = disp;
+  // Device space is not memory.
+  let hasSideEffects = 1;
+  let mayLoad = 0;
+  let mayStore = 0;
 }
 def LIO : MMIO24<0, "LIO">;
 def SIO : MMIO24<1, "SIO">;
@@ -3238,9 +3320,13 @@ def SIO : MMIO24<1, "SIO">;
 //===----------------------------------------------------------------------===//
 
 class TwoArg24<bits<8> opcode, string opstr, string argstr="$arg1,$arg2">
-      : DoubleArg24<opcode, (outs), (ins i8imm: $arg1, i8imm: $arg2), opstr, argstr> { }
+      : DoubleArg24<opcode, (outs), (ins i8imm: $arg1, i8imm: $arg2), opstr, argstr> {
+  let hasSideEffects = 1;
+  let mayLoad = 0;
+  let mayStore = 0;
+}
 
-let Defs = [rF, rL, rM, rV] in {
+let Defs = FLMV in {
 def LST: TwoArg24<0x6E, "LST", "(${arg1}),(${arg2})">;
 def SST: TwoArg24<0x6F, "SST", "(${arg1}),(${arg2})">;
 }

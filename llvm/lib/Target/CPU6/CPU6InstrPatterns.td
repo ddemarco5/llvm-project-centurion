@@ -293,12 +293,12 @@ class Test16<bits<8> op, RegisterClass RC, string opstr>
   let Inst{3-0} = r;
 }
 let isCodeGenOnly = 1, isTerminator = 1, isCompare = 1 in {
-let Defs = [rF, rL, rM, rV] in {
+let Defs = FLMV in {
 def CMP : DoubleReg16RMW<0x51, "SUB">;
 def CMPB : DoubleReg16_BRMW<0x41, "SUBB">;
 }
 def CMPimm : DoubleRegImm32<0x51, "SUB">;
-let hasSideEffects = 0, mayLoad = 0, mayStore = 0, Defs = [rM, rV] in {
+let hasSideEffects = 0, mayLoad = 0, mayStore = 0, Defs = MV in {
 def TST : Test16<0x55, GPR, "XFR">;
 def TSTB : Test16<0x45, GPRB, "XFRB">;
 }
@@ -318,7 +318,7 @@ def : Pat<(brind GPR:$r), (JMP_5_0 GPR:$r)>;
 // (CPU6TargetLowering::EmitInstrWithCustomInserter). $cc is the branch
 // opcode, taken to keep $t.
 let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0, Uses = [rF, rL, rM, rV] in {
+    hasSideEffects = 0, Uses = FLMV in {
 def SELECT : CenturionInst<(outs GPR:$dst), (ins GPR:$t, GPR:$f, i16imm:$cc),
                            "#SELECT", "$dst,$t,$f,$cc">;
 def SELECTB : CenturionInst<(outs GPRB:$dst),
@@ -334,7 +334,7 @@ def : Pat<(CPU6selectcc GPRB:$t, GPRB:$f, timm:$cc),
 // (CPU6TargetLowering::EmitInstrWithCustomInserter). $skip is the branch
 // opcode, taken to leave $x as it is.
 let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0, Uses = [rF, rL, rM, rV] in
+    hasSideEffects = 0, Uses = FLMV in
 def STEPCC : CenturionInst<(outs GPR:$dst),
                            (ins GPR:$x, i16imm:$delta, i16imm:$skip),
                            "#STEPCC", "$dst,$x,$delta,$skip">;
@@ -408,7 +408,7 @@ def : Pat<(sub GPR:$a, GPR:$b), (SUB GPR:$a, GPR:$b)>;
 // low half. B is fixed rather than allocated from MulLo: B and Y are the
 // only such destinations, and they are where a wider argument arrives.
 let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0, Defs = [rF, rL, rM, rV] in
+    hasSideEffects = 0, Defs = FLMV in
 def MULrr : CenturionInst<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
                           "#MUL", "$dst,$a,$b">;
 def : Pat<(mul GPR:$a, GPR:$b), (MULrr GPR:$a, GPR:$b)>;
@@ -417,7 +417,7 @@ def : Pat<(mul GPR:$a, GPR:$b), (MULrr GPR:$a, GPR:$b)>;
 // written register is the quotient. A pair destination would leave the
 // remainder in the named register.
 let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0, Defs = [rF, rL, rM, rV] in
+    hasSideEffects = 0, Defs = FLMV in
 def DIVrr : CenturionInst<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
                           "#DIV", "$dst,$a,$b">;
 def : Pat<(udiv GPR:$a, GPR:$b), (DIVrr GPR:$a, GPR:$b)>;
@@ -428,7 +428,7 @@ def : Pat<(udiv GPR:$a, GPR:$b), (DIVrr GPR:$a, GPR:$b)>;
 // operand into A and uses MULAB, which writes the high half back to A and
 // the low half to B.
 let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0, Defs = [rF, rL, rM, rV] in
+    hasSideEffects = 0, Defs = FLMV in
 def MULlohi : CenturionInst<(outs GPR:$lo, GPR:$hi), (ins GPR:$a, GPR:$b),
                             "#MULLOHI", "$lo,$hi,$a,$b"> {
   let Pattern = [(set GPR:$lo, GPR:$hi, (umullohi GPR:$a, GPR:$b))];
@@ -438,7 +438,7 @@ def MULlohi : CenturionInst<(outs GPR:$lo, GPR:$hi), (ins GPR:$a, GPR:$b),
 // product, and those are zero for a pair of zero-extended bytes. The
 // expansion (ANDimm, MUL, SRR) writes all four flags.
 let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0, Defs = [rF, rL, rM, rV] in
+    hasSideEffects = 0, Defs = FLMV in
 def MULHUb : CenturionInst<(outs GPRB:$dst), (ins GPRB:$a, GPRB:$b),
                            "#MULHUb", "$dst,$a,$b">;
 def : Pat<(mulhu GPRB:$a, GPRB:$b), (MULHUb GPRB:$a, GPRB:$b)>;
@@ -566,7 +566,7 @@ def : Pat<(rotr GPRB:$r, shamt8_1to7:$n),
 // matches SLR/SRR above and not these. The loop's shifts, TST and DCR write
 // all four flags.
 let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0, Defs = [rF, rL, rM, rV] in {
+    hasSideEffects = 0, Defs = FLMV in {
 def SHLrr : CenturionInst<(outs GPR:$dst), (ins GPR:$src, GPR:$cnt),
                           "#SHLrr", "$dst,$src,$cnt">;
 def SRArr : CenturionInst<(outs GPR:$dst), (ins GPR:$src, GPR:$cnt),
@@ -604,7 +604,7 @@ def : Pat<(rotr GPRB:$src, GPR:$cnt), (ROTRbr GPRB:$src, GPR:$cnt)>;
 // EmitWideShift walks the defs, so every width shares one loop. Its shifts,
 // rotates, TST and DCR write all four flags.
 let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0, Defs = [rF, rL, rM, rV] in {
+    hasSideEffects = 0, Defs = FLMV in {
 def WSHIFT2 : CenturionInst<(outs GPR:$d0, GPR:$d1),
                             (ins GPR:$s0, GPR:$s1, GPR:$c, i16imm:$k),
                             "#WSHIFT2", ""> {
@@ -682,7 +682,7 @@ def frameaddr : ComplexPattern<i16, 2, "SelectFrameAddr", [frameindex, add, or],
 // register named, so selection can use them. isCodeGenOnly: the assembler
 // keeps parsing `LDA (X),21`.
 multiclass AccMemory<bits<4> ldOpc, bits<4> stOpc, RegisterClass RC> {
-  let isCodeGenOnly = 1, hasSideEffects = 0, Defs = [rM, rV] in {
+  let isCodeGenOnly = 1, hasSideEffects = 0, Defs = MV in {
     let mayLoad = 1, mayStore = 0 in {
       def "LD"#NAME#"fi" : Memory24Index<ldOpc, 0x8, (outs RC:$dst),
                                (ins GPR:$r, i16imm:$arg), "LD"#NAME, "(${r}),$arg">;
@@ -713,7 +713,7 @@ defm BB : AccMemory<0xC, 0xE, AccBL>;
 // Operands match LDABfi, so eliminateFrameIndex treats a frame index alike.
 // Five bytes covers LDAB plus an XFRB when the destination is neither
 // accumulator. The expanded load sets Minus and Value, so the pseudo does too.
-let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 0, Defs = [rM, rV],
+let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 0, Defs = MV,
     Size = 5 in {
 let mayLoad = 1, mayStore = 0 in {
 def LDBYTEfi : CenturionInst<(outs GPRB:$dst), (ins GPR:$base, i16imm:$disp),
@@ -736,7 +736,7 @@ def LDBYTEabs : CenturionInst<(outs GPRB:$dst), (ins abs16:$addr),
 // plus INR (6); a byte both-live expansion parks the accumulator, does the
 // opcode, and swaps back (14).
 let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 0,
-    Defs = [rF, rL, rM, rV] in {
+    Defs = FLMV in {
 let mayLoad = 1, mayStore = 0, Constraints = "$wb = $base,@earlyclobber $dst",
     Size = 6 in {
 def LDW_POST : CenturionInst<(outs GPR:$dst, GPR:$wb), (ins GPR:$base),
@@ -827,7 +827,7 @@ def : Pat<(absaddr abs16:$a), (XFRimm abs16:$a)>;
 // eliminateFrameIndex treats them alike. They are not selected;
 // storeRegToStackSlot and loadRegFromStackSlot emit them.
 // The expanded LDAB/STAB set Minus and Value, so the pseudo does too.
-let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 0, Defs = [rM, rV] in {
+let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 0, Defs = MV in {
 let mayLoad = 0, mayStore = 1 in
 def SPILLB : CenturionInst<(outs), (ins GPRB:$src, GPR:$r, i16imm:$arg),
                            "#SPILLB", "$src,(${r}),$arg">;
@@ -947,7 +947,7 @@ def : Pat<(CPU6memsetloop GPR:$dst, GPRB:$byte, GPR:$n),
 // taken when the first buffer is less. CLR of the result happens after
 // that branch: CLR itself clears Link.
 let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0, Uses = [rF, rL, rM, rV] in
+    hasSideEffects = 0, Uses = FLMV in
 def CMPRES : CenturionInst<(outs GPR:$dst), (ins i16imm:$less),
                            "#CMPRES", "$dst,$less">;
 def : Pat<(CPU6cmpres timm:$less), (CMPRES timm:$less)>;
