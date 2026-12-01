@@ -18,7 +18,9 @@ namespace llvm {
 class AsmPrinter;
 class MCContext;
 class MCInst;
+class MCOperand;
 class MachineInstr;
+class MachineOperand;
 
 class CPU6MCInstLower {
   MCContext &Ctx;
@@ -28,9 +30,13 @@ public:
   CPU6MCInstLower(MCContext &Ctx, AsmPrinter &Printer)
       : Ctx(Ctx), Printer(Printer) {}
 
-  // Copies the opcode and the encoded operands into OutMI. A symbol, global,
-  // or block address becomes an MCExpr through Ctx and Printer.
+  // Copies the opcode and the encoded operands into OutMI.
   void lowerInstruction(const MachineInstr *MI, MCInst &OutMI) const;
+
+  // One operand. A symbol, global, or block address becomes an MCExpr through
+  // Ctx and Printer. Returns false for an operand that is not encoded: an
+  // implicit register or a register mask.
+  bool lowerOperand(const MachineOperand &MO, MCOperand &MCOp) const;
 };
 
 } // namespace llvm

@@ -20,50 +20,52 @@ using namespace llvm;
 
 void CPU6MCInstLower::lowerInstruction(const MachineInstr *MI,
                                        MCInst &OutMI) const {
-  // TAILJMP is JMP (addr). The pseudo exists so the jump is a return during
-  // prologue insertion and not a block branch during relaxation.
-  unsigned Opc = MI->getOpcode();
-  if (Opc == CPU6::TAILJMP)
-    Opc = CPU6::JMP_1;
-  OutMI.setOpcode(Opc);
-  for (const MachineOperand &MO : MI->operands()) {
-    if (MO.isReg()) {
-      // Implicit operands (argument registers, the call's regmask uses)
-      // are not encoded. The regmask itself is not a register.
-      if (MO.isImplicit())
-        continue;
-      OutMI.addOperand(MCOperand::createReg(MO.getReg()));
-    } else if (MO.isImm()) {
-      OutMI.addOperand(MCOperand::createImm(MO.getImm()));
-    } else if (MO.isGlobal()) {
-      // JSR (foo). The address word is fixup_cpu6_abs_16. The text
-      // printer emits the symbol either way.
-      const MCExpr *Expr =
-          MCSymbolRefExpr::create(Printer.getSymbol(MO.getGlobal()), Ctx);
-      if (MO.getOffset())
-        Expr = MCBinaryExpr::createAdd(
-            Expr, MCConstantExpr::create(MO.getOffset(), Ctx), Ctx);
-      OutMI.addOperand(MCOperand::createExpr(Expr));
-    } else if (MO.isSymbol()) {
-      OutMI.addOperand(MCOperand::createExpr(MCSymbolRefExpr::create(
-          Ctx.getOrCreateSymbol(MO.getSymbolName()), Ctx)));
-    } else if (MO.isMBB()) {
-      OutMI.addOperand(MCOperand::createExpr(
-          MCSymbolRefExpr::create(MO.getMBB()->getSymbol(), Ctx)));
-    } else if (MO.isBlockAddress()) {
-      const MCExpr *Expr = MCSymbolRefExpr::create(
-          Printer.GetBlockAddressSymbol(MO.getBlockAddress()), Ctx);
-      if (MO.getOffset())
-        Expr = MCBinaryExpr::createAdd(
-            Expr, MCConstantExpr::create(MO.getOffset(), Ctx), Ctx);
-      OutMI.addOperand(MCOperand::createExpr(Expr));
-    } else if (MO.isRegMask()) {
-      continue;
-    } else {
-      llvm_unreachable("unhandled MachineOperand");
-    }
-  }
-
+  OutMI.setOpcode(MI->getOpcode());
   // Operands go in the instruction's (outs, ins) order, which is the order
   // getBinaryCodeForInstr reads.
+  for (const MachineOperand &MO : MI->operands()) {
+    MCOperand MCOp;
+    if (lowerOperand(MO, MCOp))
+      OutMI.addOperand(MCOp);
+  }
+}
+
+bool CPU6MCInstLower::lowerOperand(const MachineOperand &MO,
+                                   MCOperand &MCOp) const {
+  if (MO.isReg()) {
+    // Implicit operands (argument registers, the call's regmask uses)
+    // are not encoded. The regmask itself is not a register.
+    if (MO.isImplicit())
+      return false;
+    MCOp = MCOperand::createReg(MO.getReg());
+  } else if (MO.isImm()) {
+    MCOp = MCOperand::createImm(MO.getImm());
+  } else if (MO.isGlobal()) {
+    // JSR (foo). The address word is fixup_cpu6_abs_16. The text
+    // printer emits the symbol either way.
+    const MCExpr *Expr =
+        MCSymbolRefExpr::create(Printer.getSymbol(MO.getGlobal()), Ctx);
+    if (MO.getOffset())
+      Expr = MCBinaryExpr::createAdd(
+          Expr, MCConstantExpr::create(MO.getOffset(), Ctx), Ctx);
+    MCOp = MCOperand::createExpr(Expr);
+  } else if (MO.isSymbol()) {
+    MCOp = MCOperand::createExpr(MCSymbolRefExpr::create(
+        Ctx.getOrCreateSymbol(MO.getSymbolName()), Ctx));
+  } else if (MO.isMBB()) {
+    MCOp = MCOperand::createExpr(
+        MCSymbolRefExpr::create(MO.getMBB()->getSymbol(), Ctx));
+  } else if (MO.isBlockAddress()) {
+    const MCExpr *Expr = MCSymbolRefExpr::create(
+        Printer.GetBlockAddressSymbol(MO.getBlockAddress()), Ctx);
+    if (MO.getOffset())
+      Expr = MCBinaryExpr::createAdd(
+          Expr, MCConstantExpr::create(MO.getOffset(), Ctx), Ctx);
+    MCOp = MCOperand::createExpr(Expr);
+  } else if (MO.isRegMask()) {
+    return false;
+  } else {
+    llvm_unreachable("unhandled MachineOperand");
+  }
+  return true;
 }

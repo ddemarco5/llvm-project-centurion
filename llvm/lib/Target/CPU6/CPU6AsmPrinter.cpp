@@ -42,6 +42,12 @@ public:
 
   void emitInstruction(const MachineInstr *MI) override;
 
+  // TableGen'erated from the PseudoInstExpansion records (TAILJMP).
+  bool lowerPseudoInstExpansion(const MachineInstr *MI, MCInst &Inst);
+  bool lowerOperand(const MachineOperand &MO, MCOperand &MCOp) {
+    return CPU6MCInstLower(OutContext, *this).lowerOperand(MO, MCOp);
+  }
+
   // $0 in inline asm. A register prints as its assembly name, an immediate
   // as a number, a symbol as the symbol.
   bool PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
@@ -58,6 +64,8 @@ public:
 
 #define GEN_COMPRESS_INSTR
 #include "CPU6GenCompressInstEmitter.inc"
+
+#include "CPU6GenMCPseudoLowering.inc"
 
 // ADD r,r,n with n in 1..16 is INR r,n-1, and with n in -16..-1 DCR r,-n-1:
 // two bytes instead of four. Selection keeps the three-address ADD so the
@@ -189,9 +197,9 @@ bool CPU6AsmPrinter::emitClearHigh(const MachineInstr *MI) {
 void CPU6AsmPrinter::emitInstruction(const MachineInstr *MI) {
   if (emitClearHigh(MI))
     return;
-  CPU6MCInstLower Lower(OutContext, *this);
   MCInst TmpInst;
-  Lower.lowerInstruction(MI, TmpInst);
+  if (!lowerPseudoInstExpansion(MI, TmpInst))
+    CPU6MCInstLower(OutContext, *this).lowerInstruction(MI, TmpInst);
   MCInst Shrunk;
   bool LinkDead = !CPU6InstrInfo::isFlagLiveAt(
       *MI->getParent(), std::next(MI->getIterator()), CPU6::rL);
