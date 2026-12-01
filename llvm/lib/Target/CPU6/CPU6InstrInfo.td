@@ -85,9 +85,8 @@ def pcoff8 : Operand<OtherVT> {
     let DecoderMethod = "decodeUImmOperand<8>";
     let OperandType = "OPERAND_PCREL";
 }
-// Trailing big-endian address or address immediate. A symbol is
-// fixup_cpu6_abs_16. The encoder places that fixup at Size-2, so this
-// operand is only for instructions whose imm16 is the last two bytes.
+// Big-endian address or address immediate. A symbol is fixup_cpu6_abs_16,
+// placed by the Abs16Operand's tail (below).
 def Abs16AsmOperand : AsmOperandClass {
     let Name = "Abs16";
     let RenderMethod = "addImmOperands";
@@ -96,7 +95,9 @@ def Abs16AsmOperand : AsmOperandClass {
 // A 16-bit absolute address word. Tail is how many bytes of the instruction
 // follow the word, which is where a symbol's relocation has to point. Most
 // instructions end in the word, so Tail is 0 and the relocation sits at
-// Size - 2. A bignum operand pair puts the second operand after the first.
+// Size - 2. Memory-to-memory and page forms put more after the word: a
+// register byte (1), a second address or a base and byte displacement
+// (2), a base and word displacement (3).
 class Abs16Operand<int tail> : Operand<i16> {
     let ParserMatchClass = Abs16AsmOperand;
     let EncoderMethod = "getAbs16OpValue<" # tail # ">";
@@ -104,6 +105,7 @@ class Abs16Operand<int tail> : Operand<i16> {
 def abs16 : Abs16Operand<0>;
 def abs16_t1 : Abs16Operand<1>;
 def abs16_t2 : Abs16Operand<2>;
+def abs16_t3 : Abs16Operand<3>;
 
 // a parse method for (PC)+${arg}
 // def PCOffsetOperand : AsmOperandClass {
@@ -329,7 +331,7 @@ def RLRB: SingleReg16_B<0x27, "RLRB">;   // Rotate Register Left (Byte mode)
 // They read, modify and write the memory word; CLR only writes it.
 let hasSideEffects = 0, mayLoad = 1, mayStore = 1 in
 class CountMem32<bits<8> opcode, string opstr>
-      : CenturionInst32<(outs), (ins i16imm:$addr, uimm4:$count),
+      : CenturionInst32<(outs), (ins abs16:$addr, uimm4:$count),
                         opstr, "(${addr}),$count"> {
   bits<16> addr;
   bits<4> count;
@@ -1573,7 +1575,7 @@ class Mem67RR<bits<4> sel, string name>
 }
 
 class Mem67RD<bits<4> sel, string name>
-      : CenturionInst40<(outs), (ins GPR:$src, i16imm:$addr),
+      : CenturionInst40<(outs), (ins GPR:$src, abs16:$addr),
         name, "$src,(${addr})"> {
   bits<4> src;
   bits<16> addr;
@@ -1586,7 +1588,7 @@ class Mem67RD<bits<4> sel, string name>
 }
 
 class Mem67DR<bits<4> sel, string name>
-      : CenturionInst40<(outs), (ins i16imm:$addr, GPR:$dst),
+      : CenturionInst40<(outs), (ins abs16_t1:$addr, GPR:$dst),
         name, "(${addr}),$dst"> {
   bits<16> addr;
   bits<4> dst;
@@ -1599,7 +1601,7 @@ class Mem67DR<bits<4> sel, string name>
 }
 
 class Mem67DD<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins i16imm:$addr, i16imm:$addr2),
+      : CenturionInst48<(outs), (ins abs16_t2:$addr, abs16:$addr2),
         name, "(${addr}),(${addr2})"> {
   bits<16> addr;
   bits<16> addr2;
@@ -1649,7 +1651,7 @@ class Mem67RI8<bits<4> sel, string name>
 }
 
 class Mem67I8D<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins GPR:$base, simm8:$disp, i16imm:$addr),
+      : CenturionInst48<(outs), (ins GPR:$base, simm8:$disp, abs16:$addr),
         name, "(${base}),$disp,(${addr})"> {
   bits<4> base;
   bits<8> disp;
@@ -1667,7 +1669,7 @@ class Mem67I8D<bits<4> sel, string name>
 }
 
 class Mem67DI8<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins i16imm:$addr, GPR:$base, simm8:$disp),
+      : CenturionInst48<(outs), (ins abs16_t2:$addr, GPR:$base, simm8:$disp),
         name, "(${addr}),(${base}),$disp"> {
   bits<16> addr;
   bits<4> base;
@@ -1747,7 +1749,7 @@ class Mem67RI16<bits<4> sel, string name>
 }
 
 class Mem67I16D<bits<4> sel, string name>
-      : CenturionInst56<(outs), (ins GPR:$base, simm16:$wdisp, i16imm:$addr),
+      : CenturionInst56<(outs), (ins GPR:$base, simm16:$wdisp, abs16:$addr),
         name, "(${base}),(${wdisp}),(${addr})"> {
   bits<4> base;
   bits<16> wdisp;
@@ -1765,7 +1767,7 @@ class Mem67I16D<bits<4> sel, string name>
 }
 
 class Mem67DI16<bits<4> sel, string name>
-      : CenturionInst56<(outs), (ins i16imm:$addr, GPR:$base, simm16:$wdisp),
+      : CenturionInst56<(outs), (ins abs16_t3:$addr, GPR:$base, simm16:$wdisp),
         name, "(${addr}),(${base}),(${wdisp})"> {
   bits<16> addr;
   bits<4> base;
@@ -1844,7 +1846,7 @@ class Fil67R<bits<4> sel, string name>
 }
 
 class Fil67D<bits<4> sel, string name>
-      : CenturionInst40<(outs), (ins i8imm:$lit, i16imm:$addr),
+      : CenturionInst40<(outs), (ins i8imm:$lit, abs16:$addr),
         name, "$lit,(${addr})"> {
   bits<8> lit;
   bits<16> addr;
@@ -2551,7 +2553,7 @@ foreach OP = BigOps in {
 // `2e 30 a1 fc a0 fb`). The mode bits change the tail width.
 
 class PageM3D<bits<4> sel, string name>
-      : CenturionInst40<(outs), (ins uimm8:$imm, i16imm:$addr),
+      : CenturionInst40<(outs), (ins uimm8:$imm, abs16:$addr),
         name, "$imm,(${addr})"> {
   bits<8> imm;
   bits<16> addr;
@@ -2612,7 +2614,7 @@ class PageM3I16<bits<4> sel, string name>
 }
 
 class PageDD<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins i16imm:$addr, i16imm:$addr2),
+      : CenturionInst48<(outs), (ins abs16_t2:$addr, abs16:$addr2),
         name, "(${addr}),(${addr2})"> {
   bits<16> addr;
   bits<16> addr2;
@@ -2624,7 +2626,7 @@ class PageDD<bits<4> sel, string name>
 }
 
 class PageDR<bits<4> sel, string name>
-      : CenturionInst40<(outs), (ins i16imm:$addr, GPR:$dst),
+      : CenturionInst40<(outs), (ins abs16_t1:$addr, GPR:$dst),
         name, "(${addr}),$dst"> {
   bits<16> addr;
   bits<4> dst;
@@ -2637,7 +2639,7 @@ class PageDR<bits<4> sel, string name>
 }
 
 class PageDI8<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins i16imm:$addr, GPR:$base, simm8:$disp),
+      : CenturionInst48<(outs), (ins abs16_t2:$addr, GPR:$base, simm8:$disp),
         name, "(${addr}),(${base}),$disp"> {
   bits<16> addr;
   bits<4> base;
@@ -2655,7 +2657,7 @@ class PageDI8<bits<4> sel, string name>
 }
 
 class PageDI16<bits<4> sel, string name>
-      : CenturionInst56<(outs), (ins i16imm:$addr, GPR:$base, simm16:$wdisp),
+      : CenturionInst56<(outs), (ins abs16_t3:$addr, GPR:$base, simm16:$wdisp),
         name, "(${addr}),(${base}),(${wdisp})"> {
   bits<16> addr;
   bits<4> base;
@@ -2673,7 +2675,7 @@ class PageDI16<bits<4> sel, string name>
 }
 
 class PageRD<bits<4> sel, string name>
-      : CenturionInst40<(outs), (ins GPR:$src, i16imm:$addr),
+      : CenturionInst40<(outs), (ins GPR:$src, abs16:$addr),
         name, "$src,(${addr})"> {
   bits<4> src;
   bits<16> addr;
@@ -2736,7 +2738,7 @@ class PageRI16<bits<4> sel, string name>
 }
 
 class PageI8D<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins GPR:$base, simm8:$disp, i16imm:$addr),
+      : CenturionInst48<(outs), (ins GPR:$base, simm8:$disp, abs16:$addr),
         name, "(${base}),$disp,(${addr})"> {
   bits<4> base;
   bits<8> disp;
@@ -2821,7 +2823,7 @@ class PageI8I16<bits<4> sel, string name>
 }
 
 class PageI16D<bits<4> sel, string name>
-      : CenturionInst56<(outs), (ins GPR:$base, simm16:$wdisp, i16imm:$addr),
+      : CenturionInst56<(outs), (ins GPR:$base, simm16:$wdisp, abs16:$addr),
         name, "(${base}),(${wdisp}),(${addr})"> {
   bits<4> base;
   bits<16> wdisp;

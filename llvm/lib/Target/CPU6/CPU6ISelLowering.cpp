@@ -639,9 +639,7 @@ SDValue emitViaSlot(SelectionDAG &DAG, const SDLoc &DL, unsigned Opc, EVT VT,
 // only correct while a store after the load can be ordered after the read,
 // which needs the load's chain users: the combine before type legalization
 // has them. ReplaceNodeResults runs after the type legalizer split the load
-// and moved its chain users to the halves, so it snapshots every operand. A
-// later store to the same bytes was free to run first there, and the
-// multiply read the stored value.
+// and moved its chain users to the halves, so it snapshots every operand.
 SDValue lowerBignumValue(SDNode *N, SelectionDAG &DAG, bool InPlace) {
   EVT VT = N->getValueType(0);
   auto Len = bignumLenMinus1(VT);

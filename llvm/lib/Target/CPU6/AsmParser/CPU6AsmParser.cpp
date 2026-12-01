@@ -356,8 +356,7 @@ bool CPU6AsmParser::parseRegister(MCRegister &RegNo, SMLoc &StartLoc,
 }
 
 // The generic parser's register hook: .cfi_offset X, -2 and the like. A name
-// matches either table. (It used to need both, and the alternate table is
-// empty, so it never matched and never set RegNo.)
+// matches either table.
 ParseStatus CPU6AsmParser::tryParseRegister(MCRegister &RegNo, SMLoc &StartLoc, SMLoc &EndLoc) {
     const AsmToken &Tok = getParser().getTok();
     StartLoc = Tok.getLoc();
