@@ -28,8 +28,7 @@
 // Every CPU6ISD node is defined here; -gen-sd-node-info builds the CPU6ISD
 // enum, the debug names, and the descriptions SelectionDAG verifies each node
 // against (CPU6SelectionDAGInfo). A node with no pattern is still defined, so
-// it is in the enum: BR_CC is selected by hand. WSHIFT has one result per
-// word, which a profile cannot express, and stays a hand-written opcode.
+// it is in the enum: BR_CC is selected by hand.
 class CPU6SDNode<string Name, SDTypeProfile Profile,
                  list<SDNodeProperty> Props = []>
     : SDNode<"CPU6ISD::" # Name, Profile, Props>;
@@ -179,6 +178,16 @@ def CPU6memsetloop : CPU6SDNode<"MEMSET_LOOP",
                                                      SDTCisVT<1, i8>,
                                                      SDTCisVT<2, i16>]>,
                                 [SDNPHasChain, SDNPMayLoad, SDNPMayStore]>;
+// Variable shift of N i16 words, low word first: one result per word. The
+// operands are the N words, the count, and a target constant for the
+// direction (0 shl, 1 lshr, 2 ashr). N is 2 for an i32, 4 for an i64, and 8
+// for an i128. Every value is an i16. See EmitWideShift.
+class SDT_CPU6WShift<int N>
+    : SDTypeProfile<N, !add(N, 2),
+                    !foreach(I, !range(!add(N, N, 2)), SDTCisVT<I, i16>)>;
+def CPU6wshift2 : CPU6SDNode<"WSHIFT2", SDT_CPU6WShift<2>>;
+def CPU6wshift4 : CPU6SDNode<"WSHIFT4", SDT_CPU6WShift<4>>;
+def CPU6wshift8 : CPU6SDNode<"WSHIFT8", SDT_CPU6WShift<8>>;
 
 //===----------------------------------------------------------------------===//
 // Predicates and transforms
@@ -598,17 +607,31 @@ let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
     hasSideEffects = 0, Defs = [rF, rL, rM, rV] in {
 def WSHIFT2 : CenturionInst<(outs GPR:$d0, GPR:$d1),
                             (ins GPR:$s0, GPR:$s1, GPR:$c, i16imm:$k),
-                            "#WSHIFT2", "">;
+                            "#WSHIFT2", ""> {
+  let Pattern = [(set GPR:$d0, GPR:$d1,
+                      (CPU6wshift2 GPR:$s0, GPR:$s1, GPR:$c,
+                                   (i16 timm:$k)))];
+}
 def WSHIFT4 : CenturionInst<(outs GPR:$d0, GPR:$d1, GPR:$d2, GPR:$d3),
                             (ins GPR:$s0, GPR:$s1, GPR:$s2, GPR:$s3, GPR:$c,
                                  i16imm:$k),
-                            "#WSHIFT4", "">;
+                            "#WSHIFT4", ""> {
+  let Pattern = [(set GPR:$d0, GPR:$d1, GPR:$d2, GPR:$d3,
+                      (CPU6wshift4 GPR:$s0, GPR:$s1, GPR:$s2, GPR:$s3,
+                                   GPR:$c, (i16 timm:$k)))];
+}
 def WSHIFT8 : CenturionInst<(outs GPR:$d0, GPR:$d1, GPR:$d2, GPR:$d3,
                                   GPR:$d4, GPR:$d5, GPR:$d6, GPR:$d7),
                             (ins GPR:$s0, GPR:$s1, GPR:$s2, GPR:$s3,
                                  GPR:$s4, GPR:$s5, GPR:$s6, GPR:$s7,
                                  GPR:$c, i16imm:$k),
-                            "#WSHIFT8", "">;
+                            "#WSHIFT8", ""> {
+  let Pattern = [(set GPR:$d0, GPR:$d1, GPR:$d2, GPR:$d3,
+                      GPR:$d4, GPR:$d5, GPR:$d6, GPR:$d7,
+                      (CPU6wshift8 GPR:$s0, GPR:$s1, GPR:$s2, GPR:$s3,
+                                   GPR:$s4, GPR:$s5, GPR:$s6, GPR:$s7,
+                                   GPR:$c, (i16 timm:$k)))];
+}
 }
 
 //===----------------------------------------------------------------------===//

@@ -23,13 +23,6 @@ CPU6SelectionDAGInfo::CPU6SelectionDAGInfo()
 
 CPU6SelectionDAGInfo::~CPU6SelectionDAGInfo() = default;
 
-const char *CPU6SelectionDAGInfo::getTargetNodeName(unsigned Opcode) const {
-  // The one node with no TableGen description.
-  if (Opcode == CPU6ISD::WSHIFT)
-    return "CPU6ISD::WSHIFT";
-  return SelectionDAGGenTargetInfo::getTargetNodeName(Opcode);
-}
-
 // memcpy, memmove, and memset. A constant size is one MVF or FIL per 256
 // bytes. A run-time size, or a constant past MaxBlocks of them, is the
 // MEMCPY_LOOP or MEMSET_LOOP pseudo (EmitMemLoop). Copies of one or two bytes

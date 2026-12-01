@@ -1663,12 +1663,15 @@ static SDValue makeWideShift(ArrayRef<SDValue> Words, SDValue Amt,
   SmallVector<SDValue, 8> Ops(Words.begin(), Words.end());
   Ops.push_back(Amt);
   Ops.push_back(DAG.getTargetConstant(Kind, DL, MVT::i16));
-  return DAG.getNode(CPU6ISD::WSHIFT, DL, DAG.getVTList(VTs), Ops);
+  unsigned Opc = Words.size() == 8   ? CPU6ISD::WSHIFT8
+                 : Words.size() == 4 ? CPU6ISD::WSHIFT4
+                                     : CPU6ISD::WSHIFT2;
+  return DAG.getNode(Opc, DL, DAG.getVTList(VTs), Ops);
 }
 
 // The type legalizer asks before it splits a variable i32, i64, or i128
 // shift into parts. A constant is left for ExpandShiftByConstant, which is a
-// word move plus an immediate SLR or SRR. Anything else is one WSHIFT of
+// word move plus an immediate SLR or SRR. Anything else is one WSHIFTn of
 // every word. A leftover multiply, signed divide, or remainder, and a
 // leftover i128 add, subtract, or negate, is the same bignum instruction the
 // store combine emits, writing a stack slot.

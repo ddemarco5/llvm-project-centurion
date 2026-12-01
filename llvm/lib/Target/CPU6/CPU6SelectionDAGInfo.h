@@ -21,17 +21,6 @@
 #include "CPU6GenSDNodeInfo.inc"
 
 namespace llvm {
-namespace CPU6ISD {
-
-enum NodeType : unsigned {
-  // Variable shift of N i16 words, low word first. Operands are the N words,
-  // the count, and a target constant for the direction (shl / lshr / ashr).
-  // N is 2 for an i32, 4 for an i64, and 8 for an i128. See EmitWideShift.
-  // One result per word, which a TableGen profile cannot describe.
-  WSHIFT = GENERATED_OPCODE_END,
-};
-
-} // namespace CPU6ISD
 
 // memcpy, memmove, memset, and memcmp on the 0x47 and 0x67 block ops. See the
 // Block move section of CPU6InstrInfo.td.
@@ -40,8 +29,6 @@ public:
   CPU6SelectionDAGInfo();
 
   ~CPU6SelectionDAGInfo() override;
-
-  const char *getTargetNodeName(unsigned Opcode) const override;
 
   SDValue EmitTargetCodeForMemcpy(SelectionDAG &DAG, const SDLoc &DL,
                                   SDValue Chain, SDValue Dst, SDValue Src,

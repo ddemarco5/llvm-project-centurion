@@ -51,7 +51,7 @@ CPU6Subtarget::~CPU6Subtarget() = default;
 // other calls in that set.
 //
 // Wide shifts and signed multiply, divide, and remainder are lowered to
-// WSHIFT or 0x46. A libcall for those would be the routine the legalizer is
+// WSHIFTn or 0x46. A libcall for those would be the routine the legalizer is
 // building. Unsigned divide has no 0x46 opcode (D is signed), so UDIV_I64
 // and UREM_I64 stay libcalls. Float-to-i64 conversions are libcalls too:
 // the four-word result fits in A, B, Y, and Z, and the compiler_rt bodies
