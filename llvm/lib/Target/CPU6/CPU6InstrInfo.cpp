@@ -44,6 +44,21 @@ struct CPU6BignumEntry {
 using llvm::CPU6FrameAccess;
 #define GET_CPU6FrameAccessTable_IMPL
 #include "CPU6GenSearchableTables.inc"
+
+namespace {
+// The indexed load/store pseudos. See CPU6IndexedMemTable in
+// CPU6InstrPatterns.td.
+struct CPU6IndexedMem {
+  uint16_t Pseudo;
+  uint16_t A, B, X;
+  bool IsStore;
+  bool IsPre;
+  bool IsByte;
+};
+#define GET_CPU6IndexedMemTable_DECL
+#define GET_CPU6IndexedMemTable_IMPL
+#include "CPU6GenSearchableTables.inc"
+} // namespace
 } // namespace llvm::CPU6
 
 const CPU6FrameAccess *llvm::getCPU6FrameAccess(unsigned Opcode) {
@@ -302,34 +317,14 @@ static bool expandByteLoad(const CPU6InstrInfo &TII, MachineInstr &MI) {
   return true;
 }
 
-// Writeback opcode for each pseudo. Columns are the A, B, and X forms.
-// A byte opcode has no X form. The data register of LDA_I and its twins is
-// implicit, so the pseudo exists until allocation has picked a register.
-struct IdxMem {
-  unsigned Pseudo;
-  unsigned A, B, X;
-  bool Store;
-  bool Pre;
-  bool Byte;
-};
-
-static const IdxMem IdxMems[] = {
-    {CPU6::LDW_POST, CPU6::LDA_5_1, CPU6::LDB_5_1, CPU6::LDX_5_1, false, false,
-     false},
-    {CPU6::LDW_PRE, CPU6::LDA_5_2, CPU6::LDB_5_2, CPU6::LDX_5_2, false, true,
-     false},
-    {CPU6::LDB_POST, CPU6::LDAB_5_1, CPU6::LDBB_5_1, 0, false, false, true},
-    {CPU6::LDB_PRE, CPU6::LDAB_5_2, CPU6::LDBB_5_2, 0, false, true, true},
-    {CPU6::STW_POST, CPU6::STA_5_1, CPU6::STB_5_1, CPU6::STX_5_1, true, false,
-     false},
-    {CPU6::STW_PRE, CPU6::STA_5_2, CPU6::STB_5_2, CPU6::STX_5_2, true, true,
-     false},
-    {CPU6::STB_POST, CPU6::STAB_5_1, CPU6::STBB_5_1, 0, true, false, true},
-    {CPU6::STB_PRE, CPU6::STAB_5_2, CPU6::STBB_5_2, 0, true, true, true},
-};
+// The writeback opcodes for each pseudo, in CPU6IndexedMemTable: the A, B,
+// and X forms; a byte opcode has no X form. The data register of LDA_I and its
+// twins is implicit, so the pseudo exists until allocation has picked a
+// register.
+using IdxMem = CPU6::CPU6IndexedMem;
 
 static Register idxAcc(const IdxMem &M, unsigned Slot) {
-  if (M.Byte)
+  if (M.IsByte)
     return Slot ? CPU6::rBL : CPU6::rAL;
   return Slot == 0 ? CPU6::rA : Slot == 1 ? CPU6::rB : CPU6::rX;
 }
@@ -344,10 +339,7 @@ static unsigned idxOpc(const IdxMem &M, unsigned Slot) {
 // accumulators are both live uses the same exchange as a byte spill. A word
 // with none free is a plain XFR/STR plus INR/DCR, the code before the fold.
 static bool expandIndexedMem(const CPU6InstrInfo &TII, MachineInstr &MI) {
-  const IdxMem *M = nullptr;
-  for (const IdxMem &E : IdxMems)
-    if (E.Pseudo == MI.getOpcode())
-      M = &E;
+  const IdxMem *M = CPU6::getCPU6IndexedMem(MI.getOpcode());
   if (!M)
     return false;
 
@@ -356,18 +348,18 @@ static bool expandIndexedMem(const CPU6InstrInfo &TII, MachineInstr &MI) {
   const DebugLoc &DL = MI.getDebugLoc();
   // Load operands are dst, wb, base. Store operands are wb, base, val.
   Register Data =
-      M->Store ? MI.getOperand(2).getReg() : MI.getOperand(0).getReg();
-  Register WB = MI.getOperand(M->Store ? 0 : 1).getReg();
-  Register Base = MI.getOperand(M->Store ? 1 : 2).getReg();
+      M->IsStore ? MI.getOperand(2).getReg() : MI.getOperand(0).getReg();
+  Register WB = MI.getOperand(M->IsStore ? 0 : 1).getReg();
+  Register Base = MI.getOperand(M->IsStore ? 1 : 2).getReg();
   assert(WB == Base && "indexed writeback is tied to the base");
   // earlyclobber keeps the data register off the pointer. LDA_I (A) would
   // write both results to A.
   if (TRI.regsOverlap(Data, Base))
     reportFatalInternalError("CPU6 indexed operand overlaps the pointer");
 
-  const unsigned N = M->Byte ? 2 : 3;
+  const unsigned N = M->IsByte ? 2 : 3;
   auto xfer = [&](Register Dst, Register Src, bool Kill) {
-    BuildMI(MBB, MI, DL, TII.get(M->Byte ? CPU6::XFRB : CPU6::XFR), Dst)
+    BuildMI(MBB, MI, DL, TII.get(M->IsByte ? CPU6::XFRB : CPU6::XFR), Dst)
         .addReg(Src, getKillRegState(Kill));
   };
   auto emit = [&](unsigned Slot) {
@@ -396,22 +388,22 @@ static bool expandIndexedMem(const CPU6InstrInfo &TII, MachineInstr &MI) {
     Register Acc = idxAcc(*M, Slot);
     if (TRI.regsOverlap(Acc, Base) || !Live.available(MRI, Acc))
       continue;
-    if (M->Store)
+    if (M->IsStore)
       xfer(Acc, Data, MI.getOperand(2).isKill());
     emit(Slot);
-    if (!M->Store && !MI.getOperand(0).isDead())
+    if (!M->IsStore && !MI.getOperand(0).isDead())
       xfer(Data, Acc, true);
     MI.eraseFromParent();
     return true;
   }
 
   // Park the accumulator that is not the pointer. swapBytes restores it.
-  if (M->Byte) {
+  if (M->IsByte) {
     unsigned Slot = TRI.regsOverlap(Base, CPU6::rA) ? 1 : 0;
     Register Acc = idxAcc(*M, Slot);
     if (TRI.regsOverlap(Data, Acc))
       reportFatalInternalError("CPU6 indexed byte op has no accumulator");
-    if (M->Store)
+    if (M->IsStore)
       swapBytes(TII, MBB, MI, DL, Data, Acc);
     else
       xfer(Data, Acc, false);
@@ -429,9 +421,9 @@ static bool expandIndexedMem(const CPU6InstrInfo &TII, MachineInstr &MI) {
         .addReg(Base)
         .addImm(1);
   };
-  if (M->Pre)
+  if (M->IsPre)
     step(true);
-  if (M->Store)
+  if (M->IsStore)
     BuildMI(MBB, MI, DL, TII.get(CPU6::STRidx))
         .addReg(Data, getKillRegState(MI.getOperand(2).isKill()))
         .addReg(Base)
@@ -442,7 +434,7 @@ static bool expandIndexedMem(const CPU6InstrInfo &TII, MachineInstr &MI) {
         .addReg(Base)
         .addImm(0)
         .cloneMemRefs(MI);
-  if (!M->Pre)
+  if (!M->IsPre)
     step(false);
   MI.eraseFromParent();
   return true;

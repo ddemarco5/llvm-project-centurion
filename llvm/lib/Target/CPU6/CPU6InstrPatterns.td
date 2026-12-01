@@ -766,6 +766,36 @@ def STB_PRE : CenturionInst<(outs GPR:$wb), (ins GPR:$base, GPRB:$val),
                             "#STB_D", "$val,(${base})">;
 }
 }
+
+// The real opcode for each pseudo and accumulator: A, B, X for a word, AL
+// and BL (A and B columns) for a byte. A byte has no X form; its X column
+// names the pseudo itself. expandIndexedMem tries them in that order.
+class CPU6IndexedMem<Instruction pseudo, Instruction a, Instruction b,
+                     Instruction x, bit isStore, bit isPre, bit isByte> {
+  Instruction Pseudo = pseudo;
+  Instruction A = a;
+  Instruction B = b;
+  Instruction X = x;
+  bit IsStore = isStore;
+  bit IsPre = isPre;
+  bit IsByte = isByte;
+}
+//                     pseudo    A         B         X         St Pre Byte
+def : CPU6IndexedMem<LDW_POST, LDA_5_1,  LDB_5_1,  LDX_5_1,  0, 0, 0>;
+def : CPU6IndexedMem<LDW_PRE,  LDA_5_2,  LDB_5_2,  LDX_5_2,  0, 1, 0>;
+def : CPU6IndexedMem<LDB_POST, LDAB_5_1, LDBB_5_1, LDB_POST, 0, 0, 1>;
+def : CPU6IndexedMem<LDB_PRE,  LDAB_5_2, LDBB_5_2, LDB_PRE,  0, 1, 1>;
+def : CPU6IndexedMem<STW_POST, STA_5_1,  STB_5_1,  STX_5_1,  1, 0, 0>;
+def : CPU6IndexedMem<STW_PRE,  STA_5_2,  STB_5_2,  STX_5_2,  1, 1, 0>;
+def : CPU6IndexedMem<STB_POST, STAB_5_1, STBB_5_1, STB_POST, 1, 0, 1>;
+def : CPU6IndexedMem<STB_PRE,  STAB_5_2, STBB_5_2, STB_PRE,  1, 1, 1>;
+def CPU6IndexedMemTable : GenericTable {
+  let FilterClass = "CPU6IndexedMem";
+  let CppTypeName = "CPU6IndexedMem";
+  let Fields = ["Pseudo", "A", "B", "X", "IsStore", "IsPre", "IsByte"];
+  let PrimaryKey = ["Pseudo"];
+  let PrimaryKeyName = "getCPU6IndexedMem";
+}
 def : Pat<(i16 (load (absaddr abs16:$a))), (XFRabs abs16:$a)>;
 def : Pat<(store GPR:$src, (absaddr abs16:$a)),
           (STRmem GPR:$src, abs16:$a)>;
