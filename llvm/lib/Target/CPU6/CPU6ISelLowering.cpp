@@ -237,6 +237,9 @@ CPU6TargetLowering::CPU6TargetLowering(const TargetMachine &TM,
   setTargetDAGCombine(ISD::SETCC);
   // A carry or borrow added to a word becomes a conditional INR or DCR.
   setTargetDAGCombine({ISD::ADD, ISD::SUB});
+  // A bignum multiply, divide or remainder whose value no store takes is
+  // lowered before type legalization; see combineBignumValue.
+  setTargetDAGCombine({ISD::MUL, ISD::SDIV, ISD::SREM});
 }
 
 // +1 for a byte and +2 for a word, the only strides LDA_I / LDA_D implement.
@@ -464,15 +467,19 @@ SDValue joinChain(SelectionDAG &DAG, const SDLoc &DL, SDValue A, SDValue B) {
   return DAG.getNode(ISD::TokenFactor, DL, MVT::Other, A, B);
 }
 
-// A value that is not already a load of VT, written to a fresh slot so a
-// bignum instruction can read it. The slot is the snapshot: a later re-read
-// of the original address would see stores that happened after the load.
+// Where a bignum instruction reads an operand. Ptr is the address and Chain
+// is what the read must follow. Load is set when Ptr is a load's own address:
+// the bytes are then read wherever the instruction is scheduled, not where
+// the load was, so the caller keeps later writes behind it (keepWritesAfter).
 struct OpMem {
   SDValue Ptr;
   SDValue Chain;
   LoadSDNode *Load = nullptr;
 };
 
+// A value written to a fresh slot so a bignum instruction can read it. The
+// slot is the snapshot: a later re-read of the original address would see
+// stores that happened after the load.
 OpMem spillOp(SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue V) {
   SDValue Slot = DAG.CreateStackTemporary(V.getValueType());
   SDValue St = DAG.getStore(Chain ? Chain : DAG.getEntryNode(), DL, V, Slot,
@@ -480,11 +487,43 @@ OpMem spillOp(SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue V) {
   return {Slot, St, nullptr};
 }
 
+// A load of VT is read in place when InPlace allows it; anything else is
+// spilled. The in-place read follows the load's input chain, the memory state
+// the load saw.
 OpMem asMem(SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue V,
-            EVT VT) {
-  if (LoadSDNode *Ld = getBignumLoad(V, VT))
-    return {Ld->getBasePtr(), SDValue(Ld, 1), Ld};
+            EVT VT, bool InPlace) {
+  if (InPlace)
+    if (LoadSDNode *Ld = getBignumLoad(V, VT))
+      return {Ld->getBasePtr(), Ld->getChain(), Ld};
   return spillOp(DAG, DL, Chain, V);
+}
+
+// Whether every node chained after Ld can also wait for an instruction that
+// only N's operands feed. A node chained after the load that N already
+// depends on (a call whose result is the other operand, say) cannot: it would
+// then be ordered after itself.
+bool canKeepWritesAfter(LoadSDNode *Ld, SDNode *N) {
+  SmallPtrSet<const SDNode *, 32> Visited;
+  SmallVector<const SDNode *, 16> Worklist{N};
+  for (SDUse &U : Ld->uses())
+    if (U.getResNo() == 1 &&
+        SDNode::hasPredecessorHelper(U.getUser(), Visited, Worklist,
+                                     /*MaxSteps=*/1024))
+      return false;
+  return true;
+}
+
+// Order every node that followed Ld after Chain as well, the end of the
+// instruction that reads Ld's bytes in place. A store to those bytes after the
+// load would otherwise be free to run before the read. This is
+// SelectionDAG::makeEquivalentMemoryOrdering, which takes only a MemSDNode.
+void keepWritesAfter(SelectionDAG &DAG, LoadSDNode *Ld, SDValue Chain) {
+  SDValue Old(Ld, 1);
+  if (Old.use_empty())
+    return;
+  SDValue TF = DAG.getNode(ISD::TokenFactor, SDLoc(Ld), MVT::Other, Old, Chain);
+  DAG.ReplaceAllUsesOfValueWith(Old, TF);
+  DAG.UpdateNodeOperands(TF.getNode(), Old, Chain);
 }
 
 unsigned bnOpcode(unsigned Op) {
@@ -595,7 +634,15 @@ SDValue emitViaSlot(SelectionDAG &DAG, const SDLoc &DL, unsigned Opc, EVT VT,
 // A multiply, signed divide, or remainder at i32, i64, or i128, or an i128
 // add, subtract, or negate, that was not folded into a store. The result is
 // a load of the slot the instruction wrote.
-SDValue lowerBignumValue(SDNode *N, SelectionDAG &DAG) {
+//
+// InPlace reads an operand that is a load at the load's own address. That is
+// only correct while a store after the load can be ordered after the read,
+// which needs the load's chain users: the combine before type legalization
+// has them. ReplaceNodeResults runs after the type legalizer split the load
+// and moved its chain users to the halves, so it snapshots every operand. A
+// later store to the same bytes was free to run first there, and the
+// multiply read the stored value.
+SDValue lowerBignumValue(SDNode *N, SelectionDAG &DAG, bool InPlace) {
   EVT VT = N->getValueType(0);
   auto Len = bignumLenMinus1(VT);
   if (!Len)
@@ -610,29 +657,67 @@ SDValue lowerBignumValue(SDNode *N, SelectionDAG &DAG) {
   SDLoc DL(N);
   SDValue LHS = N->getOperand(0);
   SDValue RHS = N->getOperand(1);
-  if (Opc == ISD::SUB && isNullConstant(LHS)) {
-    OpMem Src = asMem(DAG, DL, SDValue(), RHS, VT);
-    SDValue Slot = DAG.CreateStackTemporary(VT);
-    SDValue Ch =
-        bn(DAG, CPU6ISD::BN_NEG, DL, Src.Chain, Src.Ptr, Slot, *Len);
-    return loadResult(DAG, DL, VT, Ch, Slot);
+  bool Neg = Opc == ISD::SUB && isNullConstant(LHS);
+  if (InPlace) {
+    LoadSDNode *L0 = Neg ? nullptr : getBignumLoad(LHS, VT);
+    LoadSDNode *L1 = getBignumLoad(RHS, VT);
+    // With no load to read in place, ReplaceNodeResults is the same code.
+    if (!L0 && !L1)
+      return SDValue();
+    if (L0 && L1 && L0->getChain() != L1->getChain())
+      return SDValue();
+    // The other operand goes to a slot through a plain store. If it is
+    // bignum arithmetic, combineBignumStore could make that store an in-place
+    // read that nothing orders. Wait until it is lowered itself.
+    for (SDValue V : {LHS, RHS}) {
+      unsigned VOpc = V.getOpcode();
+      if (!getBignumLoad(V, VT) &&
+          (VOpc == ISD::ADD || VOpc == ISD::SUB || VOpc == ISD::MUL ||
+           VOpc == ISD::SDIV || VOpc == ISD::SREM))
+        return SDValue();
+    }
+    for (LoadSDNode *Ld : {L0, L1})
+      if (Ld && !canKeepWritesAfter(Ld, N))
+        return SDValue();
   }
 
-  OpMem L = asMem(DAG, DL, SDValue(), LHS, VT);
-  OpMem R = asMem(DAG, DL, SDValue(), RHS, VT);
-  if (L.Load && R.Load && L.Load->getChain() != R.Load->getChain()) {
-    L = spillOp(DAG, DL, L.Chain, LHS);
-    R = spillOp(DAG, DL, R.Chain, RHS);
+  // The result slot is made after the operand slots, so the frame layout
+  // matches the lowering before the in-place path existed.
+  SDValue Chain, Slot;
+  LoadSDNode *Read[2] = {};
+  if (Neg) {
+    OpMem Src = asMem(DAG, DL, SDValue(), RHS, VT, InPlace);
+    Read[0] = Src.Load;
+    Slot = DAG.CreateStackTemporary(VT);
+    Chain = bn(DAG, CPU6ISD::BN_NEG, DL, Src.Chain, Src.Ptr, Slot, *Len);
+  } else {
+    OpMem L = asMem(DAG, DL, SDValue(), LHS, VT, InPlace);
+    OpMem R = asMem(DAG, DL, SDValue(), RHS, VT, InPlace);
+    Read[0] = L.Load;
+    Read[1] = R.Load != L.Load ? R.Load : nullptr;
+    Chain = joinChain(DAG, DL, L.Chain, R.Chain);
+    Slot = DAG.CreateStackTemporary(VT);
+    if (Opc == ISD::SREM)
+      Chain = emitRem(DAG, DL, VT, Chain, L.Ptr, R.Ptr, Slot, *Len);
+    else
+      Chain = emitBinary(DAG, DL, bnOpcode(Opc), Chain, L.Ptr, R.Ptr, Slot,
+                         *Len, /*CopyLeft=*/true);
   }
-  SDValue Chain = joinChain(DAG, DL, L.Chain, R.Chain);
-  SDValue Slot = DAG.CreateStackTemporary(VT);
-  if (Opc == ISD::SREM) {
-    Chain = emitRem(DAG, DL, VT, Chain, L.Ptr, R.Ptr, Slot, *Len);
-    return loadResult(DAG, DL, VT, Chain, Slot);
-  }
-  Chain = emitBinary(DAG, DL, bnOpcode(Opc), Chain, L.Ptr, R.Ptr, Slot, *Len,
-                     /*CopyLeft=*/true);
+  for (LoadSDNode *Ld : Read)
+    if (Ld)
+      keepWritesAfter(DAG, Ld, Chain);
   return loadResult(DAG, DL, VT, Chain, Slot);
+}
+
+// A bignum value that no store takes. combineBignumStore owns a stored one,
+// since it can work in the destination. Lowered here, before type
+// legalization, so an operand load can still be read in place.
+SDValue combineBignumValue(SDNode *N, SelectionDAG &DAG) {
+  for (SDNode *U : N->users())
+    if (auto *St = dyn_cast<StoreSDNode>(U);
+        St && St->getValue().getNode() == N)
+      return SDValue();
+  return lowerBignumValue(N, DAG, /*InPlace=*/true);
 }
 
 } // namespace
@@ -1000,8 +1085,17 @@ SDValue CPU6TargetLowering::PerformDAGCombine(SDNode *N,
     if (SDValue R = combineBignumSetCC(N, DAG))
       return R;
     return combineMemcmpTest(N, DAG);
+  case ISD::MUL:
+  case ISD::SDIV:
+  case ISD::SREM:
+    if (DCI.isBeforeLegalize())
+      return combineBignumValue(N, DAG);
+    break;
   case ISD::ADD:
   case ISD::SUB:
+    if (DCI.isBeforeLegalize())
+      if (SDValue V = combineBignumValue(N, DAG))
+        return V;
     return combineCarryStep(N, DAG);
   default:
     break;
@@ -1596,7 +1690,7 @@ void CPU6TargetLowering::ReplaceNodeResults(
     Results.push_back(buildShiftResult(Out, DAG, DL));
     return;
   }
-  if (SDValue V = lowerBignumValue(N, DAG))
+  if (SDValue V = lowerBignumValue(N, DAG, /*InPlace=*/false))
     Results.push_back(V);
 }
 
