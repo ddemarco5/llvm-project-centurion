@@ -3,6 +3,7 @@ add_llvm_component_group(CPU6)
 set(LLVM_TARGET_DEFINITIONS CPU6.td)
 
 tablegen(LLVM CPU6GenRegisterInfo.inc -gen-register-info)
+tablegen(LLVM CPU6GenSDNodeInfo.inc -gen-sd-node-info)
 tablegen(LLVM CPU6GenInstrInfo.inc -gen-instr-info)
 tablegen(LLVM CPU6GenMCCodeEmitter.inc -gen-emitter)
 tablegen(LLVM CPU6GenAsmMatcher.inc -gen-asm-matcher)
@@ -24,6 +25,7 @@ add_llvm_target(CPU6CodeGen
     CPU6InstrInfo.cpp
     CPU6MCInstLower.cpp
     CPU6RegisterInfo.cpp
+    CPU6SelectionDAGInfo.cpp
     CPU6Subtarget.cpp
     CPU6TargetMachine.cpp
 

@@ -25,23 +25,37 @@
 // Target nodes
 //===----------------------------------------------------------------------===//
 
+// Every CPU6ISD node is defined here; -gen-sd-node-info builds the CPU6ISD
+// enum, the debug names, and the descriptions SelectionDAG verifies each node
+// against (CPU6SelectionDAGInfo). A node with no pattern is still defined, so
+// it is in the enum: BR_CC is selected by hand. WSHIFT has one result per
+// word, which a profile cannot express, and stays a hand-written opcode.
+class CPU6SDNode<string Name, SDTypeProfile Profile,
+                 list<SDNodeProperty> Props = []>
+    : SDNode<"CPU6ISD::" # Name, Profile, Props>;
+
 // Return. LowerReturn builds this node; the pattern turns it into RSR.
-// SDNPVariadic lets the node also list the physical registers that were copied
-// into, which is how the register allocator learns they are live-out.
-def CPU6retglue : SDNode<"CPU6ISD::RET_GLUE", SDTNone,
-                         [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
+// Optional glue keeps the copies into the return register attached to the
+// RSR. SDNPVariadic lets the node also list the physical registers that were
+// copied into, which is how the register allocator learns they are live-out.
+def CPU6retglue : CPU6SDNode<"RET_GLUE", SDTNone,
+                             [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
 
 // LowerCall builds CPU6ISD::CALL. The callee is an absolute address (JSR
-// direct, 0x79 plus a big-endian word) or a register (JSR (r), 0x7D).
+// direct, 0x79 plus a big-endian word) or a register (JSR (r), 0x7D). Glue
+// keeps the argument copies on the call.
 def SDT_CPU6Call : SDTypeProfile<0, -1, [SDTCisVT<0, iPTR>]>;
 def SDT_CPU6CallSeqStart : SDCallSeqStart<[SDTCisVT<0, i16>, SDTCisVT<1, i16>]>;
 def SDT_CPU6CallSeqEnd : SDCallSeqEnd<[SDTCisVT<0, i16>, SDTCisVT<1, i16>]>;
 
-def CPU6call : SDNode<"CPU6ISD::CALL", SDT_CPU6Call,
-                      [SDNPHasChain, SDNPOutGlue, SDNPOptInGlue, SDNPVariadic]>;
-// Tail call. No output glue: the jump does not return into this function.
-def CPU6tcret : SDNode<"CPU6ISD::TC_RETURN", SDT_CPU6Call,
-                       [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
+def CPU6call : CPU6SDNode<"CALL", SDT_CPU6Call,
+                          [SDNPHasChain, SDNPOutGlue, SDNPOptInGlue,
+                           SDNPVariadic]>;
+// Direct JMP in return position. The epilogue restores S and X first, so the
+// callee's RSR returns to this function's caller. No output glue: the jump
+// does not return into this function.
+def CPU6tcret : CPU6SDNode<"TC_RETURN", SDT_CPU6Call,
+                           [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
 def CPU6callseq_start : SDNode<"ISD::CALLSEQ_START", SDT_CPU6CallSeqStart,
                                [SDNPHasChain, SDNPOutGlue]>;
 def CPU6callseq_end : SDNode<"ISD::CALLSEQ_END", SDT_CPU6CallSeqEnd,
@@ -50,125 +64,121 @@ def CPU6callseq_end : SDNode<"ISD::CALLSEQ_END", SDT_CPU6CallSeqEnd,
 // Flags from a compare, glued to the one node that reads them. CMP a,b
 // sets them from a - b and also yields that difference; TST sets Minus and
 // Value from its operand.
-def CPU6cmp : SDNode<"CPU6ISD::CMP",
-                     SDTypeProfile<1, 2, [SDTCisInt<0>, SDTCisSameAs<0, 1>,
-                                          SDTCisSameAs<0, 2>]>,
-                     [SDNPOutGlue]>;
-def CPU6tst : SDNode<"CPU6ISD::TST", SDTypeProfile<0, 1, [SDTCisInt<0>]>,
-                     [SDNPOutGlue]>;
+def CPU6cmp : CPU6SDNode<"CMP",
+                         SDTypeProfile<1, 2, [SDTCisInt<0>, SDTCisSameAs<0, 1>,
+                                              SDTCisSameAs<0, 2>]>,
+                         [SDNPOutGlue]>;
+def CPU6tst : CPU6SDNode<"TST", SDTypeProfile<0, 1, [SDTCisInt<0>]>,
+                         [SDNPOutGlue]>;
 // The condition operand is the opcode of the branch that tests it. BR_CC
-// has no pattern: CPU6DAGToDAGISel::Select turns it into that branch.
-def CPU6selectcc : SDNode<"CPU6ISD::SELECT_CC",
-                          SDTypeProfile<1, 3, [SDTCisSameAs<0, 1>,
-                                               SDTCisSameAs<0, 2>,
-                                               SDTCisVT<3, i16>]>,
-                          [SDNPInGlue]>;
+// is (chain, block, branch opcode, glue) and has no pattern:
+// CPU6DAGToDAGISel::Select turns it into that branch.
+def CPU6brcc : CPU6SDNode<"BR_CC",
+                          SDTypeProfile<0, 2, [SDTCisVT<0, OtherVT>,
+                                               SDTCisVT<1, i16>]>,
+                          [SDNPHasChain, SDNPInGlue]>;
+def CPU6selectcc : CPU6SDNode<"SELECT_CC",
+                              SDTypeProfile<1, 3, [SDTCisSameAs<0, 1>,
+                                                   SDTCisSameAs<0, 2>,
+                                                   SDTCisVT<3, i16>]>,
+                              [SDNPInGlue]>;
 // x + delta, or x if the branch in $skip is taken. This is what the carry or
 // borrow of a wide add or subtract becomes, so the 0 and 1 of a select are
-// never made. delta is 1 or -1.
-def CPU6stepcc : SDNode<"CPU6ISD::STEP_CC",
-                        SDTypeProfile<1, 3, [SDTCisVT<0, i16>,
-                                             SDTCisSameAs<0, 1>,
-                                             SDTCisVT<2, i16>,
-                                             SDTCisVT<3, i16>]>,
-                        [SDNPInGlue]>;
+// never made. delta is 1 or -1. See combineCarryStep.
+def CPU6stepcc : CPU6SDNode<"STEP_CC",
+                            SDTypeProfile<1, 3, [SDTCisVT<0, i16>,
+                                                 SDTCisSameAs<0, 1>,
+                                                 SDTCisVT<2, i16>,
+                                                 SDTCisVT<3, i16>]>,
+                            [SDNPInGlue]>;
 
-// Bignum memops. Ptrs are i16; $len is length-1 (i8 target constant).
+// Two pointers and a byte count minus one (i8 target constant). The bignum
+// ops (0x46) take the source then the destination, and the count is the
+// length minus one: 3 for an i32, 7 for an i64, 15 for an i128. MVF and CPF
+// (0x47) take the same operands. See the Bignum and Block move sections of
+// CPU6InstrInfo.td.
 def SDT_CPU6Bignum : SDTypeProfile<0, 3,
     [SDTCisVT<0, iPTR>, SDTCisVT<1, iPTR>, SDTCisVT<2, i8>]>;
-def CPU6bnmov : SDNode<"CPU6ISD::BN_MOV", SDT_CPU6Bignum,
-                       [SDNPHasChain, SDNPMayLoad, SDNPMayStore,
-                        SDNPMemOperand]>;
-def CPU6bnadd : SDNode<"CPU6ISD::BN_ADD", SDT_CPU6Bignum,
-                       [SDNPHasChain, SDNPMayLoad, SDNPMayStore,
-                        SDNPMemOperand]>;
-def CPU6bnsub : SDNode<"CPU6ISD::BN_SUB", SDT_CPU6Bignum,
-                       [SDNPHasChain, SDNPMayLoad, SDNPMayStore,
-                        SDNPMemOperand]>;
-def CPU6bnneg : SDNode<"CPU6ISD::BN_NEG", SDT_CPU6Bignum,
-                       [SDNPHasChain, SDNPMayLoad, SDNPMayStore,
-                        SDNPMemOperand]>;
-def CPU6bnmul : SDNode<"CPU6ISD::BN_MUL", SDT_CPU6Bignum,
-                       [SDNPHasChain, SDNPMayLoad, SDNPMayStore,
-                        SDNPMemOperand]>;
-def CPU6bndiv : SDNode<"CPU6ISD::BN_DIV", SDT_CPU6Bignum,
-                       [SDNPHasChain, SDNPMayLoad, SDNPMayStore,
-                        SDNPMemOperand]>;
+// A bignum op that reads both operands and writes the destination.
+class CPU6BNNode<string Name, list<SDNodeProperty> Extra = []>
+    : CPU6SDNode<Name, SDT_CPU6Bignum,
+                 !listconcat([SDNPHasChain], Extra,
+                             [SDNPMayLoad, SDNPMayStore, SDNPMemOperand])>;
+def CPU6bnmov : CPU6BNNode<"BN_MOV">; // ZAD
+def CPU6bnadd : CPU6BNNode<"BN_ADD">; // BNA
+def CPU6bnsub : CPU6BNNode<"BN_SUB">; // BNS
+def CPU6bnneg : CPU6BNNode<"BN_NEG">; // ZSU
+def CPU6bnmul : CPU6BNNode<"BN_MUL">; // M
+def CPU6bndiv : CPU6BNNode<"BN_DIV">; // D, signed
 // Divide with remainder. The remainder's address is in A, copied there by the
 // node that creates this one, and arrives as glue.
-def CPU6bndrm : SDNode<"CPU6ISD::BN_DRM", SDT_CPU6Bignum,
-                       [SDNPHasChain, SDNPInGlue, SDNPMayLoad, SDNPMayStore,
-                        SDNPMemOperand]>;
+def CPU6bndrm : CPU6BNNode<"BN_DRM", [SDNPInGlue]>;
 // Compare: chain and glue out. BNC only reads memory.
-def CPU6bncmp : SDNode<"CPU6ISD::BN_CMP",
-                       SDTypeProfile<0, 3, [SDTCisVT<0, iPTR>,
-                                            SDTCisVT<1, iPTR>,
-                                            SDTCisVT<2, i8>]>,
-                       [SDNPHasChain, SDNPOutGlue, SDNPMayLoad,
-                        SDNPMemOperand]>;
+def CPU6bncmp : CPU6SDNode<"BN_CMP", SDT_CPU6Bignum,
+                           [SDNPHasChain, SDNPOutGlue, SDNPMayLoad,
+                            SDNPMemOperand]>;
 // Literal source: the sign-extended byte, the destination pointer, and the
-// destination length-1. The source length is fixed at one byte in the encoding.
+// destination length-1. The byte is applied at the low byte, so the constant
+// is -128..127. The source length is fixed at one byte in the encoding.
 def SDT_CPU6BignumLit : SDTypeProfile<0, 3,
     [SDTCisVT<0, i8>, SDTCisVT<1, iPTR>, SDTCisVT<2, i8>]>;
-def CPU6bnaddlit : SDNode<"CPU6ISD::BN_ADD_LIT", SDT_CPU6BignumLit,
-                          [SDNPHasChain, SDNPMayLoad, SDNPMayStore,
-                           SDNPMemOperand]>;
-def CPU6bnsublit : SDNode<"CPU6ISD::BN_SUB_LIT", SDT_CPU6BignumLit,
-                          [SDNPHasChain, SDNPMayLoad, SDNPMayStore,
-                           SDNPMemOperand]>;
-def CPU6bncmplit : SDNode<"CPU6ISD::BN_CMP_LIT", SDT_CPU6BignumLit,
-                          [SDNPHasChain, SDNPOutGlue, SDNPMayLoad,
-                           SDNPMemOperand]>;
+def CPU6bnaddlit : CPU6SDNode<"BN_ADD_LIT", SDT_CPU6BignumLit,
+                              [SDNPHasChain, SDNPMayLoad, SDNPMayStore,
+                               SDNPMemOperand]>;
+def CPU6bnsublit : CPU6SDNode<"BN_SUB_LIT", SDT_CPU6BignumLit,
+                              [SDNPHasChain, SDNPMayLoad, SDNPMayStore,
+                               SDNPMemOperand]>;
+def CPU6bncmplit : CPU6SDNode<"BN_CMP_LIT", SDT_CPU6BignumLit,
+                              [SDNPHasChain, SDNPOutGlue, SDNPMayLoad,
+                               SDNPMemOperand]>;
 
 // Block copy and fill (0x47). CPU6SelectionDAGInfo builds these for a
-// constant-size memcpy, memmove, or memset. $cnt is the byte count minus one.
-def CPU6blkcopy : SDNode<"CPU6ISD::BLK_COPY",
-                         SDTypeProfile<0, 3, [SDTCisVT<0, iPTR>,
-                                              SDTCisVT<1, iPTR>,
-                                              SDTCisVT<2, i8>]>,
-                         [SDNPHasChain, SDNPMayLoad, SDNPMayStore]>;
-def CPU6blkfill : SDNode<"CPU6ISD::BLK_FILL",
-                         SDTypeProfile<0, 3, [SDTCisVT<0, i8>,
-                                              SDTCisVT<1, iPTR>,
-                                              SDTCisVT<2, i8>]>,
-                         [SDNPHasChain, SDNPMayStore]>;
-// CPF. Same operands as a block copy: source, destination, count-1.
-// Glue carries V and Minus to the flag reader. Nothing is stored.
-def CPU6blkcmp : SDNode<"CPU6ISD::BLK_CMP",
-                        SDTypeProfile<0, 3, [SDTCisVT<0, iPTR>,
-                                             SDTCisVT<1, iPTR>,
-                                             SDTCisVT<2, i8>]>,
-                        [SDNPHasChain, SDNPOutGlue, SDNPMayLoad]>;
-// -1/0/1 from the glued compare. $less is BM or BNL.
-def CPU6cmpres : SDNode<"CPU6ISD::CMP_RES",
-                        SDTypeProfile<1, 1, [SDTCisVT<0, i16>,
-                                             SDTCisVT<1, i16>]>,
-                        [SDNPInGlue]>;
-// lhs, rhs, byte count, and 0 (equality) or 1 (signed order).
-def CPU6memcmploop : SDNode<"CPU6ISD::MEMCMP_LOOP",
-                            SDTypeProfile<1, 4, [SDTCisVT<0, i16>,
-                                                 SDTCisVT<1, iPTR>,
-                                                 SDTCisVT<2, iPTR>,
-                                                 SDTCisVT<3, i16>,
-                                                 SDTCisVT<4, i16>]>,
-                            [SDNPHasChain, SDNPMayLoad]>;
-// A copy or fill of a run-time length: the operands are src, dst, and the
-// byte count (memcpy), or dst, the byte, and the count (memset).
-def CPU6memcpyloop : SDNode<"CPU6ISD::MEMCPY_LOOP",
-                            SDTypeProfile<0, 3, [SDTCisVT<0, iPTR>,
-                                                 SDTCisVT<1, iPTR>,
-                                                 SDTCisVT<2, i16>]>,
-                            [SDNPHasChain, SDNPMayLoad, SDNPMayStore]>;
-def CPU6memmoveloop : SDNode<"CPU6ISD::MEMMOVE_LOOP",
-                             SDTypeProfile<0, 3, [SDTCisVT<0, iPTR>,
-                                                  SDTCisVT<1, iPTR>,
-                                                  SDTCisVT<2, i16>]>,
+// constant-size memcpy, memmove, or memset. One node moves at most 256
+// bytes. BLK_COPY is src, dst, count-1 (MVF); BLK_FILL is the byte, dst,
+// count-1 (FIL).
+def CPU6blkcopy : CPU6SDNode<"BLK_COPY", SDT_CPU6Bignum,
                              [SDNPHasChain, SDNPMayLoad, SDNPMayStore]>;
-def CPU6memsetloop : SDNode<"CPU6ISD::MEMSET_LOOP",
-                            SDTypeProfile<0, 3, [SDTCisVT<0, iPTR>,
-                                                 SDTCisVT<1, i8>,
-                                                 SDTCisVT<2, i16>]>,
-                            [SDNPHasChain, SDNPMayLoad, SDNPMayStore]>;
+def CPU6blkfill : CPU6SDNode<"BLK_FILL",
+                             SDTypeProfile<0, 3, [SDTCisVT<0, i8>,
+                                                  SDTCisVT<1, iPTR>,
+                                                  SDTCisVT<2, i8>]>,
+                             [SDNPHasChain, SDNPMayStore]>;
+// CPF. Same operands as a block copy: source, destination, count-1.
+// Glue carries V and Minus to the flag reader. Nothing is stored. CenREE
+// sets V when every compared byte matches and Minus when the destination's
+// first differing byte is unsigned-less than the source. Link stays clear:
+// this is not BNC.
+def CPU6blkcmp : CPU6SDNode<"BLK_CMP", SDT_CPU6Bignum,
+                            [SDNPHasChain, SDNPOutGlue, SDNPMayLoad]>;
+// -1/0/1 from the glued compare. $less is the branch taken when the first
+// buffer is less: BNL after SUB or BNC, BM after CPF.
+def CPU6cmpres : CPU6SDNode<"CMP_RES",
+                            SDTypeProfile<1, 1, [SDTCisVT<0, i16>,
+                                                 SDTCisVT<1, i16>]>,
+                            [SDNPInGlue]>;
+// A run-time memcmp: lhs, rhs, byte count, and 0 for a 0/1 equality result
+// or 1 for -1/0/1. See EmitMemCmpLoop.
+def CPU6memcmploop : CPU6SDNode<"MEMCMP_LOOP",
+                                SDTypeProfile<1, 4, [SDTCisVT<0, i16>,
+                                                     SDTCisVT<1, iPTR>,
+                                                     SDTCisVT<2, iPTR>,
+                                                     SDTCisVT<3, i16>,
+                                                     SDTCisVT<4, i16>]>,
+                                [SDNPHasChain, SDNPMayLoad]>;
+// A copy or fill of a run-time length: the operands are src, dst, and the
+// byte count (memcpy, memmove), or dst, the byte, and the count (memset).
+// See EmitMemLoop.
+def SDT_CPU6MemLoop : SDTypeProfile<0, 3,
+    [SDTCisVT<0, iPTR>, SDTCisVT<1, iPTR>, SDTCisVT<2, i16>]>;
+def CPU6memcpyloop : CPU6SDNode<"MEMCPY_LOOP", SDT_CPU6MemLoop,
+                                [SDNPHasChain, SDNPMayLoad, SDNPMayStore]>;
+def CPU6memmoveloop : CPU6SDNode<"MEMMOVE_LOOP", SDT_CPU6MemLoop,
+                                 [SDNPHasChain, SDNPMayLoad, SDNPMayStore]>;
+def CPU6memsetloop : CPU6SDNode<"MEMSET_LOOP",
+                                SDTypeProfile<0, 3, [SDTCisVT<0, iPTR>,
+                                                     SDTCisVT<1, i8>,
+                                                     SDTCisVT<2, i16>]>,
+                                [SDNPHasChain, SDNPMayLoad, SDNPMayStore]>;
 
 //===----------------------------------------------------------------------===//
 // Predicates and transforms
