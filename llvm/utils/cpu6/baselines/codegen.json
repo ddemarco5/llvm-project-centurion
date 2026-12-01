@@ -42,8 +42,8 @@
   },
   "CodeGen/bignum.ll@O2": {
    "status": "ok",
-   "bytes": 2408,
-   "insts": 784
+   "bytes": 2380,
+   "insts": 774
   },
   "CodeGen/br-relax.ll@O0": {
    "status": "ok",
@@ -330,8 +330,8 @@
   },
   "builtins/divdf3.c@O2": {
    "status": "ok",
-   "bytes": 5523,
-   "insts": 1833
+   "bytes": 5487,
+   "insts": 1824
   },
   "builtins/extendsfdf2.c@O2": {
    "status": "ok",
@@ -370,8 +370,8 @@
   },
   "builtins/muldf3.c@O2": {
    "status": "ok",
-   "bytes": 3583,
-   "insts": 1245
+   "bytes": 3521,
+   "insts": 1233
   },
   "builtins/mulsf3.c@O2": {
    "status": "ok",
@@ -1445,10 +1445,10 @@
    "reloads": 0
   },
   "CodeGen/bignum.ll@O2|slt128": {
-   "bytes": 445,
-   "insts": 143,
-   "spills": 24,
-   "reloads": 39
+   "bytes": 417,
+   "insts": 133,
+   "spills": 25,
+   "reloads": 31
   },
   "CodeGen/bignum.ll@O2|slt32": {
    "bytes": 64,
@@ -3785,10 +3785,10 @@
    "reloads": 2
   },
   "builtins/divdf3.c@O2|__divdf3": {
-   "bytes": 5523,
-   "insts": 1833,
-   "spills": 162,
-   "reloads": 306
+   "bytes": 5487,
+   "insts": 1824,
+   "spills": 159,
+   "reloads": 299
   },
   "builtins/extendsfdf2.c@O2|__extendsfdf2": {
    "bytes": 459,
@@ -3839,10 +3839,10 @@
    "reloads": 0
   },
   "builtins/muldf3.c@O2|__muldf3": {
-   "bytes": 3583,
-   "insts": 1245,
-   "spills": 123,
-   "reloads": 210
+   "bytes": 3521,
+   "insts": 1233,
+   "spills": 118,
+   "reloads": 198
   },
   "builtins/mulsf3.c@O2|__mulsf3": {
    "bytes": 1620,
@@ -7362,9 +7362,9 @@
   }
  },
  "totals": {
-  "bytes": 62330,
-  "insts": 20099,
-  "spills": 1357,
-  "reloads": 1930
+  "bytes": 62204,
+  "insts": 20068,
+  "spills": 1350,
+  "reloads": 1903
  }
 }
