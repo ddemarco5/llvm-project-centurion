@@ -425,9 +425,10 @@ def MULlohi : CenturionInst<(outs GPR:$lo, GPR:$hi), (ins GPR:$a, GPR:$b),
 }
 // Bits [15:8] of an unsigned 8x8 product. EmitMulhu zero-extends both bytes
 // and shifts the word MUL. An i16 mulhu would be bits [31:16] of a 32-bit
-// product, and those are zero for a pair of zero-extended bytes.
+// product, and those are zero for a pair of zero-extended bytes. The
+// expansion (ANDimm, MUL, SRR) writes all four flags.
 let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0 in
+    hasSideEffects = 0, Defs = [rF, rL, rM, rV] in
 def MULHUb : CenturionInst<(outs GPRB:$dst), (ins GPRB:$a, GPRB:$b),
                            "#MULHUb", "$dst,$a,$b">;
 def : Pat<(mulhu GPRB:$a, GPRB:$b), (MULHUb GPRB:$a, GPRB:$b)>;
@@ -555,9 +556,10 @@ def : Pat<(rotr GPRB:$r, shamt8_1to7:$n),
 // A variable count cannot use the nibble above. EmitShift replaces the pseudo
 // with a one-bit loop. The count is i16 for a byte shift as well: that is
 // getShiftAmountTy on this target. A constant count is an immediate, so it
-// matches SLR/SRR above and not these.
+// matches SLR/SRR above and not these. The loop's shifts, TST and DCR write
+// all four flags.
 let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0 in {
+    hasSideEffects = 0, Defs = [rF, rL, rM, rV] in {
 def SHLrr : CenturionInst<(outs GPR:$dst), (ins GPR:$src, GPR:$cnt),
                           "#SHLrr", "$dst,$src,$cnt">;
 def SRArr : CenturionInst<(outs GPR:$dst), (ins GPR:$src, GPR:$cnt),
@@ -592,9 +594,10 @@ def : Pat<(rotr GPRB:$src, GPR:$cnt), (ROTRbr GPRB:$src, GPR:$cnt)>;
 
 // Variable shift of a value wider than a word. Words are low to high.
 // $k is 0 for left, 1 for logical right, 2 for arithmetic right.
-// EmitWideShift walks the defs, so every width shares one loop.
+// EmitWideShift walks the defs, so every width shares one loop. Its shifts,
+// rotates, TST and DCR write all four flags.
 let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0 in {
+    hasSideEffects = 0, Defs = [rF, rL, rM, rV] in {
 def WSHIFT2 : CenturionInst<(outs GPR:$d0, GPR:$d1),
                             (ins GPR:$s0, GPR:$s1, GPR:$c, i16imm:$k),
                             "#WSHIFT2", "">;

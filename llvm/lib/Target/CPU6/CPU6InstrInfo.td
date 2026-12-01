@@ -135,6 +135,9 @@ class Control<bits<8> opcode, string opstr>
     let Inst{7-0} = opcode;
 }
 
+// CenREE: after HLT the microcode reaches no further instruction boundary, so
+// the program does not continue past it.
+let isBarrier = 1 in
 def HLT : Control<0x00, "HLT">;     // Halt
 def NOP : Control<0x01, "NOP">;     // No-op
 // SF and RF write Fault and leave the other three bits alone.
@@ -156,13 +159,24 @@ def CL : Control<0x08, "CL">;       // Complement Link
 // CPU6retglue pattern in CPU6InstrPatterns.td selects this opcode.
 let isReturn = 1, isTerminator = 1, isBarrier = 1 in
 def RSR : Control<0x09, "RSR">;     // Return from Subroutine
-// RI is marked FLMV: returning from an interrupt restores the flags.
+// RI is marked FLMV: returning from an interrupt restores the flags. It is not
+// a terminator. Each interrupt level keeps its own PC, so a handler's code
+// after RI runs the next time that level is entered; at level 0 (CenREE) RI
+// goes straight on to the next instruction.
 let Defs = [rF, rL, rM, rV] in
 def RI : Control<0x0A, "RI">;       // Return from Inturrupt
+// webCenREE's opcode table lists 0x0B as illegal. In CenREE it jumped to 0,
+// so it is neither a return nor a plain fall-through; no flags are claimed.
 def RIM : Control<0x0B, "RIM">;     // Return from Inturrupt Modified
 def SYN : Control<0x0C, "SYN">;     // Enable link to teletype
+// CenREE: X becomes the address of the next instruction; the flags are
+// unchanged.
+let Defs = [rX] in
 def PCX : Control<0x0D, "PCX">;     // Move PC to X
 def DLY : Control<0x0E, "DLY">;     // Delay
+// The return from SVC. CenREE: the PC comes off the stack, and control does
+// not fall through.
+let isReturn = 1, isTerminator = 1, isBarrier = 1 in
 def RSV: Control<0x0F, "RSV">;    // Return from JSYS using stack
 
 //===----------------------------------------------------------------------===//
@@ -210,7 +224,9 @@ def BS4: Branch<0x1D, "BS4">;   // Branch if Sense Switch 4 Set
 def BI: Branch<0x1E, "BI">;   // Branch on interrupts enabled
 def BCK: Branch<0x1F, "BCK">;   // Branch on AH at interrupt level 1 bit 0 set (probably)
 }
-def SVC: Branch<0x66, "SVC">; // System call
+// The byte is a service number, not a displacement. CenREE: SVC 9 at 0x103
+// and SVC 200 at 0x101 go to the same place.
+def SVC : SingleArg16<0x66, (outs), (ins uimm8:$argbyte), "SVC", "$argbyte">; // System call
 
 //===----------------------------------------------------------------------===//
 // Register and count

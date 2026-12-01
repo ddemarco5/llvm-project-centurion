@@ -1,0 +1,35 @@
+# RUN: llc -mtriple=cpu6 -run-pass=verify -verify-machineinstrs -o - %s | FileCheck %s
+
+# The registers these instructions write. The MIR parser rejects a missing
+# or extra implicit operand, so dropping a Def fails this test.
+#   PCX: X is the address of the next instruction; flags unchanged (CenREE).
+#   The variable-shift and byte mulhu pseudos expand to shifts, TST, DCR,
+#   ANDimm and MUL, which write all four flags.
+
+# CHECK-LABEL: name: control
+# CHECK:      PCX implicit-def $rx
+---
+name: control
+body: |
+  bb.0:
+    PCX implicit-def $rx
+    RSR
+...
+
+# CHECK-LABEL: name: pseudos
+# CHECK: $ra = SHLrr $ra, $rb, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+# CHECK: $ra = ROTRrr $ra, $rb, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+# CHECK: $ral = SRAbr $ral, $rb, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+# CHECK: $ral = MULHUb $ral, $rbl, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+# CHECK: $ra, $rb = WSHIFT2 $ra, $rb, $rc, 0, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+---
+name: pseudos
+body: |
+  bb.0:
+    $ra = SHLrr $ra, $rb, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+    $ra = ROTRrr $ra, $rb, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+    $ral = SRAbr $ral, $rb, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+    $ral = MULHUb $ral, $rbl, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+    $ra, $rb = WSHIFT2 $ra, $rb, $rc, 0, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+    RSR
+...

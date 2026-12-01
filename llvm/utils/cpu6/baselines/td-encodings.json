@@ -7867,7 +7867,7 @@
   "isTerminator": 0,
   "isReturn": 0,
   "isCall": 0,
-  "isBarrier": 0,
+  "isBarrier": 1,
   "isCompare": 0,
   "isMoveImm": 0,
   "isAsCheapAsAMove": 0,
@@ -16976,7 +16976,12 @@
    "GPRB",
    "GPRB"
   ],
-  "Defs": [],
+  "Defs": [
+   "rF",
+   "rL",
+   "rM",
+   "rV"
+  ],
   "Uses": [],
   "Constraints": "",
   "DecoderNamespace": "",
@@ -19144,7 +19149,9 @@
   "Size": 1,
   "AsmString": "PCX\t",
   "Operands": [],
-  "Defs": [],
+  "Defs": [
+   "rX"
+  ],
   "Uses": [],
   "Constraints": "",
   "DecoderNamespace": "",
@@ -19617,7 +19624,12 @@
    "GPRB",
    "GPR"
   ],
-  "Defs": [],
+  "Defs": [
+   "rF",
+   "rL",
+   "rM",
+   "rV"
+  ],
   "Uses": [],
   "Constraints": "",
   "DecoderNamespace": "",
@@ -19653,7 +19665,12 @@
    "GPR",
    "GPR"
   ],
-  "Defs": [],
+  "Defs": [
+   "rF",
+   "rL",
+   "rM",
+   "rV"
+  ],
   "Uses": [],
   "Constraints": "",
   "DecoderNamespace": "",
@@ -19689,7 +19706,12 @@
    "GPRB",
    "GPR"
   ],
-  "Defs": [],
+  "Defs": [
+   "rF",
+   "rL",
+   "rM",
+   "rV"
+  ],
   "Uses": [],
   "Constraints": "",
   "DecoderNamespace": "",
@@ -19725,7 +19747,12 @@
    "GPR",
    "GPR"
   ],
-  "Defs": [],
+  "Defs": [
+   "rF",
+   "rL",
+   "rM",
+   "rV"
+  ],
   "Uses": [],
   "Constraints": "",
   "DecoderNamespace": "",
@@ -19887,10 +19914,10 @@
   "hasSideEffects": null,
   "isBranch": 0,
   "isIndirectBranch": 0,
-  "isTerminator": 0,
-  "isReturn": 0,
+  "isTerminator": 1,
+  "isReturn": 1,
   "isCall": 0,
-  "isBarrier": 0,
+  "isBarrier": 1,
   "isCompare": 0,
   "isMoveImm": 0,
   "isAsCheapAsAMove": 0,
@@ -20253,7 +20280,12 @@
    "GPRB",
    "GPR"
   ],
-  "Defs": [],
+  "Defs": [
+   "rF",
+   "rL",
+   "rM",
+   "rV"
+  ],
   "Uses": [],
   "Constraints": "",
   "DecoderNamespace": "",
@@ -20289,7 +20321,12 @@
    "GPR",
    "GPR"
   ],
-  "Defs": [],
+  "Defs": [
+   "rF",
+   "rL",
+   "rM",
+   "rV"
+  ],
   "Uses": [],
   "Constraints": "",
   "DecoderNamespace": "",
@@ -20710,7 +20747,12 @@
    "GPRB",
    "GPR"
   ],
-  "Defs": [],
+  "Defs": [
+   "rF",
+   "rL",
+   "rM",
+   "rV"
+  ],
   "Uses": [],
   "Constraints": "",
   "DecoderNamespace": "",
@@ -20746,7 +20788,12 @@
    "GPR",
    "GPR"
   ],
-  "Defs": [],
+  "Defs": [
+   "rF",
+   "rL",
+   "rM",
+   "rV"
+  ],
   "Uses": [],
   "Constraints": "",
   "DecoderNamespace": "",
@@ -20782,7 +20829,12 @@
    "GPRB",
    "GPR"
   ],
-  "Defs": [],
+  "Defs": [
+   "rF",
+   "rL",
+   "rM",
+   "rV"
+  ],
   "Uses": [],
   "Constraints": "",
   "DecoderNamespace": "",
@@ -20818,7 +20870,12 @@
    "GPR",
    "GPR"
   ],
-  "Defs": [],
+  "Defs": [
+   "rF",
+   "rL",
+   "rM",
+   "rV"
+  ],
   "Uses": [],
   "Constraints": "",
   "DecoderNamespace": "",
@@ -27768,7 +27825,7 @@
   "Size": 2,
   "AsmString": "SVC\t$%0",
   "Operands": [
-   "brtarget"
+   "uimm8"
   ],
   "Defs": [],
   "Uses": [],
@@ -27949,7 +28006,12 @@
    "GPR",
    "i16imm"
   ],
-  "Defs": [],
+  "Defs": [
+   "rF",
+   "rL",
+   "rM",
+   "rV"
+  ],
   "Uses": [],
   "Constraints": "",
   "DecoderNamespace": "",
@@ -27992,7 +28054,12 @@
    "GPR",
    "i16imm"
   ],
-  "Defs": [],
+  "Defs": [
+   "rF",
+   "rL",
+   "rM",
+   "rV"
+  ],
   "Uses": [],
   "Constraints": "",
   "DecoderNamespace": "",
@@ -28043,7 +28110,12 @@
    "GPR",
    "i16imm"
   ],
-  "Defs": [],
+  "Defs": [
+   "rF",
+   "rL",
+   "rM",
+   "rV"
+  ],
   "Uses": [],
   "Constraints": "",
   "DecoderNamespace": "",
