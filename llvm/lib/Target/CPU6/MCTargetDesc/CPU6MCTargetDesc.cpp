@@ -11,8 +11,8 @@
 //===----------------------------------------------------------------------===//
 
 #include "CPU6MCTargetDesc.h"
-#include "CPU6MCAsmInfo.h"
 #include "CPU6InstPrinter.h"
+#include "CPU6MCAsmInfo.h"
 #include "TargetInfo/CPU6TargetInfo.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/MC/MCAsmInfo.h"
@@ -57,34 +57,35 @@ static StringRef getCPU6ProcessorName(StringRef CPU) {
   return CPU;
 }
 
-static MCSubtargetInfo *createCPU6MCSubtargetInfo(const Triple &TT, StringRef CPU, StringRef FS) {
+static MCSubtargetInfo *createCPU6MCSubtargetInfo(const Triple &TT,
+                                                  StringRef CPU, StringRef FS) {
   StringRef CPUName = getCPU6ProcessorName(CPU);
   return createCPU6MCSubtargetInfoImpl(TT, CPUName, CPUName, FS);
 }
 
 static MCAsmInfo *createCPU6MCAsmInfo(const MCRegisterInfo &MRI,
-                                       const Triple &TT,
-                                       const MCTargetOptions &Options) {
+                                      const Triple &TT,
+                                      const MCTargetOptions &Options) {
   return new CPU6MCAsmInfo(TT, Options);
 }
 
 static MCInstPrinter *createCPU6MCInstPrinter(const Triple &T,
-                                               unsigned SyntaxVariant,
-                                               const MCAsmInfo &MAI,
-                                               const MCInstrInfo &MII,
-                                               const MCRegisterInfo &MRI) {
+                                              unsigned SyntaxVariant,
+                                              const MCAsmInfo &MAI,
+                                              const MCInstrInfo &MII,
+                                              const MCRegisterInfo &MRI) {
   return new CPU6InstPrinter(MAI, MII, MRI);
 }
 
-
 extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeCPU6TargetMC() {
-    for (Target *T : {&getTheCPU6Target()}) { // Can put more targets here in the future if needed
-        TargetRegistry::RegisterMCAsmInfo(*T, createCPU6MCAsmInfo);
-        TargetRegistry::RegisterMCInstrInfo(*T, createCPU6MCInstrInfo);
-        TargetRegistry::RegisterMCRegInfo(*T, createCPU6MCRegisterInfo);
-        TargetRegistry::RegisterMCSubtargetInfo(*T, createCPU6MCSubtargetInfo);
-        TargetRegistry::RegisterMCAsmBackend(*T, createCPU6AsmBackend);
-        TargetRegistry::RegisterMCCodeEmitter(*T, createCPU6MCCodeEmitter);
-        TargetRegistry::RegisterMCInstPrinter(*T, createCPU6MCInstPrinter);
-    }
+  for (Target *T : {&getTheCPU6Target()}) { // Can put more targets here in the
+                                            // future if needed
+    TargetRegistry::RegisterMCAsmInfo(*T, createCPU6MCAsmInfo);
+    TargetRegistry::RegisterMCInstrInfo(*T, createCPU6MCInstrInfo);
+    TargetRegistry::RegisterMCRegInfo(*T, createCPU6MCRegisterInfo);
+    TargetRegistry::RegisterMCSubtargetInfo(*T, createCPU6MCSubtargetInfo);
+    TargetRegistry::RegisterMCAsmBackend(*T, createCPU6AsmBackend);
+    TargetRegistry::RegisterMCCodeEmitter(*T, createCPU6MCCodeEmitter);
+    TargetRegistry::RegisterMCInstPrinter(*T, createCPU6MCInstPrinter);
+  }
 }

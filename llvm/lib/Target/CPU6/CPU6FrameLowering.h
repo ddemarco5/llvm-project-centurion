@@ -37,10 +37,11 @@ public:
                                  ArrayRef<CalleeSavedInfo> CSI,
                                  const TargetRegisterInfo *TRI) const override;
 
-  bool restoreCalleeSavedRegisters(
-      MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
-      MutableArrayRef<CalleeSavedInfo> CSI,
-      const TargetRegisterInfo *TRI) const override;
+  bool
+  restoreCalleeSavedRegisters(MachineBasicBlock &MBB,
+                              MachineBasicBlock::iterator MI,
+                              MutableArrayRef<CalleeSavedInfo> CSI,
+                              const TargetRegisterInfo *TRI) const override;
 
   // The outgoing argument area is part of the frame, including when X is the
   // frame pointer, and ADJCALLSTACKDOWN/UP collapse to nothing. A function
@@ -62,8 +63,9 @@ public:
   // -O0, where the optional stack-symbol reordering does not run.
   bool orderFrameObjectsForCorrectness() const override { return true; }
 
-  void orderFrameObjects(const MachineFunction &MF,
-                         SmallVectorImpl<int> &ObjectsToAllocate) const override;
+  void
+  orderFrameObjects(const MachineFunction &MF,
+                    SmallVectorImpl<int> &ObjectsToAllocate) const override;
 
   // Indexed bignum displacements are a signed byte. Byte objects stay nearest
   // S; bignum objects take the next band. This is true when that band, plus
@@ -73,8 +75,8 @@ public:
   // Two ordinary spill slots for that materialization. They are not scavenging
   // indexes: PEI would place those nearest S and push byte accesses out of
   // their own signed byte.
-  void processFunctionBeforeFrameFinalized(MachineFunction &MF,
-                                           RegScavenger *RS = nullptr) const override;
+  void processFunctionBeforeFrameFinalized(
+      MachineFunction &MF, RegScavenger *RS = nullptr) const override;
 
 protected:
   bool hasFPImpl(const MachineFunction &MF) const override;

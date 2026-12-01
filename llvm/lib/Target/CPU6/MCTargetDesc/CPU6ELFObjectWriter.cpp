@@ -6,8 +6,8 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "MCTargetDesc/CPU6MCTargetDesc.h"
 #include "CPU6FixupKinds.h"
+#include "MCTargetDesc/CPU6MCTargetDesc.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/MC/MCELFObjectWriter.h"
 #include "llvm/MC/MCFixup.h"
@@ -37,7 +37,8 @@ CPU6ELFObjectWriter::CPU6ELFObjectWriter(uint8_t OSABI)
 
 CPU6ELFObjectWriter::~CPU6ELFObjectWriter() = default;
 
-unsigned CPU6ELFObjectWriter::getRelocType(const MCFixup &Fixup, const MCValue &,
+unsigned CPU6ELFObjectWriter::getRelocType(const MCFixup &Fixup,
+                                           const MCValue &,
                                            bool IsPCRel) const {
   // R_CPU6_8_PCREL is S + A - (P + 1): P is the displacement byte, and the
   // hardware's PC is the following instruction. R_CPU6_16 and R_CPU6_32 are

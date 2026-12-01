@@ -13,7 +13,6 @@
 #include "MCTargetDesc/CPU6MCTargetDesc.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/CodeGen/CallingConvLower.h"
-#include "llvm/MC/MCRegister.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineMemOperand.h"
@@ -21,6 +20,7 @@
 #include "llvm/IR/Argument.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/GlobalVariable.h"
+#include "llvm/MC/MCRegister.h"
 #include <algorithm>
 #include <cstring>
 #include <optional>
@@ -325,9 +325,11 @@ bool CPU6TargetLowering::getPreIndexedAddressParts(SDNode *N, SDValue &Base,
   return indexedAddr(N, Addr, true, Base, Offset, AM, DAG);
 }
 
-bool CPU6TargetLowering::getPostIndexedAddressParts(
-    SDNode *N, SDNode *Op, SDValue &Base, SDValue &Offset,
-    ISD::MemIndexedMode &AM, SelectionDAG &DAG) const {
+bool CPU6TargetLowering::getPostIndexedAddressParts(SDNode *N, SDNode *Op,
+                                                    SDValue &Base,
+                                                    SDValue &Offset,
+                                                    ISD::MemIndexedMode &AM,
+                                                    SelectionDAG &DAG) const {
   return indexedAddr(N, Op, false, Base, Offset, AM, DAG);
 }
 
@@ -648,8 +650,7 @@ SDValue lowerBignumValue(SDNode *N, SelectionDAG &DAG, bool InPlace) {
   if (!Len)
     return SDValue();
   unsigned Opc = N->getOpcode();
-  bool MulDivRem =
-      Opc == ISD::MUL || Opc == ISD::SDIV || Opc == ISD::SREM;
+  bool MulDivRem = Opc == ISD::MUL || Opc == ISD::SDIV || Opc == ISD::SREM;
   bool AddSub = Opc == ISD::ADD || Opc == ISD::SUB;
   if (!MulDivRem && !(AddSub && VT == MVT::i128))
     return SDValue();
@@ -819,8 +820,9 @@ SDValue CPU6TargetLowering::combineBignumStore(StoreSDNode *St,
   }
   OpMem L = spillOp(DAG, DL, St->getChain(), LHS);
   OpMem R = spillOp(DAG, DL, St->getChain(), RHS);
-  return emitViaSlot(DAG, DL, bnOpcode(Op), VT, joinChain(DAG, DL, L.Chain, R.Chain),
-                     L.Ptr, R.Ptr, Dest, *Len);
+  return emitViaSlot(DAG, DL, bnOpcode(Op), VT,
+                     joinChain(DAG, DL, L.Chain, R.Chain), L.Ptr, R.Ptr, Dest,
+                     *Len);
 }
 
 // store (srem (load Num), (load Den)), Dest. DRM puts the quotient in its
@@ -870,8 +872,7 @@ SDValue CPU6TargetLowering::combineBignumRem(StoreSDNode *St,
 // compares stay as they are. InstCombine turns uge X, C into ugt X, C-1, so
 // ugt of a non-negative C folds when C+1 still fits in that byte. ule arrives
 // as ult of C+1 and folds the same way. Past 127 there is no such byte.
-static SDValue foldLiteralCompare(SDNode *N, SelectionDAG &DAG,
-                                  unsigned Len) {
+static SDValue foldLiteralCompare(SDNode *N, SelectionDAG &DAG, unsigned Len) {
   if (Len != 3 && Len != 7)
     return SDValue();
   EVT VT = N->getOperand(0).getValueType();
@@ -930,16 +931,15 @@ static SDValue foldLiteralCompare(SDNode *N, SelectionDAG &DAG,
   unsigned Byte = static_cast<unsigned>(static_cast<uint8_t>(S));
 
   SDLoc DL(N);
-  SDValue Cmp = DAG.getNode(
-      CPU6ISD::BN_CMP_LIT, DL, DAG.getVTList(MVT::Other, MVT::Glue),
-      Ld->getChain(), DAG.getTargetConstant(Byte, DL, MVT::i8),
-      Ld->getBasePtr(), DAG.getTargetConstant(Len, DL, MVT::i8));
+  SDValue Cmp =
+      DAG.getNode(CPU6ISD::BN_CMP_LIT, DL, DAG.getVTList(MVT::Other, MVT::Glue),
+                  Ld->getChain(), DAG.getTargetConstant(Byte, DL, MVT::i8),
+                  Ld->getBasePtr(), DAG.getTargetConstant(Len, DL, MVT::i8));
   DAG.ReplaceAllUsesOfValueWith(SDValue(Ld, 1), Cmp.getValue(0));
-  SDValue Sel =
-      DAG.getNode(CPU6ISD::SELECT_CC, DL, MVT::i16,
-                  DAG.getConstant(1, DL, MVT::i16),
-                  DAG.getConstant(0, DL, MVT::i16),
-                  DAG.getTargetConstant(Br, DL, MVT::i16), Cmp.getValue(1));
+  SDValue Sel = DAG.getNode(
+      CPU6ISD::SELECT_CC, DL, MVT::i16, DAG.getConstant(1, DL, MVT::i16),
+      DAG.getConstant(0, DL, MVT::i16), DAG.getTargetConstant(Br, DL, MVT::i16),
+      Cmp.getValue(1));
   EVT ResVT = N->getValueType(0);
   return ResVT == MVT::i16 ? Sel : DAG.getNode(ISD::TRUNCATE, DL, ResVT, Sel);
 }
@@ -983,21 +983,20 @@ SDValue CPU6TargetLowering::combineBignumSetCC(SDNode *N,
   }
 
   SDLoc DL(N);
-  SDValue Cmp = DAG.getNode(
-      CPU6ISD::BN_CMP, DL, DAG.getVTList(MVT::Other, MVT::Glue),
-      LHS->getChain(), Src->getBasePtr(), Dest->getBasePtr(),
-      DAG.getTargetConstant(*Len, DL, MVT::i8));
+  SDValue Cmp =
+      DAG.getNode(CPU6ISD::BN_CMP, DL, DAG.getVTList(MVT::Other, MVT::Glue),
+                  LHS->getChain(), Src->getBasePtr(), Dest->getBasePtr(),
+                  DAG.getTargetConstant(*Len, DL, MVT::i8));
   // Writes after the loads must not move above the compare, so they chain
   // after it now that it stands in for the loads.
   DAG.ReplaceAllUsesOfValueWith(SDValue(LHS, 1), Cmp.getValue(0));
   if (RHS != LHS)
     DAG.ReplaceAllUsesOfValueWith(SDValue(RHS, 1), Cmp.getValue(0));
 
-  SDValue Sel = DAG.getNode(CPU6ISD::SELECT_CC, DL, MVT::i16,
-                            DAG.getConstant(1, DL, MVT::i16),
-                            DAG.getConstant(0, DL, MVT::i16),
-                            DAG.getTargetConstant(Br, DL, MVT::i16),
-                            Cmp.getValue(1));
+  SDValue Sel = DAG.getNode(
+      CPU6ISD::SELECT_CC, DL, MVT::i16, DAG.getConstant(1, DL, MVT::i16),
+      DAG.getConstant(0, DL, MVT::i16), DAG.getTargetConstant(Br, DL, MVT::i16),
+      Cmp.getValue(1));
   EVT ResVT = N->getValueType(0);
   return ResVT == MVT::i16 ? Sel : DAG.getNode(ISD::TRUNCATE, DL, ResVT, Sel);
 }
@@ -1069,10 +1068,9 @@ static SDValue combineMemcmpTest(SDNode *N, SelectionDAG &DAG) {
   if (CC == ISD::SETEQ) {
     if (!X.hasOneUse())
       return SDValue();
-    Sel = DAG.getNode(CPU6ISD::SELECT_CC, DL, MVT::i16,
-                      DAG.getConstant(1, DL, MVT::i16),
-                      DAG.getConstant(0, DL, MVT::i16), X.getOperand(2),
-                      X.getOperand(3));
+    Sel = DAG.getNode(
+        CPU6ISD::SELECT_CC, DL, MVT::i16, DAG.getConstant(1, DL, MVT::i16),
+        DAG.getConstant(0, DL, MVT::i16), X.getOperand(2), X.getOperand(3));
   } else if (CC == ISD::SETNE)
     Sel = X;
   else
@@ -1142,18 +1140,19 @@ SDValue CPU6TargetLowering::LowerFormalArguments(
       Register VReg = MF.addLiveIn(VA.getLocReg(), &CPU6::GPRRegClass);
       Arg = DAG.getCopyFromReg(Chain, DL, VReg, VA.getLocVT());
     } else {
-      assert(VA.isMemLoc() && "argument is neither a register nor a stack slot");
+      assert(VA.isMemLoc() &&
+             "argument is neither a register nor a stack slot");
       if (Ins[I].Flags.isByVal())
         reportFatalUsageError("CPU6 byval arguments are not supported");
       // webCenREE f_jsr does stackw(X) before setting X to the return PC, so
       // incoming S points at that saved word. The caller's stack offset is
       // two bytes above it.
-      int FI = MFI.CreateFixedObject(VA.getLocVT().getStoreSize(),
-                                    VA.getLocMemOffset() + 2, /*IsImmutable=*/true);
+      int FI =
+          MFI.CreateFixedObject(VA.getLocVT().getStoreSize(),
+                                VA.getLocMemOffset() + 2, /*IsImmutable=*/true);
       SDValue FIN = DAG.getFrameIndex(FI, MVT::i16);
-      SDValue Load = DAG.getLoad(
-          VA.getLocVT(), DL, Chain, FIN,
-          MachinePointerInfo::getFixedStack(MF, FI));
+      SDValue Load = DAG.getLoad(VA.getLocVT(), DL, Chain, FIN,
+                                 MachinePointerInfo::getFixedStack(MF, FI));
       Arg = Load;
       LoadChains.push_back(Load.getValue(1));
     }
@@ -1201,11 +1200,11 @@ SDValue CPU6TargetLowering::spillVarArgRegs(SDValue Chain, CCState &CCInfo,
     SDValue Val = DAG.getCopyFromReg(Chain, DL, VReg, MVT::i16);
     unsigned Disp = (I - First) * CPU6ArgRegBytes;
     SDValue Ptr = Disp ? DAG.getNode(ISD::ADD, DL, MVT::i16, Base,
-                                    DAG.getConstant(Disp, DL, MVT::i16))
+                                     DAG.getConstant(Disp, DL, MVT::i16))
                        : Base;
-    Stores.push_back(DAG.getStore(
-        Val.getValue(1), DL, Val, Ptr,
-        MachinePointerInfo::getFixedStack(MF, FI, Disp)));
+    Stores.push_back(
+        DAG.getStore(Val.getValue(1), DL, Val, Ptr,
+                     MachinePointerInfo::getFixedStack(MF, FI, Disp)));
   }
   if (Stores.size() == 1)
     return Stores[0];
@@ -1234,12 +1233,14 @@ bool CPU6TargetLowering::CanLowerReturn(
   return CCInfo.CheckReturn(Outs, RetCC_CPU6);
 }
 
-SDValue CPU6TargetLowering::LowerReturn(
-    SDValue Chain, CallingConv::ID CallConv, bool IsVarArg,
-    const SmallVectorImpl<ISD::OutputArg> &Outs,
-    const SmallVectorImpl<SDValue> &OutVals, const SDLoc &DL,
-    SelectionDAG &DAG) const {
-  // `ret void` has an empty Outs. CPU6InstrPatterns.td matches this node to RSR.
+SDValue
+CPU6TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
+                                bool IsVarArg,
+                                const SmallVectorImpl<ISD::OutputArg> &Outs,
+                                const SmallVectorImpl<SDValue> &OutVals,
+                                const SDLoc &DL, SelectionDAG &DAG) const {
+  // `ret void` has an empty Outs. CPU6InstrPatterns.td matches this node to
+  // RSR.
   if (Outs.empty())
     return DAG.getNode(CPU6ISD::RET_GLUE, DL, MVT::Other, Chain);
 
@@ -1300,8 +1301,8 @@ SDValue CPU6TargetLowering::LowerCallResult(
   for (unsigned I = 0, E = RVLocs.size(); I != E; ++I) {
     CCValAssign &VA = RVLocs[I];
     assert(VA.isRegLoc() && "return value needs a register in RetCC_CPU6");
-    SDValue Ret = DAG.getCopyFromReg(Chain, DL, VA.getLocReg(), VA.getLocVT(),
-                                     InGlue);
+    SDValue Ret =
+        DAG.getCopyFromReg(Chain, DL, VA.getLocReg(), VA.getLocVT(), InGlue);
     Chain = Ret.getValue(1);
     InGlue = Ret.getValue(2);
     InVals.push_back(narrowFromLoc(DAG, DL, Ret, VA));
@@ -1374,14 +1375,14 @@ static bool isEligibleForTailCall(const CPU6TargetLowering &TLI,
     if (!VA.isRegLoc())
       return false;
   const MachineFunction &MF = CLI.DAG.getMachineFunction();
-  const uint32_t *Mask = MF.getSubtarget().getRegisterInfo()->getCallPreservedMask(
-      MF, CLI.CallConv);
+  const uint32_t *Mask =
+      MF.getSubtarget().getRegisterInfo()->getCallPreservedMask(MF,
+                                                                CLI.CallConv);
   return TLI.parametersInCSRMatch(MF.getRegInfo(), Mask, ArgLocs, CLI.OutVals);
 }
 
-SDValue
-CPU6TargetLowering::LowerCall(CallLoweringInfo &CLI,
-                              SmallVectorImpl<SDValue> &InVals) const {
+SDValue CPU6TargetLowering::LowerCall(CallLoweringInfo &CLI,
+                                      SmallVectorImpl<SDValue> &InVals) const {
   SelectionDAG &DAG = CLI.DAG;
   SDLoc DL = CLI.DL;
   SmallVector<CCValAssign, 16> ArgLocs;
@@ -1673,8 +1674,9 @@ static SDValue makeWideShift(ArrayRef<SDValue> Words, SDValue Amt,
 // every word. A leftover multiply, signed divide, or remainder, and a
 // leftover i128 add, subtract, or negate, is the same bignum instruction the
 // store combine emits, writing a stack slot.
-void CPU6TargetLowering::ReplaceNodeResults(
-    SDNode *N, SmallVectorImpl<SDValue> &Results, SelectionDAG &DAG) const {
+void CPU6TargetLowering::ReplaceNodeResults(SDNode *N,
+                                            SmallVectorImpl<SDValue> &Results,
+                                            SelectionDAG &DAG) const {
   unsigned Opc = N->getOpcode();
   EVT VT = N->getValueType(0);
   if (Opc == ISD::SHL || Opc == ISD::SRL || Opc == ISD::SRA) {
@@ -1732,8 +1734,7 @@ SDValue CPU6TargetLowering::LowerDivRem(SDValue Op, SelectionDAG &DAG) const {
 // Unsigned 16x16->32, then the signed correction on the high half only:
 // hi -= b when a < 0, and hi -= a when b < 0. The low half is the same
 // for a signed and an unsigned product.
-SDValue CPU6TargetLowering::LowerSmulLoHi(SDValue Op,
-                                          SelectionDAG &DAG) const {
+SDValue CPU6TargetLowering::LowerSmulLoHi(SDValue Op, SelectionDAG &DAG) const {
   SDLoc DL(Op);
   SDValue A = Op.getOperand(0);
   SDValue B = Op.getOperand(1);
@@ -1768,8 +1769,8 @@ SDValue CPU6TargetLowering::LowerOperation(SDValue Op,
         emitCmp(Op.getOperand(2), Op.getOperand(3),
                 cast<CondCodeSDNode>(Op.getOperand(1))->get(), Opc, DL, DAG);
     return DAG.getNode(CPU6ISD::BR_CC, DL, MVT::Other, Op.getOperand(0),
-                       Op.getOperand(4), DAG.getTargetConstant(Opc, DL, MVT::i16),
-                       Glue);
+                       Op.getOperand(4),
+                       DAG.getTargetConstant(Opc, DL, MVT::i16), Glue);
   }
   case ISD::SELECT_CC: {
     SDValue Glue =
@@ -1788,8 +1789,8 @@ SDValue CPU6TargetLowering::LowerOperation(SDValue Op,
 // SELECT and SELECTB. The compare glued to the pseudo is right before it, so
 // once the rest of the block moves to Join it ends the block, followed by
 // the branch to Join. False is empty and falls through to Join.
-MachineBasicBlock *
-CPU6TargetLowering::EmitSelect(MachineInstr &MI, MachineBasicBlock *BB) const {
+MachineBasicBlock *CPU6TargetLowering::EmitSelect(MachineInstr &MI,
+                                                  MachineBasicBlock *BB) const {
   MachineFunction *MF = BB->getParent();
   const TargetInstrInfo &TII = *MF->getSubtarget().getInstrInfo();
   const DebugLoc &DL = MI.getDebugLoc();
@@ -1820,8 +1821,8 @@ CPU6TargetLowering::EmitSelect(MachineInstr &MI, MachineBasicBlock *BB) const {
 // Step holds the ADDimm (an INR or DCR once x and dst share a register) and
 // falls through to Join. Its flag writes are dead: the flags are only read by
 // the branch.
-MachineBasicBlock *
-CPU6TargetLowering::EmitStepCC(MachineInstr &MI, MachineBasicBlock *BB) const {
+MachineBasicBlock *CPU6TargetLowering::EmitStepCC(MachineInstr &MI,
+                                                  MachineBasicBlock *BB) const {
   MachineFunction *MF = BB->getParent();
   const TargetInstrInfo &TII = *MF->getSubtarget().getInstrInfo();
   const DebugLoc &DL = MI.getDebugLoc();
@@ -1839,12 +1840,11 @@ CPU6TargetLowering::EmitStepCC(MachineInstr &MI, MachineBasicBlock *BB) const {
   Register X = MI.getOperand(1).getReg();
   BuildMI(BB, DL, TII.get(MI.getOperand(3).getImm())).addMBB(Join);
 
-  Register Stepped =
-      MF->getRegInfo().createVirtualRegister(&CPU6::GPRRegClass);
-  MachineInstrBuilder Add = BuildMI(*Step, Step->end(), DL,
-                                    TII.get(CPU6::ADDimm), Stepped)
-                                .addReg(X)
-                                .addImm(MI.getOperand(2).getImm());
+  Register Stepped = MF->getRegInfo().createVirtualRegister(&CPU6::GPRRegClass);
+  MachineInstrBuilder Add =
+      BuildMI(*Step, Step->end(), DL, TII.get(CPU6::ADDimm), Stepped)
+          .addReg(X)
+          .addImm(MI.getOperand(2).getImm());
   for (MachineOperand &MO : Add->operands())
     if (MO.isReg() && MO.isImplicit() && MO.isDef())
       MO.setIsDead();
@@ -1902,8 +1902,8 @@ CPU6TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
 // low half of the word MUL. SRR's count nibble is the distance minus one, so
 // 7 shifts by 8 and the low byte is bits [15:8]. The sign bits SRR writes
 // above that are discarded with the byte extract.
-MachineBasicBlock *
-CPU6TargetLowering::EmitMulhu(MachineInstr &MI, MachineBasicBlock *BB) const {
+MachineBasicBlock *CPU6TargetLowering::EmitMulhu(MachineInstr &MI,
+                                                 MachineBasicBlock *BB) const {
   MachineFunction *MF = BB->getParent();
   MachineRegisterInfo &MRI = MF->getRegInfo();
   const TargetInstrInfo &TII = *MF->getSubtarget().getInstrInfo();
@@ -1921,7 +1921,9 @@ CPU6TargetLowering::EmitMulhu(MachineInstr &MI, MachineBasicBlock *BB) const {
         .addImm(CPU6::sub_lo)
         .addReg(Undef)
         .addImm(CPU6::sub_hi);
-    BuildMI(*BB, MI, DL, TII.get(CPU6::ANDimm), Cleared).addReg(Word).addImm(255);
+    BuildMI(*BB, MI, DL, TII.get(CPU6::ANDimm), Cleared)
+        .addReg(Word)
+        .addImm(255);
     return Cleared;
   };
 
@@ -1947,8 +1949,8 @@ CPU6TargetLowering::EmitMulhu(MachineInstr &MI, MachineBasicBlock *BB) const {
 // i16 udiv. The dividend is copied into B. DIVB divides B by the divisor
 // and writes the quotient back to B. A pair destination would leave the
 // remainder there instead. A is not written.
-MachineBasicBlock *
-CPU6TargetLowering::EmitDiv(MachineInstr &MI, MachineBasicBlock *BB) const {
+MachineBasicBlock *CPU6TargetLowering::EmitDiv(MachineInstr &MI,
+                                               MachineBasicBlock *BB) const {
   const TargetInstrInfo &TII = *BB->getParent()->getSubtarget().getInstrInfo();
   const DebugLoc &DL = MI.getDebugLoc();
   Register Dst = MI.getOperand(0).getReg();
@@ -1964,8 +1966,8 @@ CPU6TargetLowering::EmitDiv(MachineInstr &MI, MachineBasicBlock *BB) const {
 
 // i16 mul. One operand is copied into B. MULB multiplies B by the other
 // operand and writes the low half back to B. A is not written.
-MachineBasicBlock *
-CPU6TargetLowering::EmitMulLow(MachineInstr &MI, MachineBasicBlock *BB) const {
+MachineBasicBlock *CPU6TargetLowering::EmitMulLow(MachineInstr &MI,
+                                                  MachineBasicBlock *BB) const {
   const TargetInstrInfo &TII = *BB->getParent()->getSubtarget().getInstrInfo();
   const DebugLoc &DL = MI.getDebugLoc();
   Register Dst = MI.getOperand(0).getReg();
@@ -1985,8 +1987,7 @@ CPU6TargetLowering::EmitMulLow(MachineInstr &MI, MachineBasicBlock *BB) const {
 // use several of these in one function without a pair register class.
 // The low half is copied out of B before the high half is copied out of A.
 MachineBasicBlock *
-CPU6TargetLowering::EmitMulLoHi(MachineInstr &MI,
-                                MachineBasicBlock *BB) const {
+CPU6TargetLowering::EmitMulLoHi(MachineInstr &MI, MachineBasicBlock *BB) const {
   const TargetInstrInfo &TII = *BB->getParent()->getSubtarget().getInstrInfo();
   const DebugLoc &DL = MI.getDebugLoc();
   Register Lo = MI.getOperand(0).getReg();
@@ -2047,8 +2048,8 @@ static SDValue fillBlocks(SelectionDAG &DAG, const SDLoc &DL, SDValue Chain,
 }
 
 SDValue CPU6SelectionDAGInfo::EmitTargetCodeForMemcpy(
-    SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue Dst,
-    SDValue Src, SDValue Size, Align, Align, bool, bool, MachinePointerInfo,
+    SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue Dst, SDValue Src,
+    SDValue Size, Align, Align, bool, bool, MachinePointerInfo,
     MachinePointerInfo) const {
   if (auto *C = dyn_cast<ConstantSDNode>(Size))
     if (fitsInBlocks(C->getZExtValue()))
@@ -2086,14 +2087,13 @@ static bool distinctObjects(SDValue A, SDValue B) {
 // source, or two objects that cannot overlap. Otherwise MEMMOVE_LOOP picks
 // the direction at run time. There is no memmove to call.
 SDValue CPU6SelectionDAGInfo::EmitTargetCodeForMemmove(
-    SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue Dst,
-    SDValue Src, SDValue Size, Align DstAlign, Align SrcAlign,
-    bool IsVolatile, MachinePointerInfo DstPtrInfo,
-    MachinePointerInfo SrcPtrInfo) const {
+    SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue Dst, SDValue Src,
+    SDValue Size, Align DstAlign, Align SrcAlign, bool IsVolatile,
+    MachinePointerInfo DstPtrInfo, MachinePointerInfo SrcPtrInfo) const {
   auto [DstBase, DstOff] = splitConstantOffset(Dst, DAG);
   auto [SrcBase, SrcOff] = splitConstantOffset(Src, DAG);
-  bool Forward = DstBase == SrcBase ? DstOff <= SrcOff
-                                    : distinctObjects(DstBase, SrcBase);
+  bool Forward =
+      DstBase == SrcBase ? DstOff <= SrcOff : distinctObjects(DstBase, SrcBase);
   if (!Forward)
     return DAG.getNode(CPU6ISD::MEMMOVE_LOOP, DL, MVT::Other, Chain, Src, Dst,
                        DAG.getZExtOrTrunc(Size, DL, MVT::i16));
@@ -2105,9 +2105,8 @@ SDValue CPU6SelectionDAGInfo::EmitTargetCodeForMemmove(
 // A constant byte is FIL. Otherwise the byte is stored at Dst and copied
 // forward from Dst to Dst + 1.
 SDValue CPU6SelectionDAGInfo::EmitTargetCodeForMemset(
-    SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue Dst,
-    SDValue Val, SDValue Size, Align, bool, bool,
-    MachinePointerInfo DstPtrInfo) const {
+    SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue Dst, SDValue Val,
+    SDValue Size, Align, bool, bool, MachinePointerInfo DstPtrInfo) const {
   Val = DAG.getZExtOrTrunc(Val, DL, MVT::i8);
   auto *C = dyn_cast<ConstantSDNode>(Size);
   if (!C || !fitsInBlocks(C->getZExtValue()))
@@ -2141,9 +2140,10 @@ static SDValue loadBytes(SelectionDAG &DAG, const SDLoc &DL, EVT VT,
   return DAG.getLoad(VT, DL, Chain, Ptr, MachinePointerInfo(), Align(1));
 }
 
-static std::pair<SDValue, SDValue>
-emitWideEquality(SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue Lhs,
-                 SDValue Rhs) {
+static std::pair<SDValue, SDValue> emitWideEquality(SelectionDAG &DAG,
+                                                    const SDLoc &DL,
+                                                    SDValue Chain, SDValue Lhs,
+                                                    SDValue Rhs) {
   SDValue L = loadBytes(DAG, DL, MVT::i64, Chain, Lhs);
   SDValue R = loadBytes(DAG, DL, MVT::i64, Chain, Rhs);
   SDValue Cmp = DAG.getSetCC(DL, MVT::i1, L, R, ISD::SETNE);
@@ -2160,22 +2160,22 @@ emitOrderedCompare(SelectionDAG &DAG, const SDLoc &DL, SDValue Chain,
   if (N == 2) {
     SDValue L = loadBytes(DAG, DL, MVT::i16, Chain, Lhs);
     SDValue R = loadBytes(DAG, DL, MVT::i16, Chain, Rhs);
-    SDValue Cmp = DAG.getNode(CPU6ISD::CMP, DL,
-                              DAG.getVTList(MVT::i16, MVT::Glue), L, R);
-    SDValue Res = DAG.getNode(
-        CPU6ISD::CMP_RES, DL, MVT::i16,
-        DAG.getTargetConstant(CPU6::BNL, DL, MVT::i16), Cmp.getValue(1));
+    SDValue Cmp =
+        DAG.getNode(CPU6ISD::CMP, DL, DAG.getVTList(MVT::i16, MVT::Glue), L, R);
+    SDValue Res = DAG.getNode(CPU6ISD::CMP_RES, DL, MVT::i16,
+                              DAG.getTargetConstant(CPU6::BNL, DL, MVT::i16),
+                              Cmp.getValue(1));
     SDValue Out = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, L.getValue(1),
                               R.getValue(1));
     return {Res, Out};
   }
   unsigned Len = N == 4 ? 3 : 7;
-  SDValue Cmp = DAG.getNode(CPU6ISD::BN_CMP, DL,
-                            DAG.getVTList(MVT::Other, MVT::Glue), Chain, Rhs,
-                            Lhs, DAG.getTargetConstant(Len, DL, MVT::i8));
-  SDValue Res = DAG.getNode(
-      CPU6ISD::CMP_RES, DL, MVT::i16,
-      DAG.getTargetConstant(CPU6::BNL, DL, MVT::i16), Cmp.getValue(1));
+  SDValue Cmp =
+      DAG.getNode(CPU6ISD::BN_CMP, DL, DAG.getVTList(MVT::Other, MVT::Glue),
+                  Chain, Rhs, Lhs, DAG.getTargetConstant(Len, DL, MVT::i8));
+  SDValue Res = DAG.getNode(CPU6ISD::CMP_RES, DL, MVT::i16,
+                            DAG.getTargetConstant(CPU6::BNL, DL, MVT::i16),
+                            Cmp.getValue(1));
   return {Res, Cmp};
 }
 
@@ -2183,16 +2183,15 @@ static std::pair<SDValue, SDValue>
 emitBlockCompare(SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue Lhs,
                  SDValue Rhs, uint64_t N, bool EqOnly) {
   // CPF src,dst flags of dst - src at the first difference. dst is lhs.
-  SDValue Cmp = DAG.getNode(CPU6ISD::BLK_CMP, DL,
-                            DAG.getVTList(MVT::Other, MVT::Glue), Chain, Rhs,
-                            Lhs, DAG.getTargetConstant(N - 1, DL, MVT::i8));
+  SDValue Cmp =
+      DAG.getNode(CPU6ISD::BLK_CMP, DL, DAG.getVTList(MVT::Other, MVT::Glue),
+                  Chain, Rhs, Lhs, DAG.getTargetConstant(N - 1, DL, MVT::i8));
   SDValue Res;
   if (EqOnly)
-    Res = DAG.getNode(CPU6ISD::SELECT_CC, DL, MVT::i16,
-                      DAG.getConstant(0, DL, MVT::i16),
-                      DAG.getConstant(1, DL, MVT::i16),
-                      DAG.getTargetConstant(CPU6::BZ, DL, MVT::i16),
-                      Cmp.getValue(1));
+    Res = DAG.getNode(
+        CPU6ISD::SELECT_CC, DL, MVT::i16, DAG.getConstant(0, DL, MVT::i16),
+        DAG.getConstant(1, DL, MVT::i16),
+        DAG.getTargetConstant(CPU6::BZ, DL, MVT::i16), Cmp.getValue(1));
   else
     Res = DAG.getNode(CPU6ISD::CMP_RES, DL, MVT::i16,
                       DAG.getTargetConstant(CPU6::BM, DL, MVT::i16),
@@ -2207,10 +2206,10 @@ std::pair<SDValue, SDValue> CPU6SelectionDAGInfo::EmitTargetCodeForMemcmp(
   auto *C = dyn_cast<ConstantSDNode>(Size);
   if (!C || C->getZExtValue() > 256) {
     unsigned Kind = EqOnly ? 0 : 1;
-    SDValue Node = DAG.getNode(
-        CPU6ISD::MEMCMP_LOOP, DL, DAG.getVTList(MVT::i16, MVT::Other), Chain,
-        Lhs, Rhs, DAG.getZExtOrTrunc(Size, DL, MVT::i16),
-        DAG.getTargetConstant(Kind, DL, MVT::i16));
+    SDValue Node = DAG.getNode(CPU6ISD::MEMCMP_LOOP, DL,
+                               DAG.getVTList(MVT::i16, MVT::Other), Chain, Lhs,
+                               Rhs, DAG.getZExtOrTrunc(Size, DL, MVT::i16),
+                               DAG.getTargetConstant(Kind, DL, MVT::i16));
     return {Node, Node.getValue(1)};
   }
   uint64_t N = C->getZExtValue();
@@ -2267,11 +2266,20 @@ static void emitCopyLoop(MachineBasicBlock *Pre, MachineBasicBlock *Exit,
   if (MF->getFunction().hasOptSize()) {
     Register S2 = NewReg(), D2 = NewReg(), M2 = NewReg();
     BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), S)
-        .addReg(Src).addMBB(Pre).addReg(S2).addMBB(Loop);
+        .addReg(Src)
+        .addMBB(Pre)
+        .addReg(S2)
+        .addMBB(Loop);
     BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), D)
-        .addReg(Dst).addMBB(Pre).addReg(D2).addMBB(Loop);
+        .addReg(Dst)
+        .addMBB(Pre)
+        .addReg(D2)
+        .addMBB(Loop);
     BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), M)
-        .addReg(N).addMBB(Pre).addReg(M2).addMBB(Loop);
+        .addReg(N)
+        .addMBB(Pre)
+        .addReg(M2)
+        .addMBB(Loop);
     BuildMI(Loop, DL, TII.get(CPU6::LDAB_5_1), S2).addReg(S);
     BuildMI(Loop, DL, TII.get(CPU6::STAB_5_1), D2).addReg(D);
     BuildMI(Loop, DL, TII.get(CPU6::DCR), M2).addReg(M).addImm(0);
@@ -2286,11 +2294,20 @@ static void emitCopyLoop(MachineBasicBlock *Pre, MachineBasicBlock *Exit,
   MachineBasicBlock *Last = NewBlock();
   Register S2 = NewReg(), D2 = NewReg(), M2 = NewReg();
   BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), S)
-      .addReg(Src).addMBB(Pre).addReg(S2).addMBB(Big);
+      .addReg(Src)
+      .addMBB(Pre)
+      .addReg(S2)
+      .addMBB(Big);
   BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), D)
-      .addReg(Dst).addMBB(Pre).addReg(D2).addMBB(Big);
+      .addReg(Dst)
+      .addMBB(Pre)
+      .addReg(D2)
+      .addMBB(Big);
   BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), M)
-      .addReg(N).addMBB(Pre).addReg(M2).addMBB(Big);
+      .addReg(N)
+      .addMBB(Pre)
+      .addReg(M2)
+      .addMBB(Big);
   // Link set is no borrow: n <= 256 fits in one MVFR.
   BuildMI(Loop, DL, TII.get(CPU6::CMPimm), NewReg()).addReg(M).addImm(256);
   BuildMI(Loop, DL, TII.get(CPU6::BL)).addMBB(Last);
@@ -2358,11 +2375,20 @@ static void emitMoveLoop(MachineBasicBlock *BB, MachineBasicBlock *Exit,
   Register S = NewReg(), D = NewReg(), M = NewReg();
   Register S2 = NewReg(), D2 = NewReg(), M2 = NewReg();
   BuildMI(Back, DL, TII.get(TargetOpcode::PHI), S)
-      .addReg(SEnd).addMBB(Bwd).addReg(S2).addMBB(Back);
+      .addReg(SEnd)
+      .addMBB(Bwd)
+      .addReg(S2)
+      .addMBB(Back);
   BuildMI(Back, DL, TII.get(TargetOpcode::PHI), D)
-      .addReg(DEnd).addMBB(Bwd).addReg(D2).addMBB(Back);
+      .addReg(DEnd)
+      .addMBB(Bwd)
+      .addReg(D2)
+      .addMBB(Back);
   BuildMI(Back, DL, TII.get(TargetOpcode::PHI), M)
-      .addReg(N).addMBB(Bwd).addReg(M2).addMBB(Back);
+      .addReg(N)
+      .addMBB(Bwd)
+      .addReg(M2)
+      .addMBB(Back);
   BuildMI(Back, DL, TII.get(CPU6::LDAB_5_2), S2).addReg(S);
   BuildMI(Back, DL, TII.get(CPU6::STAB_5_2), D2).addReg(D);
   BuildMI(Back, DL, TII.get(CPU6::DCR), M2).addReg(M).addImm(0);
@@ -2415,10 +2441,7 @@ CPU6TargetLowering::EmitMemLoop(MachineInstr &MI, MachineBasicBlock *BB) const {
   Register Byte = MRI.createVirtualRegister(&CPU6::AccBRegClass);
   BuildMI(Head, DL, TII.get(TargetOpcode::COPY), Byte)
       .addReg(MI.getOperand(1).getReg());
-  BuildMI(Head, DL, TII.get(CPU6::STABfi))
-      .addReg(Byte)
-      .addReg(Dst)
-      .addImm(0);
+  BuildMI(Head, DL, TII.get(CPU6::STABfi)).addReg(Byte).addReg(Dst).addImm(0);
   Register Next = MRI.createVirtualRegister(&CPU6::GPRRegClass);
   Register Rest = MRI.createVirtualRegister(&CPU6::GPRRegClass);
   BuildMI(Head, DL, TII.get(CPU6::ADDimm), Next).addReg(Dst).addImm(1);
@@ -2432,8 +2455,8 @@ CPU6TargetLowering::EmitMemLoop(MachineInstr &MI, MachineBasicBlock *BB) const {
 // the zero, $less (BNL or BM) takes the -1, and the fall-through is +1.
 // CLR and XFR land in those blocks: CLR clears Link, so it cannot run
 // while the flags are still needed.
-MachineBasicBlock *
-CPU6TargetLowering::EmitCmpRes(MachineInstr &MI, MachineBasicBlock *BB) const {
+MachineBasicBlock *CPU6TargetLowering::EmitCmpRes(MachineInstr &MI,
+                                                  MachineBasicBlock *BB) const {
   MachineFunction *MF = BB->getParent();
   MachineRegisterInfo &MRI = MF->getRegInfo();
   const TargetInstrInfo &TII = *MF->getSubtarget().getInstrInfo();
@@ -2477,9 +2500,12 @@ CPU6TargetLowering::EmitCmpRes(MachineInstr &MI, MachineBasicBlock *BB) const {
   Neg->addSuccessor(Join);
 
   BuildMI(*Join, Join->begin(), DL, TII.get(TargetOpcode::PHI), Dst)
-      .addReg(One).addMBB(Pos)
-      .addReg(Z).addMBB(Zero)
-      .addReg(Minus).addMBB(Neg);
+      .addReg(One)
+      .addMBB(Pos)
+      .addReg(Z)
+      .addMBB(Zero)
+      .addReg(Minus)
+      .addMBB(Neg);
   MI.eraseFromParent();
   return Join;
 }
@@ -2491,7 +2517,7 @@ CPU6TargetLowering::EmitCmpRes(MachineInstr &MI, MachineBasicBlock *BB) const {
 // SUBB, whose less-than flag is Link rather than Minus.
 MachineBasicBlock *
 CPU6TargetLowering::EmitMemCmpLoop(MachineInstr &MI,
-                                  MachineBasicBlock *BB) const {
+                                   MachineBasicBlock *BB) const {
   MachineFunction *MF = BB->getParent();
   MachineRegisterInfo &MRI = MF->getRegInfo();
   const TargetInstrInfo &TII = *MF->getSubtarget().getInstrInfo();
@@ -2561,11 +2587,20 @@ CPU6TargetLowering::EmitMemCmpLoop(MachineInstr &MI,
     Register S = VReg(), D = VReg(), M = VReg();
     Register S2 = VReg(), D2 = VReg(), M2 = VReg();
     BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), S)
-        .addReg(Lhs0).addMBB(BB).addReg(S2).addMBB(Step);
+        .addReg(Lhs0)
+        .addMBB(BB)
+        .addReg(S2)
+        .addMBB(Step);
     BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), D)
-        .addReg(Rhs0).addMBB(BB).addReg(D2).addMBB(Step);
+        .addReg(Rhs0)
+        .addMBB(BB)
+        .addReg(D2)
+        .addMBB(Step);
     BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), M)
-        .addReg(N0).addMBB(BB).addReg(M2).addMBB(Step);
+        .addReg(N0)
+        .addMBB(BB)
+        .addReg(M2)
+        .addMBB(Step);
     BuildMI(Loop, DL, TII.get(CPU6::LDAB_5_1), S2).addReg(S);
     BuildMI(Loop, DL, TII.get(CPU6::LDBB_5_1), D2).addReg(D);
     // SUBB src,dst is dst = src - dst. Flags of AL - BL, and BL is dead.
@@ -2592,11 +2627,20 @@ CPU6TargetLowering::EmitMemCmpLoop(MachineInstr &MI,
     Register L = VReg(), R = VReg(), M = VReg();
     Register L2 = VReg(), R2 = VReg(), M2 = VReg();
     BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), L)
-        .addReg(Lhs0).addMBB(BB).addReg(L2).addMBB(Cont);
+        .addReg(Lhs0)
+        .addMBB(BB)
+        .addReg(L2)
+        .addMBB(Cont);
     BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), R)
-        .addReg(Rhs0).addMBB(BB).addReg(R2).addMBB(Cont);
+        .addReg(Rhs0)
+        .addMBB(BB)
+        .addReg(R2)
+        .addMBB(Cont);
     BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), M)
-        .addReg(N0).addMBB(BB).addReg(M2).addMBB(Cont);
+        .addReg(N0)
+        .addMBB(BB)
+        .addReg(M2)
+        .addMBB(Cont);
     // Link set is no borrow: n <= 256 fits in one CPFR. Big is not the
     // layout successor, so the other edge is a jump.
     BuildMI(Loop, DL, TII.get(CPU6::CMPimm), VReg()).addReg(M).addImm(256);
@@ -2632,8 +2676,10 @@ CPU6TargetLowering::EmitMemCmpLoop(MachineInstr &MI,
   }
 
   auto Phi = BuildMI(*Join, Join->begin(), DL, TII.get(TargetOpcode::PHI), Dst)
-                 .addReg(One).addMBB(Pos)
-                 .addReg(Z).addMBB(Zero);
+                 .addReg(One)
+                 .addMBB(Pos)
+                 .addReg(Z)
+                 .addMBB(Zero);
   if (!EqOnly)
     Phi.addReg(Minus).addMBB(Neg);
   MI.eraseFromParent();
@@ -2673,7 +2719,8 @@ CPU6TargetLowering::EmitWideShift(MachineInstr &MI,
 
   auto VReg = [&]() { return MRI.createVirtualRegister(RC); };
   auto Phi = [&](MachineBasicBlock *At, Register R, Register A,
-                 MachineBasicBlock *FromA, Register B, MachineBasicBlock *FromB) {
+                 MachineBasicBlock *FromA, Register B,
+                 MachineBasicBlock *FromB) {
     BuildMI(*At, At->begin(), DL, TII.get(TargetOpcode::PHI), R)
         .addReg(A)
         .addMBB(FromA)
@@ -2695,7 +2742,9 @@ CPU6TargetLowering::EmitWideShift(MachineInstr &MI,
   if (Arith) {
     Sign = VReg();
     // 14 shifts by 15 and leaves the sign in every bit.
-    BuildMI(*BB, MI, DL, TII.get(CPU6::SRR), Sign).addReg(Src[N - 1]).addImm(14);
+    BuildMI(*BB, MI, DL, TII.get(CPU6::SRR), Sign)
+        .addReg(Src[N - 1])
+        .addImm(14);
   }
 
   MachineFunction::iterator It = std::next(BB->getIterator());
@@ -2743,11 +2792,13 @@ CPU6TargetLowering::EmitWideShift(MachineInstr &MI,
   // hole at the low end is filled. A right move writes the low index first.
   if (Left) {
     for (unsigned I = N; I-- > 1;)
-      BuildMI(Word, DL, TII.get(TargetOpcode::COPY), WNext[I]).addReg(WCur[I - 1]);
+      BuildMI(Word, DL, TII.get(TargetOpcode::COPY), WNext[I])
+          .addReg(WCur[I - 1]);
     BuildMI(Word, DL, TII.get(CPU6::CLR), WNext[0]).addImm(0);
   } else {
     for (unsigned I = 0; I + 1 < N; ++I)
-      BuildMI(Word, DL, TII.get(TargetOpcode::COPY), WNext[I]).addReg(WCur[I + 1]);
+      BuildMI(Word, DL, TII.get(TargetOpcode::COPY), WNext[I])
+          .addReg(WCur[I + 1]);
     if (Arith)
       BuildMI(Word, DL, TII.get(TargetOpcode::COPY), WNext[N - 1]).addReg(Sign);
     else
@@ -2793,8 +2844,8 @@ CPU6TargetLowering::EmitWideShift(MachineInstr &MI,
 // rotl or rotr. Each step first shifts a copy: SLR plants the high bit in
 // Link, SRR the low bit. The following one-bit RLR or RRR then wraps that
 // bit to the other end. RL would clear Link and turn the rotate into a shift.
-MachineBasicBlock *
-CPU6TargetLowering::EmitRotate(MachineInstr &MI, MachineBasicBlock *BB) const {
+MachineBasicBlock *CPU6TargetLowering::EmitRotate(MachineInstr &MI,
+                                                  MachineBasicBlock *BB) const {
   MachineFunction *MF = BB->getParent();
   MachineRegisterInfo &MRI = MF->getRegInfo();
   const TargetInstrInfo &TII = *MF->getSubtarget().getInstrInfo();
@@ -2886,8 +2937,8 @@ CPU6TargetLowering::EmitRotate(MachineInstr &MI, MachineBasicBlock *BB) const {
 // constant count never reaches here: it is one SLR or SRR, or, for a logical
 // right shift, one SRR plus a mask. A longer RRR rotates the shifted-out bits
 // back through Link, so only a one-bit rotate with Link clear is logical.
-MachineBasicBlock *
-CPU6TargetLowering::EmitShift(MachineInstr &MI, MachineBasicBlock *BB) const {
+MachineBasicBlock *CPU6TargetLowering::EmitShift(MachineInstr &MI,
+                                                 MachineBasicBlock *BB) const {
   MachineFunction *MF = BB->getParent();
   MachineRegisterInfo &MRI = MF->getRegInfo();
   const TargetInstrInfo &TII = *MF->getSubtarget().getInstrInfo();

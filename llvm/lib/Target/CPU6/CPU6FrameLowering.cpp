@@ -11,12 +11,12 @@
 #include "CPU6MachineFunctionInfo.h"
 #include "MCTargetDesc/CPU6MCTargetDesc.h"
 #include "llvm/ADT/SmallSet.h"
-#include <algorithm>
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/MathExtras.h"
+#include <algorithm>
 
 using namespace llvm;
 
@@ -64,9 +64,7 @@ static void buildCopy(MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI,
                       MachineInstr::MIFlag Flag) {
   const TargetInstrInfo &TII = *MBB.getParent()->getSubtarget().getInstrInfo();
   DebugLoc DL = MBBI != MBB.end() ? MBBI->getDebugLoc() : DebugLoc();
-  BuildMI(MBB, MBBI, DL, TII.get(CPU6::XFR), Dst)
-      .addReg(Src)
-      .setMIFlag(Flag);
+  BuildMI(MBB, MBBI, DL, TII.get(CPU6::XFR), Dst).addReg(Src).setMIFlag(Flag);
 }
 
 // A slot aligned above the one-byte stack alignment means the prologue
@@ -175,8 +173,7 @@ CPU6FrameLowering::getFrameIndexReference(const MachineFunction &MF, int FI,
   // together would need a third register: one for the slots S was rounded
   // under and one for the incoming arguments.
   bool VarSized = MFI.hasVarSizedObjects();
-  if (VarSized &&
-      MF.getSubtarget().getRegisterInfo()->hasStackRealignment(MF))
+  if (VarSized && MF.getSubtarget().getRegisterInfo()->hasStackRealignment(MF))
     reportFatalUsageError(
         "CPU6 cannot realign a frame that has variable-sized objects");
   if (hasFP(MF) && (VarSized || (MFI.isFixedObjectIndex(FI) &&
@@ -286,7 +283,8 @@ static void emitRun(MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
               .setMIFlag(MachineInstr::FrameSetup);
     for (MCRegister Extra : {Run.Extra1, Run.Extra2})
       if (Extra.isValid())
-        MIB.addReg(Extra, RegState::Implicit | killIfIncomingIsDead(MBB, Extra));
+        MIB.addReg(Extra,
+                   RegState::Implicit | killIfIncomingIsDead(MBB, Extra));
     return;
   }
   MIB = BuildMI(MBB, MI, DL, TII.get(CPU6::POP), Run.First)
@@ -399,9 +397,9 @@ void CPU6FrameLowering::orderFrameObjects(
             Sets[I]->insert(MO.getIndex());
     }
   bool FromX = MF.getFrameInfo().hasVarSizedObjects();
-  auto ByteAt =
-      std::stable_partition(ObjectsToAllocate.begin(), ObjectsToAllocate.end(),
-                            [&](int FI) { return ByteObjs.count(FI) == FromX; });
+  auto ByteAt = std::stable_partition(
+      ObjectsToAllocate.begin(), ObjectsToAllocate.end(),
+      [&](int FI) { return ByteObjs.count(FI) == FromX; });
   if (FromX) {
     // Byte objects are already at the front. Bignum objects come next.
     std::stable_partition(ByteAt, ObjectsToAllocate.end(),
@@ -409,9 +407,8 @@ void CPU6FrameLowering::orderFrameObjects(
   } else {
     // Non-byte objects are at the front. Push bignum objects to the end of
     // that range, immediately before the byte objects.
-    std::stable_partition(ObjectsToAllocate.begin(), ByteAt, [&](int FI) {
-      return !BignumObjs.count(FI);
-    });
+    std::stable_partition(ObjectsToAllocate.begin(), ByteAt,
+                          [&](int FI) { return !BignumObjs.count(FI); });
   }
 }
 
@@ -470,8 +467,8 @@ void CPU6FrameLowering::processFunctionBeforeFrameFinalized(
   const TargetRegisterClass *RC = &CPU6::GPRRegClass;
   MachineFrameInfo &MFI = MF.getFrameInfo();
   int A = MFI.CreateSpillStackObject(TRI->getSpillSize(*RC),
-                                    TRI->getSpillAlign(*RC));
+                                     TRI->getSpillAlign(*RC));
   int B = MFI.CreateSpillStackObject(TRI->getSpillSize(*RC),
-                                    TRI->getSpillAlign(*RC));
+                                     TRI->getSpillAlign(*RC));
   MF.getInfo<CPU6FunctionInfo>()->setBignumScratchSlots(A, B);
 }

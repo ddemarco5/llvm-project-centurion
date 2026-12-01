@@ -28,8 +28,8 @@ static StringRef getCPU6ProcessorName(StringRef CPU) {
   return CPU;
 }
 
-CPU6Subtarget &
-CPU6Subtarget::initializeSubtargetDependencies(StringRef CPU, StringRef FS) {
+CPU6Subtarget &CPU6Subtarget::initializeSubtargetDependencies(StringRef CPU,
+                                                              StringRef FS) {
   StringRef CPUName = getCPU6ProcessorName(CPU);
   ParseSubtargetFeatures(CPUName, /*TuneCPU=*/CPUName, FS);
   return *this;

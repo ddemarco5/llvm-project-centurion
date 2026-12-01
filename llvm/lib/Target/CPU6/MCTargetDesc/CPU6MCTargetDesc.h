@@ -10,7 +10,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-
 #ifndef LLVM_LIB_TARGET_CPU6_MCTARGETDESC_CPU6MCTARGETDESC_H
 #define LLVM_LIB_TARGET_CPU6_MCTARGETDESC_CPU6MCTARGETDESC_H
 
@@ -28,15 +27,14 @@ class MCRegisterInfo;
 class MCSubtargetInfo;
 class Target;
 
-MCCodeEmitter *createCPU6MCCodeEmitter(const MCInstrInfo &MCII,
-                                       MCContext &Ctx);
+MCCodeEmitter *createCPU6MCCodeEmitter(const MCInstrInfo &MCII, MCContext &Ctx);
 
 MCAsmBackend *createCPU6AsmBackend(const Target &T, const MCSubtargetInfo &STI,
                                    const MCRegisterInfo &MRI,
                                    const MCTargetOptions &Options);
 
 std::unique_ptr<MCObjectTargetWriter> createCPU6ELFObjectWriter(uint8_t OSABI);
-}
+} // namespace llvm
 
 // Defines symbolic names for CPU6 registers.
 #define GET_REGINFO_ENUM

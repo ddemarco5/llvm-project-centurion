@@ -21,17 +21,7 @@ class CPU6Subtarget;
 
 // Addressing mode of a 0x46 instruction. The order is the operand-layout
 // order used by cpu6BignumOpcode's table.
-enum class CPU6BignumMode {
-  AA,
-  AX,
-  AR,
-  XA,
-  XX,
-  XR,
-  RA,
-  RX,
-  RR
-};
+enum class CPU6BignumMode { AA, AX, AR, XA, XX, XR, RA, RX, RR };
 
 // True when Opc is one selector of 0x46. Mode is which addressing form.
 bool classifyCPU6Bignum(unsigned Opcode, CPU6BignumMode &Mode);
@@ -74,19 +64,16 @@ public:
                    bool KillSrc, bool RenamableDest = false,
                    bool RenamableSrc = false) const override;
 
-  void storeRegToStackSlot(MachineBasicBlock &MBB,
-                           MachineBasicBlock::iterator MI, Register SrcReg,
-                           bool IsKill, int FrameIndex,
-                           const TargetRegisterClass *RC, Register VReg,
-                           MachineInstr::MIFlag Flags =
-                               MachineInstr::NoFlags) const override;
+  void storeRegToStackSlot(
+      MachineBasicBlock &MBB, MachineBasicBlock::iterator MI, Register SrcReg,
+      bool IsKill, int FrameIndex, const TargetRegisterClass *RC, Register VReg,
+      MachineInstr::MIFlag Flags = MachineInstr::NoFlags) const override;
 
-  void loadRegFromStackSlot(MachineBasicBlock &MBB,
-                            MachineBasicBlock::iterator MI, Register DestReg,
-                            int FrameIndex, const TargetRegisterClass *RC,
-                            Register VReg, unsigned SubReg = 0,
-                            MachineInstr::MIFlag Flags =
-                                MachineInstr::NoFlags) const override;
+  void loadRegFromStackSlot(
+      MachineBasicBlock &MBB, MachineBasicBlock::iterator MI, Register DestReg,
+      int FrameIndex, const TargetRegisterClass *RC, Register VReg,
+      unsigned SubReg = 0,
+      MachineInstr::MIFlag Flags = MachineInstr::NoFlags) const override;
 
   Register isLoadFromStackSlot(const MachineInstr &MI,
                                int &FrameIndex) const override;

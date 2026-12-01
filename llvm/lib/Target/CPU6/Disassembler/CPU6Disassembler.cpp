@@ -36,19 +36,19 @@ namespace {
 class CPU6Disassembler : public MCDisassembler {
 
 public:
-    CPU6Disassembler(const MCSubtargetInfo &STI, MCContext &Ctx)
-        : MCDisassembler(STI, Ctx) {}
+  CPU6Disassembler(const MCSubtargetInfo &STI, MCContext &Ctx)
+      : MCDisassembler(STI, Ctx) {}
 
-    DecodeStatus getInstruction(MCInst &Instr, uint64_t &Size,
-                                ArrayRef<uint8_t> Bytes, uint64_t Address,
-                                raw_ostream &CStream) const override;
+  DecodeStatus getInstruction(MCInst &Instr, uint64_t &Size,
+                              ArrayRef<uint8_t> Bytes, uint64_t Address,
+                              raw_ostream &CStream) const override;
 };
 } // end anonymous namespace
 
 static MCDisassembler *createCPU6Disassembler(const Target &T,
                                               const MCSubtargetInfo &STI,
                                               MCContext &Ctx) {
-    return new CPU6Disassembler(STI, Ctx);
+  return new CPU6Disassembler(STI, Ctx);
 }
 
 extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeCPU6Disassembler() {
@@ -61,102 +61,113 @@ static DecodeStatus DecodeGPRRegisterClass(MCInst &Inst, uint64_t RegNo,
                                            uint64_t Address,
                                            const MCDisassembler *Decoder) {
 
-    // our main registers only go up to index 14
-    if (RegNo > 14) { return MCDisassembler::Fail; }
+  // our main registers only go up to index 14
+  if (RegNo > 14) {
+    return MCDisassembler::Fail;
+  }
 
-    // Our main register index should NEVER be an odd number
-    if (RegNo % 2) { return MCDisassembler::Fail; }
+  // Our main register index should NEVER be an odd number
+  if (RegNo % 2) {
+    return MCDisassembler::Fail;
+  }
 
-    std::map<uint64_t, uint16_t> regtable;
-    regtable[0] = CPU6::rA;
-    regtable[2] = CPU6::rB;
-    regtable[4] = CPU6::rX;
-    regtable[6] = CPU6::rY;
-    regtable[8] = CPU6::rZ;
-    regtable[10] = CPU6::rS;
-    regtable[12] = CPU6::rC;
-    regtable[14] = CPU6::rP;
-    LLVM_DEBUG(dbgs() << "DecodeGPR " << RegNo << "\n");
-    Inst.addOperand(MCOperand::createReg(regtable[RegNo]));
-    return MCDisassembler::Success;
+  std::map<uint64_t, uint16_t> regtable;
+  regtable[0] = CPU6::rA;
+  regtable[2] = CPU6::rB;
+  regtable[4] = CPU6::rX;
+  regtable[6] = CPU6::rY;
+  regtable[8] = CPU6::rZ;
+  regtable[10] = CPU6::rS;
+  regtable[12] = CPU6::rC;
+  regtable[14] = CPU6::rP;
+  LLVM_DEBUG(dbgs() << "DecodeGPR " << RegNo << "\n");
+  Inst.addOperand(MCOperand::createReg(regtable[RegNo]));
+  return MCDisassembler::Success;
 }
 
 static DecodeStatus DecodeGPRloRegisterClass(MCInst &Inst, uint64_t RegNo,
                                              uint64_t Address,
                                              const MCDisassembler *Decoder) {
 
-    // Byte registers are the odd indices up to 15.
-    if (RegNo > 15) { return MCDisassembler::Fail; }
+  // Byte registers are the odd indices up to 15.
+  if (RegNo > 15) {
+    return MCDisassembler::Fail;
+  }
 
-    // An even index is a word register.
-    if (!(RegNo % 2)) { return MCDisassembler::Fail; }
+  // An even index is a word register.
+  if (!(RegNo % 2)) {
+    return MCDisassembler::Fail;
+  }
 
-    std::map<uint64_t, uint16_t> regtable;
-    regtable[1] = CPU6::rAL;
-    regtable[3] = CPU6::rBL;
-    regtable[5] = CPU6::rXL;
-    regtable[7] = CPU6::rYL;
-    regtable[9] = CPU6::rZL;
-    regtable[11] = CPU6::rSL;
-    regtable[13] = CPU6::rCL;
-    regtable[15] = CPU6::rPL;
-    LLVM_DEBUG(dbgs() << "DecodeGPRlo " << RegNo << "\n");
-    Inst.addOperand(MCOperand::createReg(regtable[RegNo]));
-    return MCDisassembler::Success;
+  std::map<uint64_t, uint16_t> regtable;
+  regtable[1] = CPU6::rAL;
+  regtable[3] = CPU6::rBL;
+  regtable[5] = CPU6::rXL;
+  regtable[7] = CPU6::rYL;
+  regtable[9] = CPU6::rZL;
+  regtable[11] = CPU6::rSL;
+  regtable[13] = CPU6::rCL;
+  regtable[15] = CPU6::rPL;
+  LLVM_DEBUG(dbgs() << "DecodeGPRlo " << RegNo << "\n");
+  Inst.addOperand(MCOperand::createReg(regtable[RegNo]));
+  return MCDisassembler::Success;
 }
 
 // All 8 bit register flavors
 static DecodeStatus DecodeGPRBRegisterClass(MCInst &Inst, uint64_t RegNo,
-                                             uint64_t Address,
-                                             const MCDisassembler *Decoder) {
+                                            uint64_t Address,
+                                            const MCDisassembler *Decoder) {
 
-    // our registers only go up to index 15
-    if (RegNo > 15) { return MCDisassembler::Fail; }
+  // our registers only go up to index 15
+  if (RegNo > 15) {
+    return MCDisassembler::Fail;
+  }
 
-    std::map<uint64_t, uint16_t> regtable;
-    regtable[1] = CPU6::rAL;
-    regtable[3] = CPU6::rBL;
-    regtable[5] = CPU6::rXL;
-    regtable[7] = CPU6::rYL;
-    regtable[9] = CPU6::rZL;
-    regtable[11] = CPU6::rSL;
-    regtable[13] = CPU6::rCL;
-    regtable[15] = CPU6::rPL;
-    regtable[0] = CPU6::rAU;
-    regtable[2] = CPU6::rBU;
-    regtable[4] = CPU6::rXU;
-    regtable[6] = CPU6::rYU;
-    regtable[8] = CPU6::rZU;
-    regtable[10] = CPU6::rSU;
-    regtable[12] = CPU6::rCU;
-    regtable[14] = CPU6::rPU;
-    LLVM_DEBUG(dbgs() << "DecodeGPRB " << RegNo << "\n");
-    Inst.addOperand(MCOperand::createReg(regtable[RegNo]));
-    return MCDisassembler::Success;
+  std::map<uint64_t, uint16_t> regtable;
+  regtable[1] = CPU6::rAL;
+  regtable[3] = CPU6::rBL;
+  regtable[5] = CPU6::rXL;
+  regtable[7] = CPU6::rYL;
+  regtable[9] = CPU6::rZL;
+  regtable[11] = CPU6::rSL;
+  regtable[13] = CPU6::rCL;
+  regtable[15] = CPU6::rPL;
+  regtable[0] = CPU6::rAU;
+  regtable[2] = CPU6::rBU;
+  regtable[4] = CPU6::rXU;
+  regtable[6] = CPU6::rYU;
+  regtable[8] = CPU6::rZU;
+  regtable[10] = CPU6::rSU;
+  regtable[12] = CPU6::rCU;
+  regtable[14] = CPU6::rPU;
+  LLVM_DEBUG(dbgs() << "DecodeGPRB " << RegNo << "\n");
+  Inst.addOperand(MCOperand::createReg(regtable[RegNo]));
+  return MCDisassembler::Success;
 }
 
 template <unsigned N>
 static DecodeStatus decodeUImmOperand(MCInst &Inst, uint64_t Imm,
                                       int64_t Address,
                                       const MCDisassembler *Decoder) {
-    assert(isUInt<N>(Imm) && "Invalid immediate");
-    Inst.addOperand(MCOperand::createImm(Imm));
-    return MCDisassembler::Success;
+  assert(isUInt<N>(Imm) && "Invalid immediate");
+  Inst.addOperand(MCOperand::createImm(Imm));
+  return MCDisassembler::Success;
 }
 
-
-template <unsigned N> // unsigned N because this is the bit size we're looking for
+template <
+    unsigned N> // unsigned N because this is the bit size we're looking for
 static DecodeStatus decodeSImmOperand(MCInst &Inst, int64_t Imm,
                                       int64_t Address,
                                       const MCDisassembler *Decoder) {
 
-    // We're asserting against Uint here because it gets parsed as unsigned data and passed to us                                   
-    assert(isUInt<N>(Imm) && "Invalid immediate");
-    // Turn that unsigned value into a signed one with an llvm math helper function
-    Inst.addOperand(MCOperand::createImm(SignExtend64<N>(Imm)));
-    return MCDisassembler::Success;
+  // We're asserting against Uint here because it gets parsed as unsigned data
+  // and passed to us
+  assert(isUInt<N>(Imm) && "Invalid immediate");
+  // Turn that unsigned value into a signed one with an llvm math helper
+  // function
+  Inst.addOperand(MCOperand::createImm(SignExtend64<N>(Imm)));
+  return MCDisassembler::Success;
 }
-
 
 #include "CPU6GenDisassemblerTables.inc"
 
@@ -167,9 +178,9 @@ static DecodeStatus decodeSImmOperand(MCInst &Inst, int64_t Imm,
 // known encoding, or an encoding cut short by the end of the input, fails
 // with Size 1, so the caller skips that byte and resynchronises.
 DecodeStatus CPU6Disassembler::getInstruction(MCInst &MI, uint64_t &Size,
-                                               ArrayRef<uint8_t> Bytes,
-                                               uint64_t Address,
-                                               raw_ostream &CS) const {
+                                              ArrayRef<uint8_t> Bytes,
+                                              uint64_t Address,
+                                              raw_ostream &CS) const {
   static const uint8_t *const Tables[] = {
       DecoderTable8,  DecoderTable16, DecoderTable24, DecoderTable32,
       DecoderTable40, DecoderTable48, DecoderTable56};

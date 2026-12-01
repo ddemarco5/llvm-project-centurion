@@ -36,15 +36,13 @@ void CPU6InstPrinter::printRegName(raw_ostream &O, MCRegister Reg) {
   O << getRegisterName(Reg);
 }
 
-void CPU6InstPrinter::printOperand(const MCInst *MI, uint64_t,
-                                   unsigned OpNo, const MCSubtargetInfo &STI,
-                                   raw_ostream &O) {
+void CPU6InstPrinter::printOperand(const MCInst *MI, uint64_t, unsigned OpNo,
+                                   const MCSubtargetInfo &STI, raw_ostream &O) {
   printOperand(MI, OpNo, STI, O);
 }
 
 void CPU6InstPrinter::printOperand(const MCInst *MI, unsigned OpNo,
-                                   const MCSubtargetInfo &STI,
-                                   raw_ostream &O) {
+                                   const MCSubtargetInfo &STI, raw_ostream &O) {
   const MCOperand &MO = MI->getOperand(OpNo);
 
   if (MO.isReg()) {

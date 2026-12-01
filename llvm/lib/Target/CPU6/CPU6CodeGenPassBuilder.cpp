@@ -29,8 +29,7 @@ namespace {
 
 class CPU6CodeGenPassBuilder
     : public CodeGenPassBuilder<CPU6CodeGenPassBuilder, CPU6TargetMachine> {
-  using Base =
-      CodeGenPassBuilder<CPU6CodeGenPassBuilder, CPU6TargetMachine>;
+  using Base = CodeGenPassBuilder<CPU6CodeGenPassBuilder, CPU6TargetMachine>;
 
 public:
   explicit CPU6CodeGenPassBuilder(CPU6TargetMachine &TM,
@@ -78,7 +77,7 @@ void CPU6CodeGenPassBuilder::addAsmPrinterEnd(PassManagerWrapper &PMW) const {
 
 } // namespace
 
-void CPU6TargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
+void CPU6TargetMachine::registerPassBuilderCallbacks(PassBuilder &PB){
 #define GET_PASS_REGISTRY "CPU6PassRegistry.def"
 #include "llvm/Passes/TargetPassRegistry.inc"
 }

@@ -106,12 +106,12 @@ public:
                                   MachinePointerInfo DstPtrInfo,
                                   MachinePointerInfo SrcPtrInfo) const override;
 
-  SDValue EmitTargetCodeForMemmove(SelectionDAG &DAG, const SDLoc &DL,
-                                   SDValue Chain, SDValue Dst, SDValue Src,
-                                   SDValue Size, Align DstAlign,
-                                   Align SrcAlign, bool IsVolatile,
-                                   MachinePointerInfo DstPtrInfo,
-                                   MachinePointerInfo SrcPtrInfo) const override;
+  SDValue
+  EmitTargetCodeForMemmove(SelectionDAG &DAG, const SDLoc &DL, SDValue Chain,
+                           SDValue Dst, SDValue Src, SDValue Size,
+                           Align DstAlign, Align SrcAlign, bool IsVolatile,
+                           MachinePointerInfo DstPtrInfo,
+                           MachinePointerInfo SrcPtrInfo) const override;
 
   SDValue EmitTargetCodeForMemset(SelectionDAG &DAG, const SDLoc &DL,
                                   SDValue Chain, SDValue Dst, SDValue Val,
@@ -144,7 +144,8 @@ public:
   // A, B, Y, and Z hold at most four words. A wider return is stored through
   // a pointer the caller passes as the first argument.
   bool CanLowerReturn(CallingConv::ID CallConv, MachineFunction &MF,
-                      bool IsVarArg, const SmallVectorImpl<ISD::OutputArg> &Outs,
+                      bool IsVarArg,
+                      const SmallVectorImpl<ISD::OutputArg> &Outs,
                       LLVMContext &Context, const Type *RetTy) const override;
 
   SDValue LowerCall(CallLoweringInfo &CLI,
@@ -238,8 +239,7 @@ private:
   MachineBasicBlock *EmitMulhu(MachineInstr &MI, MachineBasicBlock *BB) const;
   MachineBasicBlock *EmitMulLow(MachineInstr &MI, MachineBasicBlock *BB) const;
   MachineBasicBlock *EmitDiv(MachineInstr &MI, MachineBasicBlock *BB) const;
-  MachineBasicBlock *EmitMulLoHi(MachineInstr &MI,
-                                 MachineBasicBlock *BB) const;
+  MachineBasicBlock *EmitMulLoHi(MachineInstr &MI, MachineBasicBlock *BB) const;
   MachineBasicBlock *EmitMemLoop(MachineInstr &MI, MachineBasicBlock *BB) const;
   // -1/0/1 from the flags of the compare glued to this pseudo.
   MachineBasicBlock *EmitCmpRes(MachineInstr &MI, MachineBasicBlock *BB) const;
@@ -247,8 +247,9 @@ private:
   MachineBasicBlock *EmitMemCmpLoop(MachineInstr &MI,
                                     MachineBasicBlock *BB) const;
 
-  SDValue LowerCallResult(SDValue Chain, SDValue InGlue, CallingConv::ID CallConv,
-                          bool IsVarArg, const SmallVectorImpl<ISD::InputArg> &Ins,
+  SDValue LowerCallResult(SDValue Chain, SDValue InGlue,
+                          CallingConv::ID CallConv, bool IsVarArg,
+                          const SmallVectorImpl<ISD::InputArg> &Ins,
                           const SDLoc &DL, SelectionDAG &DAG,
                           SmallVectorImpl<SDValue> &InVals) const;
 

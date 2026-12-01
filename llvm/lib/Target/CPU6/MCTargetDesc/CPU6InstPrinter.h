@@ -46,5 +46,5 @@ public:
                        const MCSubtargetInfo &STI, raw_ostream &O);
   static const char *getRegisterName(MCRegister Reg);
 };
-} // end llvm namespace
+} // namespace llvm
 #endif

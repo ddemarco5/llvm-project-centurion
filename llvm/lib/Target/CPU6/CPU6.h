@@ -24,7 +24,8 @@ public:
   CPU6ISelDAGToDAGPass(CPU6TargetMachine &TM, CodeGenOptLevel OptLevel);
 };
 
-FunctionPass *createCPU6ISelDag(CPU6TargetMachine &TM, CodeGenOptLevel OptLevel);
+FunctionPass *createCPU6ISelDag(CPU6TargetMachine &TM,
+                                CodeGenOptLevel OptLevel);
 
 void initializeCPU6DAGToDAGISelLegacyPass(PassRegistry &);
 

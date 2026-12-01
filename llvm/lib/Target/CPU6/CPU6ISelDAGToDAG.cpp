@@ -58,8 +58,8 @@ class CPU6DAGToDAGISelLegacy : public SelectionDAGISelLegacy {
 public:
   static char ID;
   CPU6DAGToDAGISelLegacy(CPU6TargetMachine &TM, CodeGenOptLevel OptLevel)
-      : SelectionDAGISelLegacy(ID,
-                               std::make_unique<CPU6DAGToDAGISel>(TM, OptLevel)) {}
+      : SelectionDAGISelLegacy(
+            ID, std::make_unique<CPU6DAGToDAGISel>(TM, OptLevel)) {}
 };
 
 } // namespace
@@ -90,16 +90,18 @@ void CPU6DAGToDAGISel::Select(SDNode *Node) {
   switch (Node->getOpcode()) {
   case CPU6ISD::BR_CC:
     // (chain, block, branch opcode, glue) becomes that branch.
-    CurDAG->SelectNodeTo(Node, Node->getConstantOperandVal(2), MVT::Other,
-                         {Node->getOperand(1), Node->getOperand(0),
-                          Node->getOperand(3)});
+    CurDAG->SelectNodeTo(
+        Node, Node->getConstantOperandVal(2), MVT::Other,
+        {Node->getOperand(1), Node->getOperand(0), Node->getOperand(3)});
     return;
   case CPU6ISD::WSHIFT: {
     // One result per word, low first, then the count and the direction.
     // WSHIFT2, WSHIFT4, and WSHIFT8 are the same loop; only the operand
     // count differs.
     unsigned N = Node->getNumValues();
-    unsigned Opc = N == 8 ? CPU6::WSHIFT8 : N == 4 ? CPU6::WSHIFT4 : CPU6::WSHIFT2;
+    unsigned Opc = N == 8   ? CPU6::WSHIFT8
+                   : N == 4 ? CPU6::WSHIFT4
+                            : CPU6::WSHIFT2;
     SmallVector<SDValue, 8> Ops;
     for (unsigned I = 0, E = Node->getNumOperands(); I != E; ++I)
       Ops.push_back(Node->getOperand(I));
@@ -145,9 +147,9 @@ bool CPU6DAGToDAGISel::selectIndexedMem(SDNode *Node) {
       Opc = Pre ? CPU6::LDB_PRE : CPU6::LDB_POST;
     else
       return false;
-    SDNode *Res = CurDAG->getMachineNode(Opc, SDLoc(LD), LD->getValueType(0),
-                                         MVT::i16, MVT::Other, LD->getBasePtr(),
-                                         LD->getChain());
+    SDNode *Res =
+        CurDAG->getMachineNode(Opc, SDLoc(LD), LD->getValueType(0), MVT::i16,
+                               MVT::Other, LD->getBasePtr(), LD->getChain());
     MachineMemOperand *MMO = LD->getMemOperand();
     CurDAG->setNodeMemRefs(cast<MachineSDNode>(Res), {MMO});
     Res->setNodeId(-1);
@@ -165,9 +167,9 @@ bool CPU6DAGToDAGISel::selectIndexedMem(SDNode *Node) {
     Opc = Pre ? CPU6::STB_PRE : CPU6::STB_POST;
   else
     return false;
-  SDNode *Res = CurDAG->getMachineNode(Opc, SDLoc(ST), MVT::i16, MVT::Other,
-                                       ST->getBasePtr(), ST->getValue(),
-                                       ST->getChain());
+  SDNode *Res =
+      CurDAG->getMachineNode(Opc, SDLoc(ST), MVT::i16, MVT::Other,
+                             ST->getBasePtr(), ST->getValue(), ST->getChain());
   MachineMemOperand *MMO = ST->getMemOperand();
   CurDAG->setNodeMemRefs(cast<MachineSDNode>(Res), {MMO});
   Res->setNodeId(-1);
@@ -199,8 +201,8 @@ bool CPU6DAGToDAGISel::SelectInlineAsmMemoryOperand(
 // Base plus a constant that fits in Bits. A constant that does not fit stays
 // in the base, which is then selected as an add. A frame index becomes the
 // target node eliminateFrameIndex replaces with S or X.
-void CPU6DAGToDAGISel::splitBaseOffset(SDValue N, SDValue &Base,
-                                       SDValue &Disp, unsigned Bits) {
+void CPU6DAGToDAGISel::splitBaseOffset(SDValue N, SDValue &Base, SDValue &Disp,
+                                       unsigned Bits) {
   int64_t Off = 0;
   if (CurDAG->isBaseWithConstantOffset(N)) {
     int64_t C = cast<ConstantSDNode>(N.getOperand(1))->getSExtValue();
@@ -330,8 +332,7 @@ bool CPU6DAGToDAGISel::SelectBlkIdx(SDValue N, SDValue &Base, SDValue &Disp) {
 // A frame index, or a frame index plus a signed byte. The slot's real
 // distance from S or X is filled in by eliminateFrameIndex, which widens an
 // 8-bit form when that distance does not fit.
-bool CPU6DAGToDAGISel::SelectBlkFrame(SDValue N, SDValue &Base,
-                                      SDValue &Disp) {
+bool CPU6DAGToDAGISel::SelectBlkFrame(SDValue N, SDValue &Base, SDValue &Disp) {
   if (!onlyUsedByOneNode(N.getNode()))
     return false;
 

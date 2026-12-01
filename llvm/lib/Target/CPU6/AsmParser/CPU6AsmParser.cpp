@@ -6,8 +6,8 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "TargetInfo/CPU6TargetInfo.h"
 #include "MCTargetDesc/CPU6MCTargetDesc.h"
+#include "TargetInfo/CPU6TargetInfo.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/MC/MCContext.h"
@@ -17,241 +17,241 @@
 #include "llvm/MC/MCParser/AsmLexer.h"
 #include "llvm/MC/MCParser/MCParsedAsmOperand.h"
 #include "llvm/MC/MCParser/MCTargetAsmParser.h"
+#include "llvm/MC/MCRegister.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/MCSubtargetInfo.h"
-#include "llvm/MC/MCRegister.h"
+#include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/MathExtras.h"
-#include "llvm/MC/TargetRegistry.h"
 
 using namespace llvm;
 
 namespace {
 
 class CPU6AsmParser : public MCTargetAsmParser {
-    AsmLexer &getLexer() { return getParser().getLexer(); }
-    SMLoc getLoc() const { return getParser().getTok().getLoc(); }
+  AsmLexer &getLexer() { return getParser().getLexer(); }
+  SMLoc getLoc() const { return getParser().getTok().getLoc(); }
 
-    bool matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
-                                 OperandVector &Operands, MCStreamer &Out,
-                                 uint64_t &ErrorInfo,
-                                 bool MatchingInlineAsm) override;
+  bool matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
+                               OperandVector &Operands, MCStreamer &Out,
+                               uint64_t &ErrorInfo,
+                               bool MatchingInlineAsm) override;
 
-    bool parseRegister(MCRegister &RegNo, SMLoc &StartLoc, SMLoc &EndLoc) override;
-    ParseStatus tryParseRegister(MCRegister &RegNo, SMLoc &StartLoc, SMLoc &EndLoc) override;
+  bool parseRegister(MCRegister &RegNo, SMLoc &StartLoc,
+                     SMLoc &EndLoc) override;
+  ParseStatus tryParseRegister(MCRegister &RegNo, SMLoc &StartLoc,
+                               SMLoc &EndLoc) override;
 
-    bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
-                          SMLoc NameLoc, OperandVector &Operands) override;
+  bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
+                        SMLoc NameLoc, OperandVector &Operands) override;
 
 // Auto-generated instruction matching functions
 #define GET_ASSEMBLER_HEADER
 #include "CPU6GenAsmMatcher.inc"
 
-    ParseStatus parseImmediate(OperandVector &Operands);
-    ParseStatus parseRegister(OperandVector &Operands);
-    ParseStatus parseRegOrImm(OperandVector &Operands);
-    ParseStatus parseDirect(OperandVector &Operands);
-    ParseStatus parseIndirect(OperandVector &Operands);
-    ParseStatus parsePCOffset(OperandVector &Operands);
-    
+  ParseStatus parseImmediate(OperandVector &Operands);
+  ParseStatus parseRegister(OperandVector &Operands);
+  ParseStatus parseRegOrImm(OperandVector &Operands);
+  ParseStatus parseDirect(OperandVector &Operands);
+  ParseStatus parseIndirect(OperandVector &Operands);
+  ParseStatus parsePCOffset(OperandVector &Operands);
 
-    bool parseOperand(OperandVector &Operands);
+  bool parseOperand(OperandVector &Operands);
 
 public:
-    enum CPU6MatchResultTy {
-        Match_Dummy = FIRST_TARGET_MATCH_RESULT_TY,
-    #define GET_OPERAND_DIAGNOSTIC_TYPES
-    #include "CPU6GenAsmMatcher.inc"
-    #undef GET_OPERAND_DIAGNOSTIC_TYPES
-    };
+  enum CPU6MatchResultTy {
+    Match_Dummy = FIRST_TARGET_MATCH_RESULT_TY,
+#define GET_OPERAND_DIAGNOSTIC_TYPES
+#include "CPU6GenAsmMatcher.inc"
+#undef GET_OPERAND_DIAGNOSTIC_TYPES
+  };
 
-    CPU6AsmParser(const MCSubtargetInfo &STI, MCAsmParser &Parser,
-                 const MCInstrInfo &MII)
-        : MCTargetAsmParser(STI, MII) {
-            setAvailableFeatures(ComputeAvailableFeatures(STI.getFeatureBits()));
-            // A CPU6 word is 16 bits, big-endian like the data layout. The
-            // generic .2byte emits a constant in that order and anything else
-            // (`.word sym`, `.word sym+1`) as a 2-byte fixup, R_CPU6_16.
-            Parser.addAliasForDirective(".word", ".2byte");
-    }
+  CPU6AsmParser(const MCSubtargetInfo &STI, MCAsmParser &Parser,
+                const MCInstrInfo &MII)
+      : MCTargetAsmParser(STI, MII) {
+    setAvailableFeatures(ComputeAvailableFeatures(STI.getFeatureBits()));
+    // A CPU6 word is 16 bits, big-endian like the data layout. The
+    // generic .2byte emits a constant in that order and anything else
+    // (`.word sym`, `.word sym+1`) as a 2-byte fixup, R_CPU6_16.
+    Parser.addAliasForDirective(".word", ".2byte");
+  }
 };
 
 // CPU6Operand - Instances of this class represent a parsed machine instruction
-struct CPU6Operand: public MCParsedAsmOperand {
+struct CPU6Operand : public MCParsedAsmOperand {
 
-    enum class KindTy {
-        Token,
-        Register,
-        Immediate,
-    } Kind;
+  enum class KindTy {
+    Token,
+    Register,
+    Immediate,
+  } Kind;
 
-    struct RegOp {
-        unsigned RegNum;
-    };
+  struct RegOp {
+    unsigned RegNum;
+  };
 
-    struct ImmOp {
-        const MCExpr *Val;
-    };
+  struct ImmOp {
+    const MCExpr *Val;
+  };
 
-    SMLoc StartLoc, EndLoc;
-    union {
-        StringRef Tok;
-        RegOp Reg;
-        ImmOp Imm;
-    };
+  SMLoc StartLoc, EndLoc;
+  union {
+    StringRef Tok;
+    RegOp Reg;
+    ImmOp Imm;
+  };
 
-    CPU6Operand(KindTy K) : MCParsedAsmOperand(), Kind(K) {}
+  CPU6Operand(KindTy K) : MCParsedAsmOperand(), Kind(K) {}
 
 public:
-    bool isToken() const override { return Kind == KindTy::Token; }
-    bool isReg() const override { return Kind == KindTy::Register; }
-    bool isImm() const override { return Kind == KindTy::Immediate; }
-    bool isMem() const override { return false; }
+  bool isToken() const override { return Kind == KindTy::Token; }
+  bool isReg() const override { return Kind == KindTy::Register; }
+  bool isImm() const override { return Kind == KindTy::Immediate; }
+  bool isMem() const override { return false; }
 
-    static bool evaluateConstantImm(const MCExpr *Expr, int32_t &Imm) {
-        if (auto CE = dyn_cast<MCConstantExpr>(Expr)) {
-            Imm = CE->getValue();
-            return true;
-        }
-
-        return false;
+  static bool evaluateConstantImm(const MCExpr *Expr, int32_t &Imm) {
+    if (auto CE = dyn_cast<MCConstantExpr>(Expr)) {
+      Imm = CE->getValue();
+      return true;
     }
 
-    bool isConstantImm() const {
-        return isImm() && dyn_cast<MCConstantExpr>(getImm());
+    return false;
+  }
+
+  bool isConstantImm() const {
+    return isImm() && dyn_cast<MCConstantExpr>(getImm());
+  }
+
+  template <unsigned N> bool IsUImm() const {
+    int32_t Imm;
+    if (!isImm())
+      return false;
+    bool IsConstantImm = evaluateConstantImm(getImm(), Imm);
+    return IsConstantImm && isUInt<N>(Imm);
+  }
+
+  template <signed N> bool IsSImm() const {
+    int32_t Imm;
+    if (!isImm())
+      return false;
+    bool IsConstantImm = evaluateConstantImm(getImm(), Imm);
+    return IsConstantImm && isInt<N>(Imm);
+  }
+
+  bool isSImm8() { return IsSImm<8>(); }
+  bool isSImm16() { return IsSImm<16>(); }
+  bool isUImm4() { return IsUImm<4>(); }
+  bool isUImm8() { return IsUImm<8>(); }
+
+  // A symbol is not a constant yet. The assembler resolves it later, as a
+  // PC-relative branch displacement or a 16-bit absolute address.
+  bool isBRTarget() const {
+    if (!isImm())
+      return false;
+    int32_t Imm;
+    if (!evaluateConstantImm(getImm(), Imm))
+      return true;
+    return isInt<8>(Imm);
+  }
+
+  bool isPCOff8() const {
+    if (!isImm())
+      return false;
+    int32_t Imm;
+    if (!evaluateConstantImm(getImm(), Imm))
+      return true;
+    return isInt<8>(Imm) || isUInt<8>(Imm);
+  }
+
+  bool isAbs16() const {
+    if (!isImm())
+      return false;
+    int32_t Imm;
+    if (!evaluateConstantImm(getImm(), Imm))
+      return true;
+    return isInt<16>(Imm) || isUInt<16>(Imm);
+  }
+
+  /// getStartLoc - Gets location of the first token of this operand
+  SMLoc getStartLoc() const override { return StartLoc; }
+  /// getEndLoc - Gets location of the last token of this operand
+  SMLoc getEndLoc() const override { return EndLoc; }
+
+  MCRegister getReg() const override {
+    assert(Kind == KindTy::Register && "Invalid type access!");
+    return Reg.RegNum;
+  }
+
+  const MCExpr *getImm() const {
+    assert(Kind == KindTy::Immediate && "Invalid type access!");
+    return Imm.Val;
+  }
+
+  StringRef getToken() const {
+    assert(Kind == KindTy::Token && "Invalid type access!");
+    return Tok;
+  }
+
+  void print(raw_ostream &OS, const MCAsmInfo &MAI) const override {
+    switch (Kind) {
+    case KindTy::Immediate:
+      MAI.printExpr(OS, *getImm());
+      break;
+    case KindTy::Register:
+      OS << "<register ";
+      OS << getReg() << ">";
+      break;
+    case KindTy::Token:
+      OS << "'" << getToken() << "'";
+      break;
     }
+  }
 
-    template <unsigned N> bool IsUImm() const {
-        int32_t Imm;
-        if (!isImm())
-            return false;
-        bool IsConstantImm = evaluateConstantImm(getImm(), Imm);
-        return IsConstantImm && isUInt<N>(Imm);
-    }
+  static std::unique_ptr<CPU6Operand> createToken(StringRef Str, SMLoc S) {
+    auto Op = std::make_unique<CPU6Operand>(KindTy::Token);
+    Op->Tok = Str;
+    Op->StartLoc = S;
+    Op->EndLoc = S;
+    return Op;
+  }
 
-    template <signed N> bool IsSImm() const {
-        int32_t Imm;
-        if (!isImm())
-            return false;
-        bool IsConstantImm = evaluateConstantImm(getImm(), Imm);
-        return IsConstantImm && isInt<N>(Imm);
-    }
+  static std::unique_ptr<CPU6Operand> createReg(unsigned RegNo, SMLoc S,
+                                                SMLoc E) {
+    auto Op = std::make_unique<CPU6Operand>(KindTy::Register);
+    Op->Reg.RegNum = RegNo;
+    Op->StartLoc = S;
+    Op->EndLoc = E;
+    return Op;
+  }
 
-    bool isSImm8() { return IsSImm<8>(); }
-    bool isSImm16() { return IsSImm<16>(); }
-    bool isUImm4() { return IsUImm<4>(); }
-    bool isUImm8() { return IsUImm<8>(); }
+  static std::unique_ptr<CPU6Operand> createImm(const MCExpr *Val, SMLoc S,
+                                                SMLoc E) {
+    auto Op = std::make_unique<CPU6Operand>(KindTy::Immediate);
+    Op->Imm.Val = Val;
+    Op->StartLoc = S;
+    Op->EndLoc = E;
+    return Op;
+  }
 
-    // A symbol is not a constant yet. The assembler resolves it later, as a
-    // PC-relative branch displacement or a 16-bit absolute address.
-    bool isBRTarget() const {
-        if (!isImm())
-            return false;
-        int32_t Imm;
-        if (!evaluateConstantImm(getImm(), Imm))
-            return true;
-        return isInt<8>(Imm);
-    }
+  void addExpr(MCInst &Inst, const MCExpr *Expr) const {
+    assert(Expr && "Expr shouldn't be null!");
+    if (auto *CE = dyn_cast<MCConstantExpr>(Expr))
+      Inst.addOperand(MCOperand::createImm(CE->getValue()));
+    else
+      Inst.addOperand(MCOperand::createExpr(Expr));
+  }
 
-    bool isPCOff8() const {
-        if (!isImm())
-            return false;
-        int32_t Imm;
-        if (!evaluateConstantImm(getImm(), Imm))
-            return true;
-        return isInt<8>(Imm) || isUInt<8>(Imm);
-    }
+  // Used by the TableGen Code
+  void addRegOperands(MCInst &Inst, unsigned N) const {
+    assert(N == 1 && "Invalid number of operands!");
+    Inst.addOperand(MCOperand::createReg(getReg()));
+  }
 
-    bool isAbs16() const {
-        if (!isImm())
-            return false;
-        int32_t Imm;
-        if (!evaluateConstantImm(getImm(), Imm))
-            return true;
-        return isInt<16>(Imm) || isUInt<16>(Imm);
-    }
-
-    /// getStartLoc - Gets location of the first token of this operand
-    SMLoc getStartLoc() const override { return StartLoc; }
-    /// getEndLoc - Gets location of the last token of this operand
-    SMLoc getEndLoc() const override { return EndLoc; }
-
-    MCRegister getReg() const override {
-        assert(Kind == KindTy::Register && "Invalid type access!");
-        return Reg.RegNum;
-    }
-
-    const MCExpr *getImm() const {
-        assert(Kind == KindTy::Immediate && "Invalid type access!");
-        return Imm.Val;
-    }
-
-    StringRef getToken() const {
-        assert(Kind == KindTy::Token && "Invalid type access!");
-        return Tok;
-    }
-
-    void print(raw_ostream &OS, const MCAsmInfo &MAI) const override {
-        switch (Kind) {
-        case KindTy::Immediate:
-            MAI.printExpr(OS, *getImm());
-            break;
-        case KindTy::Register:
-            OS << "<register ";
-            OS << getReg() << ">";
-            break;
-        case KindTy::Token:
-            OS << "'" << getToken() << "'";
-            break;
-        }
-    }
-
-    static std::unique_ptr<CPU6Operand> createToken(StringRef Str, SMLoc S) {
-        auto Op = std::make_unique<CPU6Operand>(KindTy::Token);
-        Op->Tok = Str;
-        Op->StartLoc = S;
-        Op->EndLoc = S;
-        return Op;
-    }
-
-    static std::unique_ptr<CPU6Operand> createReg(unsigned RegNo, SMLoc S,
-                                                  SMLoc E) {
-        auto Op = std::make_unique<CPU6Operand>(KindTy::Register);
-        Op->Reg.RegNum = RegNo;
-        Op->StartLoc = S;
-        Op->EndLoc = E;
-        return Op;
-    }
-
-    static std::unique_ptr<CPU6Operand> createImm(const MCExpr *Val, SMLoc S,
-                                                  SMLoc E) {
-        auto Op = std::make_unique<CPU6Operand>(KindTy::Immediate);
-        Op->Imm.Val = Val;
-        Op->StartLoc = S;
-        Op->EndLoc = E;
-        return Op;
-    }
-
-    void addExpr(MCInst &Inst, const MCExpr *Expr) const {
-        assert(Expr && "Expr shouldn't be null!");
-        if (auto *CE = dyn_cast<MCConstantExpr>(Expr))
-            Inst.addOperand(MCOperand::createImm(CE->getValue()));
-        else
-            Inst.addOperand(MCOperand::createExpr(Expr));
-    }
-
-    // Used by the TableGen Code
-    void addRegOperands(MCInst &Inst, unsigned N) const {
-        assert(N == 1 && "Invalid number of operands!");
-        Inst.addOperand(MCOperand::createReg(getReg()));
-    }
-
-    void addImmOperands(MCInst &Inst, unsigned N) const {
-        assert(N == 1 && "Invalid number of operands!");
-        addExpr(Inst, getImm());
-    }
-
+  void addImmOperands(MCInst &Inst, unsigned N) const {
+    assert(N == 1 && "Invalid number of operands!");
+    addExpr(Inst, getImm());
+  }
 };
 } // end anonymous namespace
 
@@ -259,71 +259,73 @@ public:
 #define GET_MATCHER_IMPLEMENTATION
 #include "CPU6GenAsmMatcher.inc"
 
-bool CPU6AsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode, OperandVector &Operands,
-                                            MCStreamer &Out, uint64_t &ErrorInfo, bool MatchingInlineAsm) {
-    
-    MCInst Inst;
-    SMLoc ErrorLoc;
+bool CPU6AsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
+                                            OperandVector &Operands,
+                                            MCStreamer &Out,
+                                            uint64_t &ErrorInfo,
+                                            bool MatchingInlineAsm) {
 
-    auto Result = MatchInstructionImpl(Operands, Inst, ErrorInfo, MatchingInlineAsm);
+  MCInst Inst;
+  SMLoc ErrorLoc;
 
-    switch (Result) {
-    default:
-        break;
-    case Match_Success:
-        Inst.setLoc(IDLoc);
-        Out.emitInstruction(Inst, getSTI());
-        return false; // false: matched and emitted
-    case Match_MissingFeature:
-        return Error(IDLoc, "Instruction use requires an option to be enabled");
-    case Match_MnemonicFail:
-        return Error(IDLoc, "unrecognized instruction mnemonic");
-    case Match_InvalidOperand:
-        ErrorLoc = IDLoc;
-        if (ErrorInfo != ~0ULL) {
-            if (ErrorInfo >= Operands.size())
-                return Error(ErrorLoc, "too few operands for instruction");
-            ErrorLoc = ((CPU6Operand &)*Operands[ErrorInfo]).getStartLoc();
-            if (ErrorLoc == SMLoc())
-                ErrorLoc = IDLoc;
-        }
-        return Error(ErrorLoc, "invalid operand for instruction");
-    }
-    // An operand diagnostic (the DiagnosticType of an operand class in
-    // CPU6InstrInfo.td). ErrorInfo is the operand's index, or ~0ULL when the
-    // matcher has none, so it is checked before it indexes Operands.
-    if (ErrorInfo != ~0ULL && ErrorInfo >= Operands.size())
-        return Error(IDLoc, "too few operands for instruction");
-    SMLoc OpLoc = IDLoc;
+  auto Result =
+      MatchInstructionImpl(Operands, Inst, ErrorInfo, MatchingInlineAsm);
+
+  switch (Result) {
+  default:
+    break;
+  case Match_Success:
+    Inst.setLoc(IDLoc);
+    Out.emitInstruction(Inst, getSTI());
+    return false; // false: matched and emitted
+  case Match_MissingFeature:
+    return Error(IDLoc, "Instruction use requires an option to be enabled");
+  case Match_MnemonicFail:
+    return Error(IDLoc, "unrecognized instruction mnemonic");
+  case Match_InvalidOperand:
+    ErrorLoc = IDLoc;
     if (ErrorInfo != ~0ULL) {
-        OpLoc = ((CPU6Operand &)*Operands[ErrorInfo]).getStartLoc();
-        if (!OpLoc.isValid())
-            OpLoc = IDLoc;
+      if (ErrorInfo >= Operands.size())
+        return Error(ErrorLoc, "too few operands for instruction");
+      ErrorLoc = ((CPU6Operand &)*Operands[ErrorInfo]).getStartLoc();
+      if (ErrorLoc == SMLoc())
+        ErrorLoc = IDLoc;
     }
+    return Error(ErrorLoc, "invalid operand for instruction");
+  }
+  // An operand diagnostic (the DiagnosticType of an operand class in
+  // CPU6InstrInfo.td). ErrorInfo is the operand's index, or ~0ULL when the
+  // matcher has none, so it is checked before it indexes Operands.
+  if (ErrorInfo != ~0ULL && ErrorInfo >= Operands.size())
+    return Error(IDLoc, "too few operands for instruction");
+  SMLoc OpLoc = IDLoc;
+  if (ErrorInfo != ~0ULL) {
+    OpLoc = ((CPU6Operand &)*Operands[ErrorInfo]).getStartLoc();
+    if (!OpLoc.isValid())
+      OpLoc = IDLoc;
+  }
 
-    switch (Result) {
-    case Match_InvalidUImm4:
-        return Error(OpLoc, "unsigned 4 bit integer must be between 0 and 15");
-    case Match_InvalidUImm8:
-        return Error(OpLoc, "unsigned 8 bit integer must be between 0 and 255");
-    case Match_InvalidSImm8:
-        return Error(OpLoc, "signed 8 bit integer must be between -128 and 127");
-    case Match_InvalidSImm16:
-        return Error(OpLoc,
-                     "signed 16 bit integer must be between -32768 and 32767");
-    case Match_InvalidBRTarget:
-        return Error(OpLoc,
-                     "branch target out of range for an 8-bit displacement");
-    case Match_InvalidPCOff8:
-        return Error(OpLoc, "PC-relative displacement out of range");
-    case Match_InvalidAbs16:
-        return Error(OpLoc, "absolute address does not fit in 16 bits");
-    default:
-        // A diagnostic type added to the .td without a message here.
-        return Error(OpLoc, "invalid operand for instruction");
-    }
+  switch (Result) {
+  case Match_InvalidUImm4:
+    return Error(OpLoc, "unsigned 4 bit integer must be between 0 and 15");
+  case Match_InvalidUImm8:
+    return Error(OpLoc, "unsigned 8 bit integer must be between 0 and 255");
+  case Match_InvalidSImm8:
+    return Error(OpLoc, "signed 8 bit integer must be between -128 and 127");
+  case Match_InvalidSImm16:
+    return Error(OpLoc,
+                 "signed 16 bit integer must be between -32768 and 32767");
+  case Match_InvalidBRTarget:
+    return Error(OpLoc, "branch target out of range for an 8-bit displacement");
+  case Match_InvalidPCOff8:
+    return Error(OpLoc, "PC-relative displacement out of range");
+  case Match_InvalidAbs16:
+    return Error(OpLoc, "absolute address does not fit in 16 bits");
+  default:
+    // A diagnostic type added to the .td without a message here.
+    return Error(OpLoc, "invalid operand for instruction");
+  }
 }
-
 
 // The MCTargetAsmParser register hooks: parseRegister reports an error,
 // tryParseRegister does not. parseRegister(OperandVector &) below parses an
@@ -336,20 +338,21 @@ bool CPU6AsmParser::parseRegister(MCRegister &RegNo, SMLoc &StartLoc,
 }
 
 // The generic parser's register hook: .cfi_offset X, -2 and the like.
-ParseStatus CPU6AsmParser::tryParseRegister(MCRegister &RegNo, SMLoc &StartLoc, SMLoc &EndLoc) {
-    const AsmToken &Tok = getParser().getTok();
-    StartLoc = Tok.getLoc();
-    EndLoc = Tok.getEndLoc();
-    RegNo = MCRegister();
-    if (Tok.isNot(AsmToken::Identifier))
-        return ParseStatus::NoMatch;
+ParseStatus CPU6AsmParser::tryParseRegister(MCRegister &RegNo, SMLoc &StartLoc,
+                                            SMLoc &EndLoc) {
+  const AsmToken &Tok = getParser().getTok();
+  StartLoc = Tok.getLoc();
+  EndLoc = Tok.getEndLoc();
+  RegNo = MCRegister();
+  if (Tok.isNot(AsmToken::Identifier))
+    return ParseStatus::NoMatch;
 
-    StringRef Name = Tok.getIdentifier();
-    RegNo = MatchRegisterName(Name);
-    if (!RegNo)
-        return ParseStatus::NoMatch;
-    getParser().Lex(); // Eat the identifier token
-    return ParseStatus::Success;
+  StringRef Name = Tok.getIdentifier();
+  RegNo = MatchRegisterName(Name);
+  if (!RegNo)
+    return ParseStatus::NoMatch;
+  getParser().Lex(); // Eat the identifier token
+  return ParseStatus::Success;
 }
 
 ParseStatus CPU6AsmParser::parseRegister(OperandVector &Operands) {
@@ -374,260 +377,254 @@ ParseStatus CPU6AsmParser::parseRegister(OperandVector &Operands) {
 // operand class decides whether that expression is a branch displacement
 // or an absolute address.
 ParseStatus CPU6AsmParser::parseImmediate(OperandVector &Operands) {
-    SMLoc S = getLoc();
-    SMLoc E;
-    const MCExpr *Res;
+  SMLoc S = getLoc();
+  SMLoc E;
+  const MCExpr *Res;
 
-    switch (getLexer().getKind()) {
-    default:
-        return ParseStatus::NoMatch;
-    case AsmToken::Hash:
-    case AsmToken::Minus:
-    case AsmToken::Plus:
-    case AsmToken::Dot:
-    case AsmToken::Identifier:
-    case AsmToken::Integer:
-    case AsmToken::String:
-        if (getParser().parseExpression(Res, E))
-            return ParseStatus::Failure;
-        break;
-    }
+  switch (getLexer().getKind()) {
+  default:
+    return ParseStatus::NoMatch;
+  case AsmToken::Hash:
+  case AsmToken::Minus:
+  case AsmToken::Plus:
+  case AsmToken::Dot:
+  case AsmToken::Identifier:
+  case AsmToken::Integer:
+  case AsmToken::String:
+    if (getParser().parseExpression(Res, E))
+      return ParseStatus::Failure;
+    break;
+  }
 
-    Operands.push_back(CPU6Operand::createImm(Res, S, E));
+  Operands.push_back(CPU6Operand::createImm(Res, S, E));
 
-    return ParseStatus::Success;
+  return ParseStatus::Success;
 }
-
 
 // helper for our indirect/direct parsing functions
 ParseStatus CPU6AsmParser::parseRegOrImm(OperandVector &Operands) {
 
+  // Attempt to parse token as a register
+  if (parseRegister(Operands).isSuccess())
+    return ParseStatus::Success;
 
-    //Attempt to parse token as a register
-    if(parseRegister(Operands).isSuccess())
-       return ParseStatus::Success;
-    
-    // Attempt to parse token as an immediate
-    if (parseImmediate(Operands).isSuccess())
-       return ParseStatus::Success;
+  // Attempt to parse token as an immediate
+  if (parseImmediate(Operands).isSuccess())
+    return ParseStatus::Success;
 
-    return ParseStatus::NoMatch;
-
-
+  return ParseStatus::NoMatch;
 }
 
 // Parse a direct operand, e.g. (something)
 ParseStatus CPU6AsmParser::parseDirect(OperandVector &Operands) {
 
-    ParseStatus result = ParseStatus::Failure;
+  ParseStatus result = ParseStatus::Failure;
 
-    // only proceed if we have a left paren and something else
-    if ((getLexer().getKind() == AsmToken::LParen)
-        && (getLexer().peekTok().getKind() != AsmToken::LParen)) {
-        
-        Operands.push_back(CPU6Operand::createToken("(", getLoc()));
-        getParser().Lex(); // Eat '('  
+  // only proceed if we have a left paren and something else
+  if ((getLexer().getKind() == AsmToken::LParen) &&
+      (getLexer().peekTok().getKind() != AsmToken::LParen)) {
 
-        result = parseRegOrImm(Operands);
-        
-        Operands.push_back(CPU6Operand::createToken(")", getLoc()));
-        getParser().Lex(); // Eat ')'     
-    }
+    Operands.push_back(CPU6Operand::createToken("(", getLoc()));
+    getParser().Lex(); // Eat '('
 
-    return result;
+    result = parseRegOrImm(Operands);
 
+    Operands.push_back(CPU6Operand::createToken(")", getLoc()));
+    getParser().Lex(); // Eat ')'
+  }
 
+  return result;
 }
 // Parse an indirect operand, e.g. ((something)) or ((PC),disp).
 // Syntactically this is a direct operand nested in another direct.
 ParseStatus CPU6AsmParser::parseIndirect(OperandVector &Operands) {
 
-    ParseStatus result = ParseStatus::Failure;
+  ParseStatus result = ParseStatus::Failure;
 
-    bool is_one_arg = true;
+  bool is_one_arg = true;
 
-    // only proceed if we have two left parens
-    if ((getLexer().getKind() == AsmToken::LParen)
-        && (getLexer().peekTok().getKind() == AsmToken::LParen)) {
-    
-        Operands.push_back(CPU6Operand::createToken("((", getLoc()));
-        getParser().Lex(); // Eat '('
-        getParser().Lex(); // Eat '('
+  // only proceed if we have two left parens
+  if ((getLexer().getKind() == AsmToken::LParen) &&
+      (getLexer().peekTok().getKind() == AsmToken::LParen)) {
 
-        result = parseRegOrImm(Operands);
+    Operands.push_back(CPU6Operand::createToken("((", getLoc()));
+    getParser().Lex(); // Eat '('
+    getParser().Lex(); // Eat '('
 
-        // There are two possibilities here, a )) to end our indirect statement,
-        // or ',i8imm)', we need to check and parse accordingly
+    result = parseRegOrImm(Operands);
 
-        if(getLexer().getTok().is(AsmToken::RParen) && getLexer().peekTok().is(AsmToken::Comma)) {
-            is_one_arg = false;
-            if (getLexer().peekTok().isNot(AsmToken::RParen)) {
-                Operands.push_back(CPU6Operand::createToken(")", getLoc()));
-                // If we don't see another paren, we have another arg, it will always be an immediate
-                getLexer().Lex(); // eat what is most likely a ','
-                getLexer().Lex(); // do it again so the lexer is sitting on the immediate to be parsed
-                result = parseImmediate(Operands);
-                if (!result.isSuccess()) // non-success is a parse failure
-                    return result;
-            }
-        }
+    // There are two possibilities here, a )) to end our indirect statement,
+    // or ',i8imm)', we need to check and parse accordingly
 
-        if (is_one_arg) {
-            Operands.push_back(CPU6Operand::createToken("))", getLoc()));
-            getParser().Lex(); // Eat ')' 
-            getParser().Lex(); // Eat ')'
-        } else {
-            Operands.push_back(CPU6Operand::createToken(")", getLoc()));
-            getParser().Lex(); // Eat ')' 
-        }
+    if (getLexer().getTok().is(AsmToken::RParen) &&
+        getLexer().peekTok().is(AsmToken::Comma)) {
+      is_one_arg = false;
+      if (getLexer().peekTok().isNot(AsmToken::RParen)) {
+        Operands.push_back(CPU6Operand::createToken(")", getLoc()));
+        // If we don't see another paren, we have another arg, it will always be
+        // an immediate
+        getLexer().Lex(); // eat what is most likely a ','
+        getLexer().Lex(); // do it again so the lexer is sitting on the
+                          // immediate to be parsed
+        result = parseImmediate(Operands);
+        if (!result.isSuccess()) // non-success is a parse failure
+          return result;
+      }
     }
-    return result;
 
+    if (is_one_arg) {
+      Operands.push_back(CPU6Operand::createToken("))", getLoc()));
+      getParser().Lex(); // Eat ')'
+      getParser().Lex(); // Eat ')'
+    } else {
+      Operands.push_back(CPU6Operand::createToken(")", getLoc()));
+      getParser().Lex(); // Eat ')'
+    }
+  }
+  return result;
 }
 
 ParseStatus CPU6AsmParser::parsePCOffset(OperandVector &Operands) {
-    // The argument of a PC-relative operand, in both (PC),$arg and
-    // ((PC),$arg).
-    SMLoc Start = getLoc();
-    bool OuterParens = false;
+  // The argument of a PC-relative operand, in both (PC),$arg and
+  // ((PC),$arg).
+  SMLoc Start = getLoc();
+  bool OuterParens = false;
 
-    // If we aren't at a left paren this isn't right
-    if (getLexer().isNot(AsmToken::LParen))
-        return ParseStatus::NoMatch;
+  // If we aren't at a left paren this isn't right
+  if (getLexer().isNot(AsmToken::LParen))
+    return ParseStatus::NoMatch;
 
-    // Handle the case where we're wrapped in a second pair of parens
-    if (getLexer().peekTok().is(AsmToken::LParen))
-        OuterParens = true;
+  // Handle the case where we're wrapped in a second pair of parens
+  if (getLexer().peekTok().is(AsmToken::LParen))
+    OuterParens = true;
 
-    // paren, P, C, paren, plus
-    AsmToken::TokenKind Match[] = {
-        AsmToken::LParen,
-        AsmToken::Identifier,
-        AsmToken::RParen,
-        AsmToken::Comma
-    };
-    AsmToken Buf[4];
-    size_t ReadCount = getLexer().peekTokens(Buf);
+  // paren, P, C, paren, plus
+  AsmToken::TokenKind Match[] = {AsmToken::LParen, AsmToken::Identifier,
+                                 AsmToken::RParen, AsmToken::Comma};
+  AsmToken Buf[4];
+  size_t ReadCount = getLexer().peekTokens(Buf);
 
-    // If we didn't read 3 tokens, or our read tokens don't match what we expect
-    if (ReadCount != 4)
-        return ParseStatus::NoMatch;
+  // If we didn't read 3 tokens, or our read tokens don't match what we expect
+  if (ReadCount != 4)
+    return ParseStatus::NoMatch;
 
-    // Check to make sure the peeked tokens match what we want
-    // if we detected a double left paren, check it against Match, otherwise, skip it
-    int p = 1;
-    int loop = 3;
-    if (OuterParens) {
-        p--;
-        loop++;
-    }
-    for (int i = 0; i<loop; i++) {
-        if (Buf[i].isNot(Match[i+p]))
-            return ParseStatus::NoMatch;
-    }
+  // Check to make sure the peeked tokens match what we want
+  // if we detected a double left paren, check it against Match, otherwise, skip
+  // it
+  int p = 1;
+  int loop = 3;
+  if (OuterParens) {
+    p--;
+    loop++;
+  }
+  for (int i = 0; i < loop; i++) {
+    if (Buf[i].isNot(Match[i + p]))
+      return ParseStatus::NoMatch;
+  }
 
-    // Verify the identifiers are 'P' and 'C'
-    if (Buf[0+OuterParens].getString().compare(llvm::StringRef("PC")) != 0)
-        return ParseStatus::NoMatch;
-    // If we succeeded, we're confident this is where we're meant to be, so we can
-    // lex our way through the expression to extract our arg
-    // need a +1 because we'll need to be ON the right token to parse, not have it next
-    if (!OuterParens)
-        ReadCount--;
-    while(ReadCount+1) {  
-        getLexer().Lex();
-        ReadCount--;
-    }
-    // And emit our token for the matcher
-    StringRef tokenstr = "(PC)";
-    if (OuterParens)
-        tokenstr = "((PC)";
-    Operands.push_back(CPU6Operand::createToken(tokenstr, Start));
+  // Verify the identifiers are 'P' and 'C'
+  if (Buf[0 + OuterParens].getString().compare(llvm::StringRef("PC")) != 0)
+    return ParseStatus::NoMatch;
+  // If we succeeded, we're confident this is where we're meant to be, so we can
+  // lex our way through the expression to extract our arg
+  // need a +1 because we'll need to be ON the right token to parse, not have it
+  // next
+  if (!OuterParens)
+    ReadCount--;
+  while (ReadCount + 1) {
+    getLexer().Lex();
+    ReadCount--;
+  }
+  // And emit our token for the matcher
+  StringRef tokenstr = "(PC)";
+  if (OuterParens)
+    tokenstr = "((PC)";
+  Operands.push_back(CPU6Operand::createToken(tokenstr, Start));
 
-    // parse our operand, this will also eat our right paren
-    ParseStatus result = parseRegOrImm(Operands);
+  // parse our operand, this will also eat our right paren
+  ParseStatus result = parseRegOrImm(Operands);
 
-    // Handle the case where we're wrapped in a second pair of parens
-    if (getLexer().getTok().is(AsmToken::RParen) && OuterParens) {
-        Operands.push_back(CPU6Operand::createToken(")", getLoc()));
-        getLexer().Lex(); // Eat ')'
-    }
+  // Handle the case where we're wrapped in a second pair of parens
+  if (getLexer().getTok().is(AsmToken::RParen) && OuterParens) {
+    Operands.push_back(CPU6Operand::createToken(")", getLoc()));
+    getLexer().Lex(); // Eat ')'
+  }
 
-    if (getLexer().getTok().isNot(AsmToken::EndOfStatement))
-        return ParseStatus::Failure;
+  if (getLexer().getTok().isNot(AsmToken::EndOfStatement))
+    return ParseStatus::Failure;
 
-    // If we got this far, we're good
-    return result;
-
+  // If we got this far, we're good
+  return result;
 }
 
 /// Looks at a token type and creates the relevant operand from this
 /// information, adding to Operands. If operand was parsed, returns false, else
 /// true.
 bool CPU6AsmParser::parseOperand(OperandVector &Operands) {
-    // If we try to parse operands in this fashion, make sure that each function will
-    // exit WITHOUT advancing the parser with Lex() or parsing functions, 
-    // otherwise subsequent checks will not begin where indended and behavior will collapse
+  // If we try to parse operands in this fashion, make sure that each function
+  // will exit WITHOUT advancing the parser with Lex() or parsing functions,
+  // otherwise subsequent checks will not begin where indended and behavior will
+  // collapse
 
-    if (parseRegOrImm(Operands).isSuccess())
-        return false;
+  if (parseRegOrImm(Operands).isSuccess())
+    return false;
 
-    // Try a PC offset format
-    if (parsePCOffset(Operands).isSuccess())
-        return false;
+  // Try a PC offset format
+  if (parsePCOffset(Operands).isSuccess())
+    return false;
 
-    // Try an indirect
-    if (parseIndirect(Operands).isSuccess())
-        return false;
+  // Try an indirect
+  if (parseIndirect(Operands).isSuccess())
+    return false;
 
-    // Try a direct
-    if (parseDirect(Operands).isSuccess())
-        return false;
+  // Try a direct
+  if (parseDirect(Operands).isSuccess())
+    return false;
 
-    // We've exhausted our options, declare defeat
-    Error(getLoc(), "unknown operand");
-    return true;
+  // We've exhausted our options, declare defeat
+  Error(getLoc(), "unknown operand");
+  return true;
 }
 
 // full instruction parsing logic
-bool CPU6AsmParser::parseInstruction(ParseInstructionInfo &Info,
-                                     StringRef Name, SMLoc NameLoc,
-                                     OperandVector &Operands) {
+bool CPU6AsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
+                                     SMLoc NameLoc, OperandVector &Operands) {
 
-    // First operand is token for instruction
-    Operands.push_back(CPU6Operand::createToken(Name, NameLoc));
+  // First operand is token for instruction
+  Operands.push_back(CPU6Operand::createToken(Name, NameLoc));
 
-    // If there are no more operands, finish
-    if (getLexer().is(AsmToken::EndOfStatement)) {
-        getParser().Lex(); // Consume the EndOfStatement.
-        return false;
-    }
-
-    // Parse first operand
-    if (parseOperand(Operands))
-        return true;
-
-    // Parse until end of statement, consuming commas between operands
-    while (getLexer().is(AsmToken::Comma)) {
-        // Consume comma token
-        getLexer().Lex();
-
-        // Parse next operand
-        if (parseOperand(Operands))
-        return true;
-    }
-
-    // Toss an error if we get get anything other than an endofstatment token after operands
-    if (getLexer().isNot(AsmToken::EndOfStatement)) {
-        SMLoc Loc = getLexer().getLoc();
-        getParser().eatToEndOfStatement();
-        return Error(Loc, "unexpected token, expected end of line");
-    }
-
+  // If there are no more operands, finish
+  if (getLexer().is(AsmToken::EndOfStatement)) {
     getParser().Lex(); // Consume the EndOfStatement.
-    return false; 
+    return false;
+  }
+
+  // Parse first operand
+  if (parseOperand(Operands))
+    return true;
+
+  // Parse until end of statement, consuming commas between operands
+  while (getLexer().is(AsmToken::Comma)) {
+    // Consume comma token
+    getLexer().Lex();
+
+    // Parse next operand
+    if (parseOperand(Operands))
+      return true;
+  }
+
+  // Toss an error if we get get anything other than an endofstatment token
+  // after operands
+  if (getLexer().isNot(AsmToken::EndOfStatement)) {
+    SMLoc Loc = getLexer().getLoc();
+    getParser().eatToEndOfStatement();
+    return Error(Loc, "unexpected token, expected end of line");
+  }
+
+  getParser().Lex(); // Consume the EndOfStatement.
+  return false;
 }
 
 extern "C" void LLVMInitializeCPU6AsmParser() {
-    RegisterMCAsmParser<CPU6AsmParser> X(getTheCPU6Target());
+  RegisterMCAsmParser<CPU6AsmParser> X(getTheCPU6Target());
 }

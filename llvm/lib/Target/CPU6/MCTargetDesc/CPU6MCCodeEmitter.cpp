@@ -10,8 +10,8 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "MCTargetDesc/CPU6MCTargetDesc.h"
 #include "CPU6FixupKinds.h"
+#include "MCTargetDesc/CPU6MCTargetDesc.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCCodeEmitter.h"
@@ -32,47 +32,46 @@ STATISTIC(MCNumEmitted, "Number of MC instructions emitted");
 namespace {
 
 class CPU6MCCodeEmitter : public MCCodeEmitter {
-    CPU6MCCodeEmitter(const CPU6MCCodeEmitter &) = delete;
-    void operator=(const CPU6MCCodeEmitter &) = delete;
-    MCContext &Ctx;
-    MCInstrInfo const &MCII;
+  CPU6MCCodeEmitter(const CPU6MCCodeEmitter &) = delete;
+  void operator=(const CPU6MCCodeEmitter &) = delete;
+  MCContext &Ctx;
+  MCInstrInfo const &MCII;
 
 public:
-    CPU6MCCodeEmitter(MCInstrInfo const &MCII, MCContext &Ctx)
-        : Ctx(Ctx), MCII(MCII) {}
+  CPU6MCCodeEmitter(MCInstrInfo const &MCII, MCContext &Ctx)
+      : Ctx(Ctx), MCII(MCII) {}
 
-    ~CPU6MCCodeEmitter() override {}
+  ~CPU6MCCodeEmitter() override {}
 
-    void encodeInstruction(const MCInst &MI, SmallVectorImpl<char> &CB,
-                           SmallVectorImpl<MCFixup> &Fixups,
-                           const MCSubtargetInfo &STI) const override;
+  void encodeInstruction(const MCInst &MI, SmallVectorImpl<char> &CB,
+                         SmallVectorImpl<MCFixup> &Fixups,
+                         const MCSubtargetInfo &STI) const override;
 
-    /// TableGen'erated function for getting the binary encoding for an
-    /// instruction.
-    uint64_t getBinaryCodeForInstr(const MCInst &MI,
-                                   SmallVectorImpl<MCFixup> &Fixups,
-                                   const MCSubtargetInfo &STI) const;
+  /// TableGen'erated function for getting the binary encoding for an
+  /// instruction.
+  uint64_t getBinaryCodeForInstr(const MCInst &MI,
+                                 SmallVectorImpl<MCFixup> &Fixups,
+                                 const MCSubtargetInfo &STI) const;
 
-    /// Return binary encoding of operand. If the machine operand requires
-    /// relocation, record the relocation and return zero.
-    unsigned getMachineOpValue(const MCInst &MI, const MCOperand &MO,
-                               SmallVectorImpl<MCFixup> &Fixups,
-                               const MCSubtargetInfo &STI) const;
-
-    uint64_t getPCRel8OpValue(const MCInst &MI, unsigned OpNo,
-                              SmallVectorImpl<MCFixup> &Fixups,
-                              const MCSubtargetInfo &STI) const;
-
-    // Tail is the number of instruction bytes after the address word.
-    template <unsigned Tail>
-    uint64_t getAbs16OpValue(const MCInst &MI, unsigned OpNo,
+  /// Return binary encoding of operand. If the machine operand requires
+  /// relocation, record the relocation and return zero.
+  unsigned getMachineOpValue(const MCInst &MI, const MCOperand &MO,
                              SmallVectorImpl<MCFixup> &Fixups,
                              const MCSubtargetInfo &STI) const;
 
-    void addSymbolFixup(const MCExpr *Expr, bool PCRel, unsigned Offset,
-                        SmallVectorImpl<MCFixup> &Fixups) const;
+  uint64_t getPCRel8OpValue(const MCInst &MI, unsigned OpNo,
+                            SmallVectorImpl<MCFixup> &Fixups,
+                            const MCSubtargetInfo &STI) const;
 
-};    
+  // Tail is the number of instruction bytes after the address word.
+  template <unsigned Tail>
+  uint64_t getAbs16OpValue(const MCInst &MI, unsigned OpNo,
+                           SmallVectorImpl<MCFixup> &Fixups,
+                           const MCSubtargetInfo &STI) const;
+
+  void addSymbolFixup(const MCExpr *Expr, bool PCRel, unsigned Offset,
+                      SmallVectorImpl<MCFixup> &Fixups) const;
+};
 } // end anonymous namespace
 
 MCCodeEmitter *llvm::createCPU6MCCodeEmitter(const MCInstrInfo &MCII,
@@ -81,63 +80,63 @@ MCCodeEmitter *llvm::createCPU6MCCodeEmitter(const MCInstrInfo &MCII,
 }
 
 void CPU6MCCodeEmitter::encodeInstruction(const MCInst &MI,
-                                           SmallVectorImpl<char> &CB,
-                                           SmallVectorImpl<MCFixup> &Fixups,
-                                           const MCSubtargetInfo &STI) const {
-    const MCInstrDesc &Desc = MCII.get(MI.getOpcode());
-    // Get byte count of instruction.
-    unsigned Size = Desc.getSize();
-    uint64_t Bits = getBinaryCodeForInstr(MI, Fixups, STI);
+                                          SmallVectorImpl<char> &CB,
+                                          SmallVectorImpl<MCFixup> &Fixups,
+                                          const MCSubtargetInfo &STI) const {
+  const MCInstrDesc &Desc = MCII.get(MI.getOpcode());
+  // Get byte count of instruction.
+  unsigned Size = Desc.getSize();
+  uint64_t Bits = getBinaryCodeForInstr(MI, Fixups, STI);
 
-    // 1 to 7 bytes, most significant first.
-    switch (Size) {
-        default:
-            llvm_unreachable("Unhandled encodeInstruction length!");
-        case 1:
-            CB.push_back(static_cast<char>(Bits));
-            break;
-        case 2:
-            CB.push_back(static_cast<char>(Bits >> 8));
-            CB.push_back(static_cast<char>(Bits));
-            break;
-        case 3:
-            CB.push_back(static_cast<char>(Bits >> 16));
-            CB.push_back(static_cast<char>(Bits >> 8));
-            CB.push_back(static_cast<char>(Bits));
-            break;
-        case 4:
-            CB.push_back(static_cast<char>(Bits >> 24));
-            CB.push_back(static_cast<char>(Bits >> 16));
-            CB.push_back(static_cast<char>(Bits >> 8));
-            CB.push_back(static_cast<char>(Bits));
-            break;
-        case 5:
-            CB.push_back(static_cast<char>(Bits >> 32));
-            CB.push_back(static_cast<char>(Bits >> 24));
-            CB.push_back(static_cast<char>(Bits >> 16));
-            CB.push_back(static_cast<char>(Bits >> 8));
-            CB.push_back(static_cast<char>(Bits));
-            break;
-        case 6:
-            CB.push_back(static_cast<char>(Bits >> 40));
-            CB.push_back(static_cast<char>(Bits >> 32));
-            CB.push_back(static_cast<char>(Bits >> 24));
-            CB.push_back(static_cast<char>(Bits >> 16));
-            CB.push_back(static_cast<char>(Bits >> 8));
-            CB.push_back(static_cast<char>(Bits));
-            break;
-        case 7:
-            // BIGNUM: 3-byte prefix plus two 2-byte tails.
-            CB.push_back(static_cast<char>(Bits >> 48));
-            CB.push_back(static_cast<char>(Bits >> 40));
-            CB.push_back(static_cast<char>(Bits >> 32));
-            CB.push_back(static_cast<char>(Bits >> 24));
-            CB.push_back(static_cast<char>(Bits >> 16));
-            CB.push_back(static_cast<char>(Bits >> 8));
-            CB.push_back(static_cast<char>(Bits));
-            break;
-    }
-    ++MCNumEmitted; // Keep track of the # of mi's emitted.
+  // 1 to 7 bytes, most significant first.
+  switch (Size) {
+  default:
+    llvm_unreachable("Unhandled encodeInstruction length!");
+  case 1:
+    CB.push_back(static_cast<char>(Bits));
+    break;
+  case 2:
+    CB.push_back(static_cast<char>(Bits >> 8));
+    CB.push_back(static_cast<char>(Bits));
+    break;
+  case 3:
+    CB.push_back(static_cast<char>(Bits >> 16));
+    CB.push_back(static_cast<char>(Bits >> 8));
+    CB.push_back(static_cast<char>(Bits));
+    break;
+  case 4:
+    CB.push_back(static_cast<char>(Bits >> 24));
+    CB.push_back(static_cast<char>(Bits >> 16));
+    CB.push_back(static_cast<char>(Bits >> 8));
+    CB.push_back(static_cast<char>(Bits));
+    break;
+  case 5:
+    CB.push_back(static_cast<char>(Bits >> 32));
+    CB.push_back(static_cast<char>(Bits >> 24));
+    CB.push_back(static_cast<char>(Bits >> 16));
+    CB.push_back(static_cast<char>(Bits >> 8));
+    CB.push_back(static_cast<char>(Bits));
+    break;
+  case 6:
+    CB.push_back(static_cast<char>(Bits >> 40));
+    CB.push_back(static_cast<char>(Bits >> 32));
+    CB.push_back(static_cast<char>(Bits >> 24));
+    CB.push_back(static_cast<char>(Bits >> 16));
+    CB.push_back(static_cast<char>(Bits >> 8));
+    CB.push_back(static_cast<char>(Bits));
+    break;
+  case 7:
+    // BIGNUM: 3-byte prefix plus two 2-byte tails.
+    CB.push_back(static_cast<char>(Bits >> 48));
+    CB.push_back(static_cast<char>(Bits >> 40));
+    CB.push_back(static_cast<char>(Bits >> 32));
+    CB.push_back(static_cast<char>(Bits >> 24));
+    CB.push_back(static_cast<char>(Bits >> 16));
+    CB.push_back(static_cast<char>(Bits >> 8));
+    CB.push_back(static_cast<char>(Bits));
+    break;
+  }
+  ++MCNumEmitted; // Keep track of the # of mi's emitted.
 }
 
 unsigned
@@ -166,10 +165,9 @@ void CPU6MCCodeEmitter::addSymbolFixup(const MCExpr *Expr, bool PCRel,
   Fixups.push_back(MCFixup::create(Offset, Expr, Kind, PCRel));
 }
 
-uint64_t
-CPU6MCCodeEmitter::getPCRel8OpValue(const MCInst &MI, unsigned OpNo,
-                                    SmallVectorImpl<MCFixup> &Fixups,
-                                    const MCSubtargetInfo &STI) const {
+uint64_t CPU6MCCodeEmitter::getPCRel8OpValue(const MCInst &MI, unsigned OpNo,
+                                             SmallVectorImpl<MCFixup> &Fixups,
+                                             const MCSubtargetInfo &STI) const {
   const MCOperand &MO = MI.getOperand(OpNo);
   if (MO.isImm())
     return static_cast<uint64_t>(MO.getImm());
@@ -186,10 +184,9 @@ CPU6MCCodeEmitter::getPCRel8OpValue(const MCInst &MI, unsigned OpNo,
 // the word (Tail 0), so the relocation is at Size - 2. Bignum operand pairs
 // put another operand after the first word.
 template <unsigned Tail>
-uint64_t
-CPU6MCCodeEmitter::getAbs16OpValue(const MCInst &MI, unsigned OpNo,
-                                   SmallVectorImpl<MCFixup> &Fixups,
-                                   const MCSubtargetInfo &STI) const {
+uint64_t CPU6MCCodeEmitter::getAbs16OpValue(const MCInst &MI, unsigned OpNo,
+                                            SmallVectorImpl<MCFixup> &Fixups,
+                                            const MCSubtargetInfo &STI) const {
   const MCOperand &MO = MI.getOperand(OpNo);
   if (MO.isImm())
     return static_cast<uint64_t>(MO.getImm());

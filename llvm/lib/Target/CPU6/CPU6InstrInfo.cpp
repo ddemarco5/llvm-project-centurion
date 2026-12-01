@@ -35,7 +35,7 @@ struct CPU6BignumFamily {
 
 static const CPU6BignumFamily CPU6BignumFamilies[] = {
 #define CPU6_BN_ROW(N)                                                         \
-  {CPU6::N##_AA, CPU6::N##_AX, CPU6::N##_AR, CPU6::N##_XA, CPU6::N##_XX,      \
+  {CPU6::N##_AA, CPU6::N##_AX, CPU6::N##_AR, CPU6::N##_XA, CPU6::N##_XX,       \
    CPU6::N##_XR, CPU6::N##_RA, CPU6::N##_RX, CPU6::N##_RR},
     CPU6_BN_ROW(BNA) CPU6_BN_ROW(BNS) CPU6_BN_ROW(BNC) CPU6_BN_ROW(ZAD)
         CPU6_BN_ROW(ZSU) CPU6_BN_ROW(M) CPU6_BN_ROW(D) CPU6_BN_ROW(DRM)
@@ -78,9 +78,8 @@ bool CPU6InstrInfo::isFlagLiveAt(const MachineBasicBlock &MBB,
     if (I->modifiesRegister(Flag, &TRI))
       return false;
   }
-  return any_of(MBB.successors(), [&](const MachineBasicBlock *S) {
-    return S->isLiveIn(Flag);
-  });
+  return any_of(MBB.successors(),
+                [&](const MachineBasicBlock *S) { return S->isLiveIn(Flag); });
 }
 
 void CPU6InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
@@ -143,8 +142,7 @@ void CPU6InstrInfo::storeRegToStackSlot(MachineBasicBlock &MBB,
                                         MachineBasicBlock::iterator MI,
                                         Register SrcReg, bool IsKill,
                                         int FrameIndex,
-                                        const TargetRegisterClass *RC,
-                                        Register,
+                                        const TargetRegisterClass *RC, Register,
                                         MachineInstr::MIFlag Flags) const {
   // The register allocator calls this for a spill. The store names the slot
   // by frame index; the prologue inserter lays spill slots out with the
@@ -177,10 +175,12 @@ void CPU6InstrInfo::storeRegToStackSlot(MachineBasicBlock &MBB,
   markFlagDefsDead(MIB);
 }
 
-void CPU6InstrInfo::loadRegFromStackSlot(
-    MachineBasicBlock &MBB, MachineBasicBlock::iterator MI, Register DestReg,
-    int FrameIndex, const TargetRegisterClass *RC, Register, unsigned,
-    MachineInstr::MIFlag Flags) const {
+void CPU6InstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
+                                         MachineBasicBlock::iterator MI,
+                                         Register DestReg, int FrameIndex,
+                                         const TargetRegisterClass *RC,
+                                         Register, unsigned,
+                                         MachineInstr::MIFlag Flags) const {
   // The reload: XFR (S),disp is the indexed load into any word register.
   // RELOADB is the byte reload, expanded after allocation.
   unsigned Opc;
@@ -573,8 +573,8 @@ static bool callOutlineUsesXOrS(const MachineInstr &MI,
     return false;
 
   auto Overlaps = [&](Register Reg) {
-    return Reg && (TRI.regsOverlap(Reg, CPU6::rX) ||
-                   TRI.regsOverlap(Reg, CPU6::rS));
+    return Reg &&
+           (TRI.regsOverlap(Reg, CPU6::rX) || TRI.regsOverlap(Reg, CPU6::rS));
   };
 
   if (MI.isCall()) {
@@ -657,9 +657,10 @@ CPU6InstrInfo::getOutliningCandidateInfo(
       RepeatedSequenceLocs, SequenceSize, FrameOverhead, Kind);
 }
 
-outliner::InstrType CPU6InstrInfo::getOutliningTypeImpl(
-    const MachineModuleInfo &, MachineBasicBlock::iterator &MBBI,
-    unsigned) const {
+outliner::InstrType
+CPU6InstrInfo::getOutliningTypeImpl(const MachineModuleInfo &,
+                                    MachineBasicBlock::iterator &MBBI,
+                                    unsigned) const {
   MachineInstr &MI = *MBBI;
   switch (MI.getOpcode()) {
   case CPU6::RSR:
@@ -811,12 +812,9 @@ unsigned CPU6InstrInfo::removeBranch(MachineBasicBlock &MBB,
 }
 
 // Both are two bytes; branch relaxation lengthens a jump that does not reach.
-unsigned CPU6InstrInfo::insertBranch(MachineBasicBlock &MBB,
-                                     MachineBasicBlock *TBB,
-                                     MachineBasicBlock *FBB,
-                                     ArrayRef<MachineOperand> Cond,
-                                     const DebugLoc &DL,
-                                     int *BytesAdded) const {
+unsigned CPU6InstrInfo::insertBranch(
+    MachineBasicBlock &MBB, MachineBasicBlock *TBB, MachineBasicBlock *FBB,
+    ArrayRef<MachineOperand> Cond, const DebugLoc &DL, int *BytesAdded) const {
   assert(TBB && "insertBranch must not be told to insert a fallthrough");
   assert(Cond.size() <= 1 && "CPU6 branch conditions are one opcode");
   if (Cond.empty()) {

@@ -69,7 +69,8 @@ public:
 // sets it to the carry out, INR and DCR leave it as it was. So the rewrite
 // needs the ADD's Link to be dead.
 static bool shrinkAddImm(MCInst &Out, const MCInst &MI, bool LinkDead) {
-  if (!LinkDead || MI.getOpcode() != CPU6::ADDimm || !MI.getOperand(2).isImm() ||
+  if (!LinkDead || MI.getOpcode() != CPU6::ADDimm ||
+      !MI.getOperand(2).isImm() ||
       MI.getOperand(0).getReg() != MI.getOperand(1).getReg())
     return false;
   int64_t N = MI.getOperand(2).getImm();

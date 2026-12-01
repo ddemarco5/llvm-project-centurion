@@ -44,9 +44,8 @@ CPU6RegisterInfo::getCalleeSavedRegs(const MachineFunction *) const {
   return CSR_SaveList;
 }
 
-const uint32_t *
-CPU6RegisterInfo::getCallPreservedMask(const MachineFunction &,
-                                       CallingConv::ID) const {
+const uint32_t *CPU6RegisterInfo::getCallPreservedMask(const MachineFunction &,
+                                                       CallingConv::ID) const {
   return CSR_RegMask;
 }
 
@@ -218,12 +217,10 @@ Register obtainBnScratch(const CPU6RegisterInfo &This, MachineInstr &MI,
                          SmallVectorImpl<Register> &Taken) {
   MachineFunction &MF = *MI.getParent()->getParent();
   if (!RS)
-    reportFatalInternalError(
-        "CPU6 bignum indexed operand is out of range and no scavenger is available");
+    reportFatalInternalError("CPU6 bignum indexed operand is out of range and "
+                             "no scavenger is available");
 
-  auto Already = [&](Register R) {
-    return llvm::is_contained(Taken, R);
-  };
+  auto Already = [&](Register R) { return llvm::is_contained(Taken, R); };
   Register Free = RS->scavengeRegisterBackwards(
       CPU6::GPRRegClass, MI.getIterator(), /*RestoreAfter=*/false, SPAdj,
       /*AllowSpill=*/false);
@@ -350,7 +347,8 @@ void addBnSide(MachineInstrBuilder &MIB, const BnResolved &Side) {
 bool rewriteOutOfRangeBignum(const CPU6RegisterInfo &This, MachineInstr &MI,
                              CPU6BignumMode Mode, int SPAdj, RegScavenger *RS) {
   SmallVector<Register, 2> Taken;
-  BnResolved Src = resolveBnSide(This, MI, Mode, /*IsSrc=*/true, SPAdj, RS, Taken);
+  BnResolved Src =
+      resolveBnSide(This, MI, Mode, /*IsSrc=*/true, SPAdj, RS, Taken);
   BnResolved Dst =
       resolveBnSide(This, MI, Mode, /*IsSrc=*/false, SPAdj, RS, Taken);
   CPU6BignumMode NewMode = bnMode(Src.Kind, Dst.Kind);
@@ -430,13 +428,10 @@ bool CPU6RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator MI,
   return false;
 }
 
-bool CPU6RegisterInfo::shouldCoalesce(MachineInstr *MI,
-                                      const TargetRegisterClass *,
-                                      unsigned SubReg,
-                                      const TargetRegisterClass *,
-                                      unsigned DstSubReg,
-                                      const TargetRegisterClass *NewRC,
-                                      LiveIntervals &LIS) const {
+bool CPU6RegisterInfo::shouldCoalesce(
+    MachineInstr *MI, const TargetRegisterClass *, unsigned SubReg,
+    const TargetRegisterClass *, unsigned DstSubReg,
+    const TargetRegisterClass *NewRC, LiveIntervals &LIS) const {
   if (NewRC->getNumRegs() != 1)
     return true;
   // Folding `%b:accb = COPY %w.sub_lo` into %w would make the whole word

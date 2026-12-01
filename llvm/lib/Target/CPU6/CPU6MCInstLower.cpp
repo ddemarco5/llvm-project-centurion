@@ -45,9 +45,8 @@ void CPU6MCInstLower::lowerInstruction(const MachineInstr *MI,
             Expr, MCConstantExpr::create(MO.getOffset(), Ctx), Ctx);
       OutMI.addOperand(MCOperand::createExpr(Expr));
     } else if (MO.isSymbol()) {
-      OutMI.addOperand(MCOperand::createExpr(
-          MCSymbolRefExpr::create(Ctx.getOrCreateSymbol(MO.getSymbolName()),
-                                  Ctx)));
+      OutMI.addOperand(MCOperand::createExpr(MCSymbolRefExpr::create(
+          Ctx.getOrCreateSymbol(MO.getSymbolName()), Ctx)));
     } else if (MO.isMBB()) {
       OutMI.addOperand(MCOperand::createExpr(
           MCSymbolRefExpr::create(MO.getMBB()->getSymbol(), Ctx)));
