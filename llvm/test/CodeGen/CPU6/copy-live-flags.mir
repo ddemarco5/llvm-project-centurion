@@ -1,0 +1,118 @@
+# RUN: split-file %s %t
+# RUN: llc -mtriple=cpu6 -run-pass=postrapseudos -verify-machineinstrs -o - \
+# RUN:   %t/word.mir | FileCheck %s
+# RUN: not llc -mtriple=cpu6 -run-pass=postrapseudos -o /dev/null \
+# RUN:   %t/byte.mir 2>&1 | FileCheck %s --check-prefix=BYTE
+
+# A COPY becomes XFR, which writes Minus and Value. PHI elimination puts a
+# select's copies at the end of the compare's block, between the compare and
+# its branch. There a word copy goes through the stack: STK and POP leave the
+# flags alone (CenREE: the cc byte after CPF is unchanged by both). Where the
+# flags are dead, it stays XFR.
+
+#--- word.mir
+# CHECK-LABEL: name: live_to_branch
+# CHECK:      CPF_RR
+# CHECK-NEXT: STK killed $rx, 1
+# CHECK-NEXT: $rb = POP 1
+# CHECK-NEXT: BZ
+---
+name: live_to_branch
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $rb, $rc, $rx
+    CPF_RR 4, killed $rb, killed $rc, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+    $rb = COPY killed $rx
+    BZ %bb.2, implicit $rv
+  bb.1:
+    liveins: $rb
+    RSR
+  bb.2:
+    liveins: $rb
+    RSR
+...
+
+# The flags are read in the next block.
+# CHECK-LABEL: name: live_into_successor
+# CHECK:      CPF_RR
+# CHECK-NEXT: STK killed $rx, 1
+# CHECK-NEXT: $rb = POP 1
+---
+name: live_into_successor
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $rb, $rc, $rx
+    CPF_RR 4, killed $rb, killed $rc, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+    $rb = COPY killed $rx
+  bb.1:
+    successors: %bb.2, %bb.3
+    liveins: $rb, $rv
+    BZ %bb.3, implicit $rv
+  bb.2:
+    liveins: $rb
+    RSR
+  bb.3:
+    liveins: $rb
+    RSR
+...
+
+# TST writes both flags again before the branch reads them.
+# CHECK-LABEL: name: rewritten_before_use
+# CHECK:      CPF_RR
+# CHECK-NEXT: $rb = XFR killed $rx
+# CHECK-NEXT: TST
+---
+name: rewritten_before_use
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $rb, $rc, $rx
+    CPF_RR 4, killed $rb, killed $rc, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+    $rb = COPY killed $rx
+    TST $rb, implicit-def $rm, implicit-def $rv
+    BZ %bb.2, implicit $rv
+  bb.1:
+    liveins: $rb
+    RSR
+  bb.2:
+    liveins: $rb
+    RSR
+...
+
+# CHECK-LABEL: name: dead
+# CHECK:      CPF_RR
+# CHECK-NEXT: $rb = XFR killed $rx
+---
+name: dead
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $rb, $rc, $rx
+    CPF_RR 4, killed $rb, killed $rc, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def dead $rv
+    $rb = COPY killed $rx
+    RSR
+...
+
+#--- byte.mir
+# No byte form keeps the flags, so this is an error, not a silent XFRB.
+# BYTE: LLVM ERROR: CPU6 cannot copy a byte register while Minus or Value is live
+---
+name: byte_live
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $rb, $rc, $rxl
+    CPF_RR 4, killed $rb, killed $rc, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+    $rbl = COPY killed $rxl
+    BZ %bb.2, implicit $rv
+  bb.1:
+    RSR
+  bb.2:
+    RSR
+...

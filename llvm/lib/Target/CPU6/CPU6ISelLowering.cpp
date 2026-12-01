@@ -1049,6 +1049,9 @@ SDValue CPU6TargetLowering::combineCarryStep(SDNode *N,
 // CPF's equality result is select_cc 0, 1, BZ: 0 when the buffers match.
 // icmp eq of that with 0 is 1 when they match, which is the same compare
 // with the constants swapped, so the test does not become a second compare.
+// That new select takes the compare's glue, which only one node may use: when
+// the result has another user (an icmp ne of it as well), the eq test stays
+// a compare of the select. icmp ne is the select itself, so it always folds.
 static SDValue combineMemcmpTest(SDNode *N, SelectionDAG &DAG) {
   SDValue X = N->getOperand(0);
   if (X.getOpcode() != CPU6ISD::SELECT_CC || !isNullConstant(N->getOperand(1)))
@@ -1062,12 +1065,14 @@ static SDValue combineMemcmpTest(SDNode *N, SelectionDAG &DAG) {
   ISD::CondCode CC = cast<CondCodeSDNode>(N->getOperand(2))->get();
   SDLoc DL(N);
   SDValue Sel;
-  if (CC == ISD::SETEQ)
+  if (CC == ISD::SETEQ) {
+    if (!X.hasOneUse())
+      return SDValue();
     Sel = DAG.getNode(CPU6ISD::SELECT_CC, DL, MVT::i16,
                       DAG.getConstant(1, DL, MVT::i16),
                       DAG.getConstant(0, DL, MVT::i16), X.getOperand(2),
                       X.getOperand(3));
-  else if (CC == ISD::SETNE)
+  } else if (CC == ISD::SETNE)
     Sel = X;
   else
     return SDValue();

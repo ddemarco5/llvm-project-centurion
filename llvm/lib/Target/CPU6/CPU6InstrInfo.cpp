@@ -65,6 +65,29 @@ unsigned llvm::cpu6BignumOpcode(unsigned Opcode, CPU6BignumMode Mode) {
   llvm_unreachable("not a CPU6 bignum opcode");
 }
 
+// Whether Minus or Value is read at or after MI before it is written again,
+// in this block or by a successor that takes it live in.
+static bool flagsLiveAt(MachineBasicBlock &MBB,
+                        MachineBasicBlock::iterator MI) {
+  const TargetRegisterInfo &TRI =
+      *MBB.getParent()->getSubtarget().getRegisterInfo();
+  for (Register Flag : {CPU6::rM, CPU6::rV}) {
+    bool Written = false;
+    for (auto I = MI; I != MBB.end() && !Written; ++I) {
+      if (I->isDebugInstr())
+        continue;
+      if (I->readsRegister(Flag, &TRI))
+        return true;
+      Written = I->modifiesRegister(Flag, &TRI);
+    }
+    if (!Written && any_of(MBB.successors(), [&](MachineBasicBlock *S) {
+          return S->isLiveIn(Flag);
+        }))
+      return true;
+  }
+  return false;
+}
+
 void CPU6InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
                                 MachineBasicBlock::iterator MI,
                                 const DebugLoc &DL, Register DestReg,
@@ -78,7 +101,24 @@ void CPU6InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
   // the text is "XFR src,dest". BuildMI's destination argument is the out
   // operand; addReg appends the source:
   
+  //
+  // XFR and XFRB set Minus and Value from the value moved. A copy is not
+  // supposed to touch the flags, and PHI elimination puts a select's copies
+  // at the end of the compare's block, between the compare and its branch.
+  // There a word copy goes through the stack instead: STK and POP leave the
+  // flags alone. There is no such byte form, and no word form for S, the
+  // stack pointer itself.
+  bool FlagsLive = flagsLiveAt(MBB, MI);
   if (CPU6::GPRRegClass.contains(DestReg, SrcReg)) {
+    if (FlagsLive) {
+      if (DestReg == CPU6::rS || SrcReg == CPU6::rS)
+        report_fatal_error("CPU6 cannot copy S while Minus or Value is live");
+      BuildMI(MBB, MI, DL, get(CPU6::STK))
+          .addReg(SrcReg, getKillRegState(KillSrc))
+          .addImm(1);
+      BuildMI(MBB, MI, DL, get(CPU6::POP), DestReg).addImm(1);
+      return;
+    }
     BuildMI(MBB, MI, DL, get(CPU6::XFR), DestReg)
         .addReg(SrcReg, getKillRegState(KillSrc));
     return;
@@ -87,6 +127,9 @@ void CPU6InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
   // Byte move is XFRB, same operand order. Any byte register can be either
   // side, upper or lower half.
   if (CPU6::GPRBRegClass.contains(DestReg, SrcReg)) {
+    if (FlagsLive)
+      report_fatal_error(
+          "CPU6 cannot copy a byte register while Minus or Value is live");
     BuildMI(MBB, MI, DL, get(CPU6::XFRB), DestReg)
         .addReg(SrcReg, getKillRegState(KillSrc));
     return;

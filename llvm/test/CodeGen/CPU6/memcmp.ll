@@ -118,6 +118,23 @@ define i1 @eqlocal() nounwind {
   ret i1 %r
 }
 
+; One result tested both == 0 and != 0 reads the flags of one CPF. The == 0
+; test used to glue a second select to that compare, and the scheduler
+; asserted ("Node already inserted!").
+; CHECK-LABEL: eq_and_ne:
+; CHECK: CPF 4,
+; CHECK-NOT: CPF
+; CHECK: RSR
+define i16 @eq_and_ne(ptr %a, ptr %b, ptr %o) nounwind {
+  %c = call i16 @memcmp(ptr %a, ptr %b, i16 5)
+  %n = icmp ne i16 %c, 0
+  %nz = zext i1 %n to i16
+  store i16 %nz, ptr %o
+  %e = icmp eq i16 %c, 0
+  %ez = zext i1 %e to i16
+  ret i16 %ez
+}
+
 ; CHECK-LABEL: diff2:
 ; CHECK: SUB
 ; CHECK: BNL
