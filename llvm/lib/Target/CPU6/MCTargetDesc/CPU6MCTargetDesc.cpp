@@ -38,9 +38,12 @@ static MCInstrInfo *createCPU6MCInstrInfo() {
   return X;
 }
 
+// The return-address register, the CIE's return-address column. JSR puts the
+// return address in X (see CPU6RegisterInfo's constructor, which CodeGen
+// uses)
 static MCRegisterInfo *createCPU6MCRegisterInfo(const Triple &TT) {
   MCRegisterInfo *X = new MCRegisterInfo();
-  InitCPU6MCRegisterInfo(X, CPU6::rA);
+  InitCPU6MCRegisterInfo(X, CPU6::rX);
   return X;
 }
 
