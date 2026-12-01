@@ -216,6 +216,30 @@ def BS4: Branch<0x1D, "BS4">;   // Branch if Sense Switch 4 Set
 def BI: Branch<0x1E, "BI">;   // Branch on interrupts enabled
 def BCK: Branch<0x1F, "BCK">;   // Branch on AH at interrupt level 1 bit 0 set (probably)
 }
+
+// Each flag test and its inverse, for branch analysis and for reversing a
+// branch. The sense-switch tests above have no inverse.
+class CPU6OppositeBranch<Instruction br, Instruction opposite> {
+  Instruction Opcode = br;
+  Instruction Opposite = opposite;
+}
+multiclass OppositeBranches<Instruction a, Instruction b> {
+  def _a : CPU6OppositeBranch<a, b>;
+  def _b : CPU6OppositeBranch<b, a>;
+}
+defm OppL : OppositeBranches<BL, BNL>;
+defm OppF : OppositeBranches<BF, BNF>;
+defm OppZ : OppositeBranches<BZ, BNZ>;
+defm OppM : OppositeBranches<BM, BP>;
+defm OppGZ : OppositeBranches<BGZ, BLE>;
+def CPU6OppositeBranchTable : GenericTable {
+  let FilterClass = "CPU6OppositeBranch";
+  let CppTypeName = "CPU6OppositeBranch";
+  let Fields = ["Opcode", "Opposite"];
+  let PrimaryKey = ["Opcode"];
+  let PrimaryKeyName = "getCPU6OppositeBranch";
+}
+
 // The byte is a service number, not a displacement. CenREE: SVC 9 at 0x103
 // and SVC 200 at 0x101 go to the same place.
 def SVC : SingleArg16<0x66, (outs), (ins uimm8:$argbyte), "SVC", "$argbyte">; // System call

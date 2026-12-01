@@ -58,6 +58,16 @@ struct CPU6IndexedMem {
 #define GET_CPU6IndexedMemTable_DECL
 #define GET_CPU6IndexedMemTable_IMPL
 #include "CPU6GenSearchableTables.inc"
+
+// A flag-test branch and its inverse. See CPU6OppositeBranchTable in
+// CPU6InstrInfo.td.
+struct CPU6OppositeBranch {
+  uint16_t Opcode;
+  uint16_t Opposite;
+};
+#define GET_CPU6OppositeBranchTable_DECL
+#define GET_CPU6OppositeBranchTable_IMPL
+#include "CPU6GenSearchableTables.inc"
 } // namespace
 } // namespace llvm::CPU6
 
@@ -695,30 +705,8 @@ MachineBasicBlock::iterator CPU6InstrInfo::insertOutlinedCall(
 }
 
 unsigned CPU6InstrInfo::getOppositeBranch(unsigned Opc) {
-  switch (Opc) {
-  case CPU6::BL:
-    return CPU6::BNL;
-  case CPU6::BNL:
-    return CPU6::BL;
-  case CPU6::BF:
-    return CPU6::BNF;
-  case CPU6::BNF:
-    return CPU6::BF;
-  case CPU6::BZ:
-    return CPU6::BNZ;
-  case CPU6::BNZ:
-    return CPU6::BZ;
-  case CPU6::BM:
-    return CPU6::BP;
-  case CPU6::BP:
-    return CPU6::BM;
-  case CPU6::BGZ:
-    return CPU6::BLE;
-  case CPU6::BLE:
-    return CPU6::BGZ;
-  default:
-    return 0;
-  }
+  const CPU6::CPU6OppositeBranch *E = CPU6::getCPU6OppositeBranch(Opc);
+  return E ? E->Opposite : 0;
 }
 
 // Cond is the flag test's opcode. The compare before it is a terminator (see
