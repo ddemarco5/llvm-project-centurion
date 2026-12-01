@@ -1,13 +1,13 @@
 # CPU6 known test failures
 
-Baseline taken on branch `cpu6-cleanup/phase-B` (2026-11-30), tree configured
+Taken on `23.x-cpu6` at the end of Phase 0 (2026-12-01), tree configured
 as in the `cpu6-build` skill (assertions on).
 
 | Suite | Result |
 |---|---|
-| `llvm/test/CodeGen/CPU6` + `llvm/test/MC/CPU6` | 48 / 48 pass |
+| `llvm/test/CodeGen/CPU6` + `llvm/test/MC/CPU6` | 60 / 60 pass |
 | `clang/test/CodeGen/CPU6` | 11 / 11 pass |
-| `lld/test/ELF --filter cpu6` | 10 / 10 pass |
+| `lld/test/ELF --filter cpu6` | 11 / 11 pass |
 
 No pre-existing failures.
 

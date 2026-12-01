@@ -83,6 +83,8 @@ A read-only audit also found real bugs.
 
 Re-snapshot the metrics baseline at the end of Phase 0. Correctness fixes may cost bytes; record them.
 
+> **Status: done** (2026-12-01), one commit per task, 0.1–0.10. The metrics baseline is re-snapshotted: 116 units, 1130 functions. Every function in the Phase B baseline is byte-identical, so Phase 0 cost no bytes; the 14 new functions are the tests added by 0.1, 0.2 and 0.3.
+
 ## Phase 1: dead code and hygiene **[NFC]**
 
 | # | Task |

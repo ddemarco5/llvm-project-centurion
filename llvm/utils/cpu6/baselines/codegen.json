@@ -30,6 +30,16 @@
    "bytes": 75,
    "insts": 33
   },
+  "CodeGen/bignum-value-order.ll@O0": {
+   "status": "ok",
+   "bytes": 377,
+   "insts": 112
+  },
+  "CodeGen/bignum-value-order.ll@O2": {
+   "status": "ok",
+   "bytes": 329,
+   "insts": 98
+  },
   "CodeGen/bignum.ll@O2": {
    "status": "ok",
    "bytes": 2408,
@@ -168,6 +178,11 @@
    "bytes": 45,
    "insts": 27
   },
+  "CodeGen/global-ptr.ll@O2": {
+   "status": "ok",
+   "bytes": 1,
+   "insts": 1
+  },
   "CodeGen/inline-asm.ll@O2": {
    "status": "ok",
    "bytes": 33,
@@ -185,8 +200,8 @@
   },
   "CodeGen/memcmp.ll@O2": {
    "status": "ok",
-   "bytes": 458,
-   "insts": 203
+   "bytes": 494,
+   "insts": 219
   },
   "CodeGen/memops.ll@O2": {
    "status": "ok",
@@ -850,6 +865,78 @@
   "CodeGen/atomic.ll@O2|load_store": {
    "bytes": 21,
    "insts": 11,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/bignum-value-order.ll@O0|add128_clobber": {
+   "bytes": 71,
+   "insts": 20,
+   "spills": 1,
+   "reloads": 1
+  },
+  "CodeGen/bignum-value-order.ll@O0|mul_call": {
+   "bytes": 83,
+   "insts": 25,
+   "spills": 1,
+   "reloads": 1
+  },
+  "CodeGen/bignum-value-order.ll@O0|mul_clobber": {
+   "bytes": 55,
+   "insts": 17,
+   "spills": 1,
+   "reloads": 1
+  },
+  "CodeGen/bignum-value-order.ll@O0|mul_loads_clobber": {
+   "bytes": 43,
+   "insts": 14,
+   "spills": 1,
+   "reloads": 1
+  },
+  "CodeGen/bignum-value-order.ll@O0|sdiv64_clobber": {
+   "bytes": 87,
+   "insts": 24,
+   "spills": 1,
+   "reloads": 1
+  },
+  "CodeGen/bignum-value-order.ll@O0|srem_clobber": {
+   "bytes": 38,
+   "insts": 12,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/bignum-value-order.ll@O2|add128_clobber": {
+   "bytes": 59,
+   "insts": 17,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/bignum-value-order.ll@O2|mul_call": {
+   "bytes": 75,
+   "insts": 23,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/bignum-value-order.ll@O2|mul_clobber": {
+   "bytes": 47,
+   "insts": 14,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/bignum-value-order.ll@O2|mul_loads_clobber": {
+   "bytes": 35,
+   "insts": 11,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/bignum-value-order.ll@O2|sdiv64_clobber": {
+   "bytes": 75,
+   "insts": 21,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/bignum-value-order.ll@O2|srem_clobber": {
+   "bytes": 38,
+   "insts": 12,
    "spills": 0,
    "reloads": 0
   },
@@ -2341,6 +2428,12 @@
    "spills": 0,
    "reloads": 0
   },
+  "CodeGen/global-ptr.ll@O2|f": {
+   "bytes": 1,
+   "insts": 1,
+   "spills": 0,
+   "reloads": 0
+  },
   "CodeGen/inline-asm.ll@O2|addimm": {
    "bytes": 5,
    "insts": 2,
@@ -2470,6 +2563,12 @@
   "CodeGen/memcmp.ll@O2|eq9": {
    "bytes": 12,
    "insts": 6,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/memcmp.ll@O2|eq_and_ne": {
+   "bytes": 36,
+   "insts": 16,
    "spills": 0,
    "reloads": 0
   },
@@ -7263,9 +7362,9 @@
   }
  },
  "totals": {
-  "bytes": 61587,
-  "insts": 19872,
-  "spills": 1352,
-  "reloads": 1925
+  "bytes": 62330,
+  "insts": 20099,
+  "spills": 1357,
+  "reloads": 1930
  }
 }
