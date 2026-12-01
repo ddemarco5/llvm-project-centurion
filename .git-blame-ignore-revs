@@ -158,3 +158,6 @@ a7ba8dcad76476478100c228a31d9c48391b1e03
 
 # [NFC][clang] Split clang/lib/CodeGen/CGBuiltin.cpp into target-specific files (#132252)
 7f920e2e5f70b25c79adbc0b1005b1d1286d4681
+
+# [CPU6][NFC] clang-format llvm/lib/Target/CPU6 (cleanup Phase 1.6)
+dc7f7e16e3e4f366dcf9a20a0d6d2e49ed6b857c

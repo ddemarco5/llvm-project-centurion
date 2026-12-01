@@ -1,6 +1,6 @@
 # CPU6 known test failures
 
-Taken on `23.x-cpu6` at the end of Phase 0 (2026-12-01), tree configured
+Taken on `23.x-cpu6` at the end of Phase 1 (2026-12-01), tree configured
 as in the `cpu6-build` skill (assertions on).
 
 | Suite | Result |
