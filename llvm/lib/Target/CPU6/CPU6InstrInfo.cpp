@@ -28,41 +28,33 @@ CPU6InstrInfo::CPU6InstrInfo(const CPU6Subtarget &STI)
     : CPU6GenInstrInfo(STI, RI, CPU6::ADJCALLSTACKDOWN, CPU6::ADJCALLSTACKUP),
       RI() {}
 
-// One row per selector, columns in CPU6BignumMode order.
-struct CPU6BignumFamily {
-  unsigned Ops[9];
+// The generated table names opcodes without the CPU6:: prefix.
+namespace llvm::CPU6 {
+namespace {
+struct CPU6BignumEntry {
+  uint16_t Opcode;
+  uint8_t Sel;
+  uint8_t Mode;
 };
-
-static const CPU6BignumFamily CPU6BignumFamilies[] = {
-#define CPU6_BN_ROW(N)                                                         \
-  {CPU6::N##_AA, CPU6::N##_AX, CPU6::N##_AR, CPU6::N##_XA, CPU6::N##_XX,       \
-   CPU6::N##_XR, CPU6::N##_RA, CPU6::N##_RX, CPU6::N##_RR},
-    CPU6_BN_ROW(BNA) CPU6_BN_ROW(BNS) CPU6_BN_ROW(BNC) CPU6_BN_ROW(ZAD)
-        CPU6_BN_ROW(ZSU) CPU6_BN_ROW(M) CPU6_BN_ROW(D) CPU6_BN_ROW(DRM)
-            CPU6_BN_ROW(CTB) CPU6_BN_ROW(CFB)
-#undef CPU6_BN_ROW
-};
+#define GET_CPU6BignumTable_DECL
+#define GET_CPU6BignumTable_IMPL
+#include "CPU6GenSearchableTables.inc"
+} // namespace
+} // namespace llvm::CPU6
 
 bool llvm::classifyCPU6Bignum(unsigned Opcode, CPU6BignumMode &Mode) {
-  for (const CPU6BignumFamily &Family : CPU6BignumFamilies) {
-    for (unsigned I = 0; I < 9; ++I) {
-      if (Family.Ops[I] == Opcode) {
-        Mode = static_cast<CPU6BignumMode>(I);
-        return true;
-      }
-    }
-  }
-  return false;
+  const CPU6::CPU6BignumEntry *E = CPU6::getCPU6BignumEntry(Opcode);
+  if (!E)
+    return false;
+  Mode = static_cast<CPU6BignumMode>(E->Mode);
+  return true;
 }
 
 unsigned llvm::cpu6BignumOpcode(unsigned Opcode, CPU6BignumMode Mode) {
-  for (const CPU6BignumFamily &Family : CPU6BignumFamilies) {
-    for (unsigned I = 0; I < 9; ++I) {
-      if (Family.Ops[I] == Opcode)
-        return Family.Ops[static_cast<unsigned>(Mode)];
-    }
-  }
-  llvm_unreachable("not a CPU6 bignum opcode");
+  const CPU6::CPU6BignumEntry *E = CPU6::getCPU6BignumEntry(Opcode);
+  assert(E && "not a CPU6 bignum opcode");
+  return CPU6::getCPU6BignumEntryBySelMode(E->Sel, static_cast<unsigned>(Mode))
+      ->Opcode;
 }
 
 bool CPU6InstrInfo::isFlagLiveAt(const MachineBasicBlock &MBB,

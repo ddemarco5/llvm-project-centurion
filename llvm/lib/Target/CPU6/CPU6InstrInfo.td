@@ -2457,6 +2457,34 @@ foreach OP = BigOps in {
   }
 }
 
+// Each opcode above, by selector and addressing mode. The mode is
+// CPU6BignumMode: the source kind times 3 plus the destination kind, with A
+// (address) 0, X (indexed) 1 and R (register) 2. getCPU6BignumEntry finds an
+// opcode's selector and mode; getCPU6BignumEntryBySelMode finds the opcode
+// for a selector in another mode.
+class CPU6BignumEntry<Instruction inst, bits<4> sel, bits<4> mode> {
+  Instruction Opcode = inst;
+  bits<4> Sel = sel;
+  bits<4> Mode = mode;
+}
+defvar BNModes = ["AA", "AX", "AR", "XA", "XX", "XR", "RA", "RX", "RR"];
+foreach OP = BigOps in
+  foreach M = !range(9) in
+    def : CPU6BignumEntry<
+              !cast<Instruction>(!strconcat(OP.Name, "_", BNModes[M])),
+              OP.Sel, M>;
+def CPU6BignumTable : GenericTable {
+  let FilterClass = "CPU6BignumEntry";
+  let CppTypeName = "CPU6BignumEntry";
+  let Fields = ["Opcode", "Sel", "Mode"];
+  let PrimaryKey = ["Opcode"];
+  let PrimaryKeyName = "getCPU6BignumEntry";
+}
+def getCPU6BignumEntryBySelMode : SearchIndex {
+  let Table = CPU6BignumTable;
+  let Key = ["Sel", "Mode"];
+}
+
 class BN6LitD<bits<4> sel, string name>
       : CenturionInst48<(outs), (ins uimm4:$k, i8imm:$lit, abs16:$addr),
         name, "$k,$lit,(${addr})"> {

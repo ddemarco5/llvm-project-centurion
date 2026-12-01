@@ -104,7 +104,7 @@ int64_t frameDisp(MachineFunction &MF, int FI, int64_t Extra, int SPAdj,
   return Offset;
 }
 
-enum class BnSideKind { Abs, Idx, Reg };
+using BnSideKind = CPU6BignumSide;
 
 struct BnSideLoc {
   BnSideKind Kind;
@@ -112,56 +112,12 @@ struct BnSideLoc {
 };
 
 // Explicit operands are l, k, then the source tail, then the destination
-// tail. An indexed tail is (base, disp).
+// tail. An indexed tail is (base, disp); the others are one operand.
 BnSideLoc bnSideLoc(CPU6BignumMode Mode, bool IsSrc) {
-  switch (Mode) {
-  case CPU6BignumMode::AA:
-    return {BnSideKind::Abs, IsSrc ? 2u : 3u};
-  case CPU6BignumMode::AX:
-    return IsSrc ? BnSideLoc{BnSideKind::Abs, 2}
-                 : BnSideLoc{BnSideKind::Idx, 3};
-  case CPU6BignumMode::AR:
-    return IsSrc ? BnSideLoc{BnSideKind::Abs, 2}
-                 : BnSideLoc{BnSideKind::Reg, 3};
-  case CPU6BignumMode::XA:
-    return IsSrc ? BnSideLoc{BnSideKind::Idx, 2}
-                 : BnSideLoc{BnSideKind::Abs, 4};
-  case CPU6BignumMode::XX:
-    return IsSrc ? BnSideLoc{BnSideKind::Idx, 2}
-                 : BnSideLoc{BnSideKind::Idx, 4};
-  case CPU6BignumMode::XR:
-    return IsSrc ? BnSideLoc{BnSideKind::Idx, 2}
-                 : BnSideLoc{BnSideKind::Reg, 4};
-  case CPU6BignumMode::RA:
-    return IsSrc ? BnSideLoc{BnSideKind::Reg, 2}
-                 : BnSideLoc{BnSideKind::Abs, 3};
-  case CPU6BignumMode::RX:
-    return IsSrc ? BnSideLoc{BnSideKind::Reg, 2}
-                 : BnSideLoc{BnSideKind::Idx, 3};
-  case CPU6BignumMode::RR:
-    return {BnSideKind::Reg, IsSrc ? 2u : 3u};
-  }
-  llvm_unreachable("bad bignum mode");
-}
-
-CPU6BignumMode bnMode(BnSideKind Src, BnSideKind Dst) {
-  if (Src == BnSideKind::Abs && Dst == BnSideKind::Abs)
-    return CPU6BignumMode::AA;
-  if (Src == BnSideKind::Abs && Dst == BnSideKind::Idx)
-    return CPU6BignumMode::AX;
-  if (Src == BnSideKind::Abs && Dst == BnSideKind::Reg)
-    return CPU6BignumMode::AR;
-  if (Src == BnSideKind::Idx && Dst == BnSideKind::Abs)
-    return CPU6BignumMode::XA;
-  if (Src == BnSideKind::Idx && Dst == BnSideKind::Idx)
-    return CPU6BignumMode::XX;
-  if (Src == BnSideKind::Idx && Dst == BnSideKind::Reg)
-    return CPU6BignumMode::XR;
-  if (Src == BnSideKind::Reg && Dst == BnSideKind::Abs)
-    return CPU6BignumMode::RA;
-  if (Src == BnSideKind::Reg && Dst == BnSideKind::Idx)
-    return CPU6BignumMode::RX;
-  return CPU6BignumMode::RR;
+  BnSideKind Src = cpu6BignumSrc(Mode);
+  if (IsSrc)
+    return {Src, 2};
+  return {cpu6BignumDst(Mode), Src == BnSideKind::Idx ? 4u : 3u};
 }
 
 // True when some indexed frame operand does not fit in the signed byte.
@@ -351,7 +307,7 @@ bool rewriteOutOfRangeBignum(const CPU6RegisterInfo &This, MachineInstr &MI,
       resolveBnSide(This, MI, Mode, /*IsSrc=*/true, SPAdj, RS, Taken);
   BnResolved Dst =
       resolveBnSide(This, MI, Mode, /*IsSrc=*/false, SPAdj, RS, Taken);
-  CPU6BignumMode NewMode = bnMode(Src.Kind, Dst.Kind);
+  CPU6BignumMode NewMode = cpu6BignumMode(Src.Kind, Dst.Kind);
   MachineFunction &MF = *MI.getParent()->getParent();
   const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
   MachineInstrBuilder MIB =

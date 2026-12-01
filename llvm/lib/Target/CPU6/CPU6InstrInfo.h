@@ -19,9 +19,24 @@ namespace llvm {
 
 class CPU6Subtarget;
 
-// Addressing mode of a 0x46 instruction. The order is the operand-layout
-// order used by cpu6BignumOpcode's table.
+// One side of a 0x46 instruction: a 16-bit address (A), an index register
+// and a signed byte displacement (X), or a register (R).
+enum class CPU6BignumSide { Abs, Idx, Reg };
+
+// Addressing mode of a 0x46 instruction: the source side times 3 plus the
+// destination side.
 enum class CPU6BignumMode { AA, AX, AR, XA, XX, XR, RA, RX, RR };
+
+inline CPU6BignumMode cpu6BignumMode(CPU6BignumSide Src, CPU6BignumSide Dst) {
+  return static_cast<CPU6BignumMode>(static_cast<unsigned>(Src) * 3 +
+                                     static_cast<unsigned>(Dst));
+}
+inline CPU6BignumSide cpu6BignumSrc(CPU6BignumMode Mode) {
+  return static_cast<CPU6BignumSide>(static_cast<unsigned>(Mode) / 3);
+}
+inline CPU6BignumSide cpu6BignumDst(CPU6BignumMode Mode) {
+  return static_cast<CPU6BignumSide>(static_cast<unsigned>(Mode) % 3);
+}
 
 // True when Opc is one selector of 0x46. Mode is which addressing form.
 bool classifyCPU6Bignum(unsigned Opcode, CPU6BignumMode &Mode);
@@ -30,16 +45,8 @@ bool classifyCPU6Bignum(unsigned Opcode, CPU6BignumMode &Mode);
 unsigned cpu6BignumOpcode(unsigned Opcode, CPU6BignumMode Mode);
 
 inline bool isCPU6BignumIndexed(CPU6BignumMode Mode) {
-  switch (Mode) {
-  case CPU6BignumMode::AX:
-  case CPU6BignumMode::XA:
-  case CPU6BignumMode::XX:
-  case CPU6BignumMode::XR:
-  case CPU6BignumMode::RX:
-    return true;
-  default:
-    return false;
-  }
+  return cpu6BignumSrc(Mode) == CPU6BignumSide::Idx ||
+         cpu6BignumDst(Mode) == CPU6BignumSide::Idx;
 }
 
 class CPU6InstrInfo : public CPU6GenInstrInfo {

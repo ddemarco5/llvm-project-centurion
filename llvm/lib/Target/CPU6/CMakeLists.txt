@@ -4,6 +4,7 @@ set(LLVM_TARGET_DEFINITIONS CPU6.td)
 
 tablegen(LLVM CPU6GenRegisterInfo.inc -gen-register-info)
 tablegen(LLVM CPU6GenSDNodeInfo.inc -gen-sd-node-info)
+tablegen(LLVM CPU6GenSearchableTables.inc -gen-searchable-tables)
 tablegen(LLVM CPU6GenInstrInfo.inc -gen-instr-info)
 tablegen(LLVM CPU6GenMCCodeEmitter.inc -gen-emitter)
 tablegen(LLVM CPU6GenMCPseudoLowering.inc -gen-pseudo-lowering)
