@@ -870,7 +870,8 @@ SDValue CPU6TargetLowering::combineBignumRem(StoreSDNode *St,
 // compares stay as they are. InstCombine turns uge X, C into ugt X, C-1, so
 // ugt of a non-negative C folds when C+1 still fits in that byte. ule arrives
 // as ult of C+1 and folds the same way. Past 127 there is no such byte.
-SDValue foldLiteralCompare(SDNode *N, SelectionDAG &DAG, unsigned Len) {
+static SDValue foldLiteralCompare(SDNode *N, SelectionDAG &DAG,
+                                  unsigned Len) {
   if (Len != 3 && Len != 7)
     return SDValue();
   EVT VT = N->getOperand(0).getValueType();

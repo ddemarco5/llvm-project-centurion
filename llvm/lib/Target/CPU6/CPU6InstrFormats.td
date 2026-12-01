@@ -1,3 +1,11 @@
+//===-- CPU6InstrFormats.td - CPU6 instruction formats -----*- tablegen -*-===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+
 // Instruction formats. A CPU6 instruction is 1 to 7 bytes: up to 3 for most
 // forms, and more for the 0x46 bignum and 0x47 block operations.
 

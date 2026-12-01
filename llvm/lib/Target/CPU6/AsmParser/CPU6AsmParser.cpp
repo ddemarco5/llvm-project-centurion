@@ -1,7 +1,9 @@
+//===-- CPU6AsmParser.cpp - Parse CPU6 assembly into MCInsts ----*- C++ -*-===//
+//
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-//                CPU6 Assembly Parser Logic
+//
 //===----------------------------------------------------------------------===//
 
 #include "TargetInfo/CPU6TargetInfo.h"
