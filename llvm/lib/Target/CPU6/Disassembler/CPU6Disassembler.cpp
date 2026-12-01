@@ -182,95 +182,29 @@ static DecodeStatus decodeSImmOperand(MCInst &Inst, int64_t Imm,
 
 #include "CPU6GenDisassemblerTables.inc"
 
+// An instruction is 1 to 7 bytes, and the first byte does not give the
+// length: one opcode can have a short and a long form. So try the tables from
+// shortest to longest, each only while that many bytes remain. The word for
+// the N-byte table is the first N bytes, big-endian. A byte that starts no
+// known encoding, or an encoding cut short by the end of the input, fails
+// with Size 1, so the caller skips that byte and resynchronises.
 DecodeStatus CPU6Disassembler::getInstruction(MCInst &MI, uint64_t &Size,
                                                ArrayRef<uint8_t> Bytes,
                                                uint64_t Address,
                                                raw_ostream &CS) const {
-
-    // Use a uint32_t because we have instructions up to 24 bits, which has no easy native type
-    uint32_t Inst;
-    DecodeStatus Result;
-
-    // We never have an instruction less than 1 byte... seems obvious.. idk if we need this check
-    if (Bytes.size() < 1) {
-        Size = 0;
-        return MCDisassembler::Fail;
-    }
-
-
-    // For CPU6 this is going to be not so straightforward. We'll need to read 1 byte at a time,
-    // check if it's a valid instruction, and read up to 2 more bytes, checking each time.
-    // read our first byte and check if it's a valid instruction
-    Inst = support::endian::read32be(Bytes.data());
-    // try to decode only the first byte we read
-    Result = decodeInstruction(DecoderTable8, MI, (Inst >> 24), Address, this, STI);
-    LLVM_DEBUG(dbgs() << "Trying to decode as 1 byte isntruction.\n");
+  static const uint8_t *const Tables[] = {
+      DecoderTable8,  DecoderTable16, DecoderTable24, DecoderTable32,
+      DecoderTable40, DecoderTable48, DecoderTable56};
+  uint64_t Insn = 0;
+  for (size_t N = 1; N <= std::size(Tables) && N <= Bytes.size(); ++N) {
+    Insn = (Insn << 8) | Bytes[N - 1];
+    DecodeStatus Result =
+        decodeInstruction(Tables[N - 1], MI, Insn, Address, this, STI);
     if (Result != MCDisassembler::Fail) {
-        Size = 1;
-        return Result;
+      Size = N;
+      return Result;
     }
-    // It wasn't, read in our second byte
-    Result = decodeInstruction(DecoderTable16, MI, (Inst >> 16), Address, this, STI);
-    LLVM_DEBUG(dbgs() << "Trying to decode as 2 byte instruction.\n");
-    if (Result != MCDisassembler::Fail) {
-        Size = 2;
-        return Result;
-    }
-    // It wasn't, read in our third byte
-    Result = decodeInstruction(DecoderTable24, MI, (Inst >> 8), Address, this, STI);
-    LLVM_DEBUG(dbgs() << "Trying to decode as 3 byte instruction.\n");
-    if (Result != MCDisassembler::Fail) {
-        Size = 3;
-        return Result;
-    }
-    // 5x literal ADD/XFR. Try it only when four bytes are present.
-    if (Bytes.size() >= 4) {
-        Result = decodeInstruction(DecoderTable32, MI, Inst, Address, this, STI);
-        LLVM_DEBUG(dbgs() << "Trying to decode as 4 byte instruction.\n");
-        if (Result != MCDisassembler::Fail) {
-            Size = 4;
-            return Result;
-        }
-    }
-    // Page and block-move tails. Try it only when five bytes are present.
-    if (Bytes.size() >= 5) {
-        uint64_t Wide5 = 0;
-        for (unsigned I = 0; I < 5; ++I)
-            Wide5 = (Wide5 << 8) | Bytes[I];
-        Result = decodeInstruction(DecoderTable40, MI, Wide5, Address, this, STI);
-        LLVM_DEBUG(dbgs() << "Trying to decode as 5 byte instruction.\n");
-        if (Result != MCDisassembler::Fail) {
-            Size = 5;
-            return Result;
-        }
-    }
-    // Six-byte instructions (DecoderTable48). Need the full encoding present.
-    if (Bytes.size() >= 6) {
-        uint64_t Wide6 = 0;
-        for (unsigned I = 0; I < 6; ++I)
-            Wide6 = (Wide6 << 8) | Bytes[I];
-        Result = decodeInstruction(DecoderTable48, MI, Wide6, Address, this, STI);
-        LLVM_DEBUG(dbgs() << "Trying to decode as 6 byte instruction.\n");
-        if (Result != MCDisassembler::Fail) {
-            Size = 6;
-            return Result;
-        }
-    }
-    // BIGNUM is 7 bytes. Try it only when the whole instruction is present.
-    if (Bytes.size() >= 7) {
-        uint64_t Wide = 0;
-        for (unsigned I = 0; I < 7; ++I)
-            Wide = (Wide << 8) | Bytes[I];
-        Result = decodeInstruction(DecoderTable56, MI, Wide, Address, this, STI);
-        LLVM_DEBUG(dbgs() << "Trying to decode as 7 byte instruction.\n");
-        if (Result != MCDisassembler::Fail) {
-            Size = 7;
-            return Result;
-        }
-    }
-
-    // we failed to decode any instruction
-    errs() << "We failed to decode any instruction!.\n";
-    return MCDisassembler::Fail;
-
+  }
+  Size = 1;
+  return MCDisassembler::Fail;
 }

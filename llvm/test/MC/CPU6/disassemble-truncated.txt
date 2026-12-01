@@ -1,0 +1,39 @@
+# RUN: split-file %s %t
+# RUN: llvm-mc -disassemble -triple=cpu6 %t/complete.txt 2>&1 | FileCheck %s --check-prefix=OK
+# RUN: llvm-mc -disassemble -triple=cpu6 %t/xfr1.txt 2>&1 | FileCheck %s --check-prefix=XFR1
+# RUN: llvm-mc -disassemble -triple=cpu6 %t/lit3.txt 2>&1 | FileCheck %s --check-prefix=LIT3
+# RUN: llvm-mc -disassemble -triple=cpu6 %t/bn6.txt 2>&1 | FileCheck %s --check-prefix=BN6
+
+# The disassembler reads an instruction only from bytes that are there. An
+# encoding cut short by the end of the input is invalid, and the next byte is
+# tried on its own. A lone 0x55 used to read past the buffer and print
+# `XFR A,A`, and the 3-byte attempt read 4 bytes whatever the input size.
+
+#--- complete.txt
+# OK-NOT:  warning
+# OK:      XFR A,4660
+# OK-NEXT: ZAD 3,3,A,B
+# OK-NEXT: ZAD 3,3,(4660),(22136)
+0x55 0x10 0x12 0x34
+0x46 0x33 0x3a 0x02
+0x46 0x33 0x30 0x12 0x34 0x56 0x78
+
+#--- xfr1.txt
+# XFR1:     warning: invalid instruction encoding
+# XFR1-NOT: XFR
+0x55
+
+# XFR literal is four bytes. With three, 0x55 is invalid, then 0x10 0x12 is
+# a complete two-byte branch.
+#--- lit3.txt
+# LIT3:      :{{[0-9]+}}:1: warning: invalid instruction encoding
+# LIT3-NOT:  warning
+# LIT3:      BL 18
+# LIT3-NOT:  XFR
+0x55 0x10 0x12
+
+# The direct form of a bignum is seven bytes; six are not one.
+#--- bn6.txt
+# BN6:     :{{[0-9]+}}:1: warning: invalid instruction encoding
+# BN6-NOT: ZAD
+0x46 0x33 0x30 0x12 0x34 0x56
