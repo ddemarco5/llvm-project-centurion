@@ -1,0 +1,112 @@
+# RUN: llc -mtriple=cpu6 -start-after=postrapseudos -o - %s | FileCheck %s
+
+# ADD r,r,n (n in -16..16) prints as INR/DCR only while nothing reads Link
+# before it is written again. CenREE: INR and DCR match ADD's result and its
+# Fault, Minus and Value, but leave Link as it was, where ADD sets it to the
+# carry out.
+
+# BL reads the ADD's carry.
+# CHECK-LABEL: read_by_branch:
+# CHECK:      ADD A,A,1
+# CHECK-NEXT: BL
+---
+name: read_by_branch
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ra
+    $ra = ADDimm $ra, 1, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+    BL %bb.2, implicit $rl
+  bb.1:
+    RSR
+  bb.2:
+    RSR
+...
+
+# TST (printed as its alias XFR A,A) writes Minus and Value only, so the
+# carry still reaches BL.
+# CHECK-LABEL: read_past_tst:
+# CHECK:      ADD A,A,-3
+# CHECK-NEXT: XFR A,A
+# CHECK-NEXT: BL
+---
+name: read_past_tst
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ra
+    $ra = ADDimm $ra, -3, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+    TST $ra, implicit-def $rm, implicit-def $rv
+    BL %bb.2, implicit $rl
+  bb.1:
+    RSR
+  bb.2:
+    RSR
+...
+
+# The next block reads it.
+# CHECK-LABEL: read_in_successor:
+# CHECK:      ADD A,A,16
+# CHECK:      BL
+---
+name: read_in_successor
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $ra
+    $ra = ADDimm $ra, 16, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+  bb.1:
+    successors: %bb.2, %bb.3
+    liveins: $ra, $rl
+    BL %bb.3, implicit $rl
+  bb.2:
+    RSR
+  bb.3:
+    $rb = CLR 0, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+    RSR
+...
+
+# RL writes Link before BL reads it, and Minus/Value may stay live: INR/DCR
+# set those as ADD does.
+# CHECK-LABEL: link_rewritten:
+# CHECK:      DCR A,2
+# CHECK-NEXT: RL
+# CHECK-NEXT: BZ
+# CHECK:      BL
+---
+name: link_rewritten
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.3
+    liveins: $ra
+    $ra = ADDimm $ra, -3, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+    RL implicit-def $rl
+    BZ %bb.3, implicit $rv
+  bb.1:
+    successors: %bb.2, %bb.3
+    liveins: $rl
+    BL %bb.3, implicit $rl
+  bb.2:
+    RSR
+  bb.3:
+    $rb = CLR 0, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+    RSR
+...
+
+# Nothing reads Link: INR A,0 is then the one-byte INA.
+# CHECK-LABEL: unread:
+# CHECK:      INA
+# CHECK-NEXT: RSR
+---
+name: unread
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ra
+    $ra = ADDimm $ra, 1, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+    RSR
+...

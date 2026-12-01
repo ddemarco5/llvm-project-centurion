@@ -136,8 +136,9 @@ class Control<bits<8> opcode, string opstr>
 }
 
 // CenREE: after HLT the microcode reaches no further instruction boundary, so
-// the program does not continue past it.
-let isBarrier = 1 in
+// the program does not continue past it. A barrier ends its block, so it is a
+// terminator as well.
+let isTerminator = 1, isBarrier = 1 in
 def HLT : Control<0x00, "HLT">;     // Halt
 def NOP : Control<0x01, "NOP">;     // No-op
 // SF and RF write Fault and leave the other three bits alone.
@@ -289,9 +290,11 @@ class SingleReg16H_B<bits<8> opcode, string opstr>
       : SingleArg16H<opcode, (outs GPRB:$arghnibble), (ins GPRB:$src),
                      opstr, "$arghnibble"> { }
 
-// AOP.ADD and AOP.SUB go through flags_a*vmfl, which replaces all four
-// bits. The fl label on INR says ArithFMV, but the handler does not
-// consult it.
+// CenREE microcode (word forms): INR and DCR set Fault, Minus and Value as
+// ADD does and leave Link unchanged, matching the ArithFMV label in
+// webCenREE's table (its ISA handler replaces all four bits instead). Defs
+// still lists rL: claiming the write is safe, and nothing relies on Link
+// surviving.
 let Defs = [rF, rL, rM, rV] in {
 def INR : SingleReg16<0x30, "INR">;      // Increment Register
 def INRB: SingleReg16_B<0x20, "INRB">;   // Increment Register (Byte mode)

@@ -7864,7 +7864,7 @@
   "hasSideEffects": null,
   "isBranch": 0,
   "isIndirectBranch": 0,
-  "isTerminator": 0,
+  "isTerminator": 1,
   "isReturn": 0,
   "isCall": 0,
   "isBarrier": 1,

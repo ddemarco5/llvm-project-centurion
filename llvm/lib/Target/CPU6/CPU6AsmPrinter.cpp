@@ -11,6 +11,7 @@
 // emitInstruction is the per-opcode hook, and it forwards to CPU6MCInstLower.
 
 #include "CPU6AsmPrinter.h"
+#include "CPU6InstrInfo.h"
 #include "CPU6MCInstLower.h"
 #include "CPU6RegisterInfo.h"
 #include "MCTargetDesc/CPU6InstPrinter.h"
@@ -60,11 +61,15 @@ public:
 
 // ADD r,r,n with n in 1..16 is INR r,n-1, and with n in -16..-1 DCR r,-n-1:
 // two bytes instead of four. Selection keeps the three-address ADD so the
-// allocator is free to give the sum its own register. INR/DCR leave link
-// alone where ADD sets it, so this holds only while nothing reads link after
-// an ADD. CompressPat has no way to say n-1, hence C++.
-static bool shrinkAddImm(MCInst &Out, const MCInst &MI) {
-  if (MI.getOpcode() != CPU6::ADDimm || !MI.getOperand(2).isImm() ||
+// allocator is free to give the sum its own register. CompressPat has no way
+// to say n-1, hence C++.
+//
+// CenREE: INR and DCR give the same result and the same Fault, Minus and
+// Value as the ADD, at every carry, overflow and zero edge. Link differs: ADD
+// sets it to the carry out, INR and DCR leave it as it was. So the rewrite
+// needs the ADD's Link to be dead.
+static bool shrinkAddImm(MCInst &Out, const MCInst &MI, bool LinkDead) {
+  if (!LinkDead || MI.getOpcode() != CPU6::ADDimm || !MI.getOperand(2).isImm() ||
       MI.getOperand(0).getReg() != MI.getOperand(1).getReg())
     return false;
   int64_t N = MI.getOperand(2).getImm();
@@ -187,7 +192,9 @@ void CPU6AsmPrinter::emitInstruction(const MachineInstr *MI) {
   MCInst TmpInst;
   Lower.lowerInstruction(MI, TmpInst);
   MCInst Shrunk;
-  if (shrinkAddImm(Shrunk, TmpInst))
+  bool LinkDead = !CPU6InstrInfo::isFlagLiveAt(
+      *MI->getParent(), std::next(MI->getIterator()), CPU6::rL);
+  if (shrinkAddImm(Shrunk, TmpInst, LinkDead))
     TmpInst = Shrunk;
   MCInst CInst;
   if (compressInst(CInst, TmpInst, getSubtargetInfo()))

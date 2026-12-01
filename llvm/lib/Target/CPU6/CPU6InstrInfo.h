@@ -61,6 +61,12 @@ public:
   // The flag test taken exactly when Opc is not taken, or 0 if Opc is not one.
   static unsigned getOppositeBranch(unsigned Opc);
 
+  // Whether Flag (rF, rL, rM or rV) is read at or after I before it is
+  // written again, in MBB or by a successor that takes it live in.
+  static bool isFlagLiveAt(const MachineBasicBlock &MBB,
+                           MachineBasicBlock::const_iterator I,
+                           MCRegister Flag);
+
   const CPU6RegisterInfo &getRegisterInfo() const { return RI; }
 
   void copyPhysReg(MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,

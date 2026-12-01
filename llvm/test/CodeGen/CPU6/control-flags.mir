@@ -33,3 +33,14 @@ body: |
     $ra, $rb = WSHIFT2 $ra, $rb, $rc, 0, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
     RSR
 ...
+
+# HLT is a barrier, so it is also a terminator: a block may end in it, and
+# the verifier rejects a barrier that is not.
+# CHECK-LABEL: name: halt
+# CHECK:      HLT
+---
+name: halt
+body: |
+  bb.0:
+    HLT
+...

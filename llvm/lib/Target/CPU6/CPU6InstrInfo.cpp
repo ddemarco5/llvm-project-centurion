@@ -65,27 +65,22 @@ unsigned llvm::cpu6BignumOpcode(unsigned Opcode, CPU6BignumMode Mode) {
   llvm_unreachable("not a CPU6 bignum opcode");
 }
 
-// Whether Minus or Value is read at or after MI before it is written again,
-// in this block or by a successor that takes it live in.
-static bool flagsLiveAt(MachineBasicBlock &MBB,
-                        MachineBasicBlock::iterator MI) {
+bool CPU6InstrInfo::isFlagLiveAt(const MachineBasicBlock &MBB,
+                                 MachineBasicBlock::const_iterator I,
+                                 MCRegister Flag) {
   const TargetRegisterInfo &TRI =
       *MBB.getParent()->getSubtarget().getRegisterInfo();
-  for (Register Flag : {CPU6::rM, CPU6::rV}) {
-    bool Written = false;
-    for (auto I = MI; I != MBB.end() && !Written; ++I) {
-      if (I->isDebugInstr())
-        continue;
-      if (I->readsRegister(Flag, &TRI))
-        return true;
-      Written = I->modifiesRegister(Flag, &TRI);
-    }
-    if (!Written && any_of(MBB.successors(), [&](MachineBasicBlock *S) {
-          return S->isLiveIn(Flag);
-        }))
+  for (; I != MBB.end(); ++I) {
+    if (I->isDebugInstr())
+      continue;
+    if (I->readsRegister(Flag, &TRI))
       return true;
+    if (I->modifiesRegister(Flag, &TRI))
+      return false;
   }
-  return false;
+  return any_of(MBB.successors(), [&](const MachineBasicBlock *S) {
+    return S->isLiveIn(Flag);
+  });
 }
 
 void CPU6InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
@@ -108,7 +103,8 @@ void CPU6InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
   // There a word copy goes through the stack instead: STK and POP leave the
   // flags alone. There is no such byte form, and no word form for S, the
   // stack pointer itself.
-  bool FlagsLive = flagsLiveAt(MBB, MI);
+  bool FlagsLive =
+      isFlagLiveAt(MBB, MI, CPU6::rM) || isFlagLiveAt(MBB, MI, CPU6::rV);
   if (CPU6::GPRRegClass.contains(DestReg, SrcReg)) {
     if (FlagsLive) {
       if (DestReg == CPU6::rS || SrcReg == CPU6::rS)
