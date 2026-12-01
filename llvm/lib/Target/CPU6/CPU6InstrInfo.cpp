@@ -540,15 +540,8 @@ namespace {
 enum OutlinerKind : unsigned { OutlinerTail = 0, OutlinerCall = 1 };
 } // namespace
 
-static bool isOutlinerTail(const MachineInstr &MI) {
-  switch (MI.getOpcode()) {
-  case CPU6::RSR:
-  case CPU6::TAILJMP:
-    return true;
-  default:
-    return false;
-  }
-}
+// RSR or TAILJMP. RSV is the other return, and it is never outlined.
+static bool isOutlinerTail(const MachineInstr &MI) { return MI.isReturn(); }
 
 // JSR pushes X and sets X to the return PC. The callee's RSR puts both back,
 // so from the caller X and S are unchanged and a register sequence plus JSR
@@ -653,23 +646,19 @@ CPU6InstrInfo::getOutliningTypeImpl(const MachineModuleInfo &,
                                     MachineBasicBlock::iterator &MBBI,
                                     unsigned) const {
   MachineInstr &MI = *MBBI;
-  switch (MI.getOpcode()) {
-  case CPU6::RSR:
-  case CPU6::TAILJMP:
-    // Legal only as the last instruction. The copy is the outlined exit.
-    return outliner::InstrType::LegalTerminator;
-  case CPU6::PCX:
-  case CPU6::RI:
-  case CPU6::RIM:
-  case CPU6::RSV:
-  case CPU6::HLT:
-  case CPU6::EI:
-  case CPU6::DI:
-  case CPU6::SVC:
+  // PCX reads its own address. RSV returns from an SVC, not from this
+  // function.
+  if (MI.getOpcode() == CPU6::PCX || MI.getOpcode() == CPU6::RSV)
     return outliner::InstrType::Illegal;
-  default:
-    break;
-  }
+  // RSR and TAILJMP are legal only as the last instruction. The copy is the
+  // outlined exit.
+  if (MI.isReturn())
+    return outliner::InstrType::LegalTerminator;
+  // Machine state no operand describes: interrupts (EI, DI, RI, RIM), HLT,
+  // SVC, DMA, MMIO, the page map. A call is legal; callOutlineUsesXOrS checks
+  // what it reads.
+  if (MI.hasUnmodeledSideEffects() && !MI.isCall())
+    return outliner::InstrType::Illegal;
 
   // (PC)+b and a short branch. The byte is a displacement from the next
   // instruction, so the encoding is wrong in another function.
