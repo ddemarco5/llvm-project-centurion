@@ -1144,7 +1144,7 @@ SDValue CPU6TargetLowering::LowerFormalArguments(
     } else {
       assert(VA.isMemLoc() && "argument is neither a register nor a stack slot");
       if (Ins[I].Flags.isByVal())
-        report_fatal_error("CPU6 byval arguments are not supported");
+        reportFatalUsageError("CPU6 byval arguments are not supported");
       // webCenREE f_jsr does stackw(X) before setting X to the return PC, so
       // incoming S points at that saved word. The caller's stack offset is
       // two bytes above it.
@@ -1396,7 +1396,7 @@ CPU6TargetLowering::LowerCall(CallLoweringInfo &CLI,
 
   bool Tail = isEligibleForTailCall(*this, CLI, CCInfo, ArgLocs);
   if (CLI.CB && CLI.CB->isMustTailCall() && !Tail)
-    report_fatal_error("CPU6 cannot guarantee this tail call");
+    reportFatalUsageError("CPU6 cannot guarantee this tail call");
   CLI.IsTailCall = Tail;
 
   // Bytes the caller writes above S. JSR's push of X is not part of this:
@@ -1419,9 +1419,9 @@ CPU6TargetLowering::LowerCall(CallLoweringInfo &CLI,
     }
     assert(VA.isMemLoc() && "argument is neither a register nor a stack slot");
     if (CLI.Outs[I].Flags.isByVal())
-      report_fatal_error("CPU6 byval arguments are not supported");
+      reportFatalUsageError("CPU6 byval arguments are not supported");
     if (!isInt<16>(VA.getLocMemOffset()))
-      report_fatal_error("CPU6 stack argument offset does not fit");
+      reportFatalUsageError("CPU6 stack argument offset does not fit");
     // STR src,(S),disp. The displacement is the caller's offset, so the word
     // lands where the callee's incoming S + offset + 2 load reads it.
     // The chain is the last operand: EmitMachineNode looks for it there.

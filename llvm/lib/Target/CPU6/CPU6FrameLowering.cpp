@@ -40,7 +40,7 @@ static uint64_t localFrameBytes(const MachineFunction &MF) {
   uint64_t CalleeSaved = calleeSavedBytes(MF);
   uint64_t StackSize = MF.getFrameInfo().getStackSize();
   if (CalleeSaved > StackSize)
-    report_fatal_error("CPU6 callee-saved area is larger than the frame");
+    reportFatalInternalError("CPU6 callee-saved area is larger than the frame");
   return StackSize - CalleeSaved;
 }
 
@@ -50,7 +50,7 @@ static void buildStackPointerOp(MachineBasicBlock &MBB,
                                 unsigned Opcode, int64_t Imm,
                                 MachineInstr::MIFlag Flag) {
   if (!isInt<16>(Imm))
-    report_fatal_error("CPU6 frame adjustment does not fit in an immediate");
+    reportFatalUsageError("CPU6 frame adjustment does not fit in an immediate");
   const TargetInstrInfo &TII = *MBB.getParent()->getSubtarget().getInstrInfo();
   DebugLoc DL = MBBI != MBB.end() ? MBBI->getDebugLoc() : DebugLoc();
   BuildMI(MBB, MBBI, DL, TII.get(Opcode), CPU6::rS)
@@ -99,7 +99,7 @@ void CPU6FrameLowering::emitPrologue(MachineFunction &MF,
   bool Realign = MF.getSubtarget().getRegisterInfo()->hasStackRealignment(MF);
   if (hasFP(MF)) {
     if (!MF.getRegInfo().isReserved(CPU6::rX))
-      report_fatal_error("CPU6 frame pointer X was not reserved");
+      reportFatalInternalError("CPU6 frame pointer X was not reserved");
     buildCopy(MBB, MBBI, CPU6::rX, CPU6::rS, MachineInstr::FrameSetup);
   }
   if (int64_t Locals = static_cast<int64_t>(localFrameBytes(MF)))
@@ -177,7 +177,7 @@ CPU6FrameLowering::getFrameIndexReference(const MachineFunction &MF, int FI,
   bool VarSized = MFI.hasVarSizedObjects();
   if (VarSized &&
       MF.getSubtarget().getRegisterInfo()->hasStackRealignment(MF))
-    report_fatal_error(
+    reportFatalUsageError(
         "CPU6 cannot realign a frame that has variable-sized objects");
   if (hasFP(MF) && (VarSized || (MFI.isFixedObjectIndex(FI) &&
                                  MFI.getObjectOffset(FI) >= 0))) {
@@ -207,7 +207,8 @@ static unsigned savedRegMask(MachineFunction &MF,
   uint64_t Reserved = 0;
   for (const CalleeSavedInfo &CS : CSI) {
     if (CS.isSpilledToReg())
-      report_fatal_error("CPU6 callee-saved register spilled to a register");
+      reportFatalInternalError(
+          "CPU6 callee-saved register spilled to a register");
     Register Reg = CS.getReg();
     if (Reg == CPU6::rX)
       Mask |= 1u;
@@ -216,13 +217,14 @@ static unsigned savedRegMask(MachineFunction &MF,
     else if (Reg == CPU6::rZ)
       Mask |= 4u;
     else
-      report_fatal_error("CPU6 can only save X, Y, and Z");
+      reportFatalInternalError("CPU6 can only save X, Y, and Z");
     Reserved += static_cast<uint64_t>(MFI.getObjectSize(CS.getFrameIdx()));
   }
   // popcount is the number of words. Two bytes each must match the slots,
   // which is also what localFrameBytes later subtracts from the frame.
   if (Reserved != 2 * static_cast<uint64_t>(llvm::popcount(Mask)))
-    report_fatal_error("CPU6 STK size does not match the callee-saved slots");
+    reportFatalInternalError(
+        "CPU6 STK size does not match the callee-saved slots");
   return Mask;
 }
 

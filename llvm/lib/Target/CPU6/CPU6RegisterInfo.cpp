@@ -101,7 +101,7 @@ int64_t frameDisp(MachineFunction &MF, int FI, int64_t Extra, int SPAdj,
   assert((SPAdj == 0 || FrameReg == CPU6::rX) &&
          "a slot addressed from S while S is adjusted for a call");
   if (!isInt<16>(Offset))
-    report_fatal_error("CPU6 frame offset does not fit in the displacement");
+    reportFatalUsageError("CPU6 frame offset does not fit in the displacement");
   return Offset;
 }
 
@@ -218,7 +218,7 @@ Register obtainBnScratch(const CPU6RegisterInfo &This, MachineInstr &MI,
                          SmallVectorImpl<Register> &Taken) {
   MachineFunction &MF = *MI.getParent()->getParent();
   if (!RS)
-    report_fatal_error(
+    reportFatalInternalError(
         "CPU6 bignum indexed operand is out of range and no scavenger is available");
 
   auto Already = [&](Register R) {
@@ -234,8 +234,8 @@ Register obtainBnScratch(const CPU6RegisterInfo &This, MachineInstr &MI,
   }
 
   if (flagLiveAfter(MI, CPU6::rM) || flagLiveAfter(MI, CPU6::rV))
-    report_fatal_error("CPU6 bignum indexed operand is out of range and a "
-                       "reload would clobber live flags");
+    reportFatalUsageError("CPU6 bignum indexed operand is out of range and a "
+                          "reload would clobber live flags");
 
   const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
   const MachineRegisterInfo &MRI = MF.getRegInfo();
@@ -249,16 +249,17 @@ Register obtainBnScratch(const CPU6RegisterInfo &This, MachineInstr &MI,
     break;
   }
   if (!Stolen)
-    report_fatal_error(
+    reportFatalUsageError(
         "CPU6 bignum indexed operand is out of range and no register is free");
 
   CPU6FunctionInfo *Info = MF.getInfo<CPU6FunctionInfo>();
   unsigned Slot = Taken.size();
   if (Slot >= 2)
-    report_fatal_error("CPU6 bignum address needs a third scratch register");
+    reportFatalInternalError(
+        "CPU6 bignum address needs a third scratch register");
   int FI = Info->getBignumScratchSlot(Slot);
   if (FI < 0)
-    report_fatal_error("CPU6 bignum scratch slot was not reserved");
+    reportFatalInternalError("CPU6 bignum scratch slot was not reserved");
 
   const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
   MachineBasicBlock &MBB = *MI.getParent();
@@ -301,7 +302,7 @@ BnResolved resolveBnSide(const CPU6RegisterInfo &This, MachineInstr &MI,
   int64_t Disp = MI.getOperand(Loc.Op + 1).getImm();
   if (!Base.isFI()) {
     if (!Base.isReg())
-      report_fatal_error(
+      reportFatalInternalError(
           "CPU6 bignum index base is not a register or a frame index");
     Out.Reg = Base.getReg();
     Out.Disp = Disp;
@@ -421,7 +422,8 @@ bool CPU6RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator MI,
     else if (Opc == CPU6::BNC_LitI8)
       Instr.setDesc(TII.get(CPU6::BNC_LitI16));
     else
-      report_fatal_error("CPU6 byte frame access is out of displacement range");
+      reportFatalUsageError(
+          "CPU6 byte frame access is out of displacement range");
   }
   Instr.getOperand(FIOperandNum).ChangeToRegister(FrameReg, /*isDef=*/false);
   Disp.setImm(Offset);

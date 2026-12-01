@@ -103,7 +103,8 @@ void CPU6InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
   if (CPU6::GPRRegClass.contains(DestReg, SrcReg)) {
     if (FlagsLive) {
       if (DestReg == CPU6::rS || SrcReg == CPU6::rS)
-        report_fatal_error("CPU6 cannot copy S while Minus or Value is live");
+        reportFatalUsageError(
+            "CPU6 cannot copy S while Minus or Value is live");
       BuildMI(MBB, MI, DL, get(CPU6::STK))
           .addReg(SrcReg, getKillRegState(KillSrc))
           .addImm(1);
@@ -119,14 +120,14 @@ void CPU6InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
   // side, upper or lower half.
   if (CPU6::GPRBRegClass.contains(DestReg, SrcReg)) {
     if (FlagsLive)
-      report_fatal_error(
+      reportFatalUsageError(
           "CPU6 cannot copy a byte register while Minus or Value is live");
     BuildMI(MBB, MI, DL, get(CPU6::XFRB), DestReg)
         .addReg(SrcReg, getKillRegState(KillSrc));
     return;
   }
 
-  report_fatal_error("CPU6 cannot copy between a word and a byte register");
+  reportFatalUsageError("CPU6 cannot copy between a word and a byte register");
 }
 
 // Spill code is never read for its flags. The built instruction carries the
@@ -158,7 +159,7 @@ void CPU6InstrInfo::storeRegToStackSlot(MachineBasicBlock &MBB,
   else if (CPU6::GPRBRegClass.hasSubClassEq(RC))
     Opc = CPU6::SPILLB;
   else
-    report_fatal_error("CPU6 cannot spill this register class");
+    reportFatalInternalError("CPU6 cannot spill this register class");
 
   MachineFunction &MF = *MBB.getParent();
   MachineFrameInfo &MFI = MF.getFrameInfo();
@@ -188,7 +189,7 @@ void CPU6InstrInfo::loadRegFromStackSlot(
   else if (CPU6::GPRBRegClass.hasSubClassEq(RC))
     Opc = CPU6::RELOADB;
   else
-    report_fatal_error("CPU6 cannot reload this register class");
+    reportFatalInternalError("CPU6 cannot reload this register class");
 
   MachineFunction &MF = *MBB.getParent();
   MachineFrameInfo &MFI = MF.getFrameInfo();
@@ -373,7 +374,7 @@ static bool expandIndexedMem(const CPU6InstrInfo &TII, MachineInstr &MI) {
   // earlyclobber keeps the data register off the pointer. LDA_I (A) would
   // write both results to A.
   if (TRI.regsOverlap(Data, Base))
-    report_fatal_error("CPU6 indexed operand overlaps the pointer");
+    reportFatalInternalError("CPU6 indexed operand overlaps the pointer");
 
   const unsigned N = M->Byte ? 2 : 3;
   auto xfer = [&](Register Dst, Register Src, bool Kill) {
@@ -420,7 +421,7 @@ static bool expandIndexedMem(const CPU6InstrInfo &TII, MachineInstr &MI) {
     unsigned Slot = TRI.regsOverlap(Base, CPU6::rA) ? 1 : 0;
     Register Acc = idxAcc(*M, Slot);
     if (TRI.regsOverlap(Data, Acc))
-      report_fatal_error("CPU6 indexed byte op has no accumulator");
+      reportFatalInternalError("CPU6 indexed byte op has no accumulator");
     if (M->Store)
       swapBytes(TII, MBB, MI, DL, Data, Acc);
     else
