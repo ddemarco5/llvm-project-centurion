@@ -307,41 +307,42 @@ bool CPU6AsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode, Opera
         }
         return Error(ErrorLoc, "invalid operand for instruction");
     }
-    // Handle the case when the error message is of specific type
-    // other than the generic Match_InvalidOperand, and the
-    // corresponding operand is missing.
-    if (Result > FIRST_TARGET_MATCH_RESULT_TY) {
-        SMLoc ErrorLoc = IDLoc;
-        if (ErrorInfo != ~0ULL && ErrorInfo >= Operands.size())
-        return Error(ErrorLoc, "too few operands for instruction");
+    // An operand diagnostic (the DiagnosticType of an operand class in
+    // CPU6InstrInfo.td). ErrorInfo is the operand's index, or ~0ULL when the
+    // matcher has none, so it is checked before it indexes Operands.
+    if (ErrorInfo != ~0ULL && ErrorInfo >= Operands.size())
+        return Error(IDLoc, "too few operands for instruction");
+    SMLoc OpLoc = IDLoc;
+    if (ErrorInfo != ~0ULL) {
+        OpLoc = ((CPU6Operand &)*Operands[ErrorInfo]).getStartLoc();
+        if (!OpLoc.isValid())
+            OpLoc = IDLoc;
     }
 
-    // Handle the invalid type matches for our custom type defines in CPU6InstrFormats.td
-    // These are enum declared if GET_OPERAND_DIAGNOSTIC_TYPES is def'd
     switch (Result) {
-    default:
-        break;
     case Match_InvalidUImm4:
-        return Error(((CPU6Operand &)*Operands[ErrorInfo]).getStartLoc(), 
-                      "unsigned 4 bit integer must be between 0 and 15");
+        return Error(OpLoc, "unsigned 4 bit integer must be between 0 and 15");
     case Match_InvalidUImm8:
-        return Error(((CPU6Operand &)*Operands[ErrorInfo]).getStartLoc(), 
-                      "unsigned 8 bit integer must be between 0 and 255");
+        return Error(OpLoc, "unsigned 8 bit integer must be between 0 and 255");
+    case Match_InvalidUImm16:
+        return Error(OpLoc,
+                     "unsigned 16 bit integer must be between 0 and 65535");
     case Match_InvalidSImm8:
-        return Error(((CPU6Operand &)*Operands[ErrorInfo]).getStartLoc(), 
-                      "signed 8 bit integer must be between 127 and -128");
+        return Error(OpLoc, "signed 8 bit integer must be between -128 and 127");
+    case Match_InvalidSImm16:
+        return Error(OpLoc,
+                     "signed 16 bit integer must be between -32768 and 32767");
     case Match_InvalidBRTarget:
-        return Error(((CPU6Operand &)*Operands[ErrorInfo]).getStartLoc(),
-                      "branch target out of range for an 8-bit displacement");
+        return Error(OpLoc,
+                     "branch target out of range for an 8-bit displacement");
     case Match_InvalidPCOff8:
-        return Error(((CPU6Operand &)*Operands[ErrorInfo]).getStartLoc(),
-                      "PC-relative displacement out of range");
+        return Error(OpLoc, "PC-relative displacement out of range");
     case Match_InvalidAbs16:
-        return Error(((CPU6Operand &)*Operands[ErrorInfo]).getStartLoc(),
-                      "absolute address does not fit in 16 bits");
+        return Error(OpLoc, "absolute address does not fit in 16 bits");
+    default:
+        // A diagnostic type added to the .td without a message here.
+        return Error(OpLoc, "invalid operand for instruction");
     }
-
-llvm_unreachable("Unknown match type detected!");
 }
 
 
@@ -354,16 +355,23 @@ bool CPU6AsmParser::parseRegister(MCRegister &RegNo, SMLoc &StartLoc,
   return false;
 }
 
+// The generic parser's register hook: .cfi_offset X, -2 and the like. A name
+// matches either table. (It used to need both, and the alternate table is
+// empty, so it never matched and never set RegNo.)
 ParseStatus CPU6AsmParser::tryParseRegister(MCRegister &RegNo, SMLoc &StartLoc, SMLoc &EndLoc) {
     const AsmToken &Tok = getParser().getTok();
     StartLoc = Tok.getLoc();
     EndLoc = Tok.getEndLoc();
-    RegNo = 0;
-    StringRef Name = getLexer().getTok().getIdentifier();
-
-    if (!MatchRegisterName(Name) || !MatchRegisterAltName(Name)) {
+    RegNo = MCRegister();
+    if (Tok.isNot(AsmToken::Identifier))
         return ParseStatus::NoMatch;
-    }
+
+    StringRef Name = Tok.getIdentifier();
+    RegNo = MatchRegisterName(Name);
+    if (!RegNo)
+        RegNo = MatchRegisterAltName(Name);
+    if (!RegNo)
+        return ParseStatus::NoMatch;
     getParser().Lex(); // Eat the identifier token
     return ParseStatus::Success;
 }

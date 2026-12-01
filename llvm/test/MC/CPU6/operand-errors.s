@@ -1,0 +1,20 @@
+# RUN: not llvm-mc -triple=cpu6 %s -o /dev/null 2>&1 | FileCheck %s
+
+# Every operand diagnostic gives a located error. A simm16 out of range used
+# to reach llvm_unreachable ("Unknown match type detected!").
+
+# The 16-bit displacement of MVFR/CPFR (base),(wdisp),count is simm16.
+MVFR (A),(-32768),B
+MVFR (A),(32767),B
+# CHECK-NOT: :[[@LINE-2]]:
+# CHECK-NOT: :[[@LINE-2]]:
+
+# CHECK: :[[@LINE+1]]:11: error: signed 16 bit integer must be between -32768 and 32767
+MVFR (A),(32768),B
+# CHECK: :[[@LINE+1]]:11: error: signed 16 bit integer must be between -32768 and 32767
+CPFR (A),(-32769),B
+
+# CHECK: :[[@LINE+1]]:7: error: unsigned 4 bit integer must be between 0 and 15
+STK X,16
+# CHECK: :[[@LINE+1]]:4: error: branch target out of range for an 8-bit displacement
+BZ 200
