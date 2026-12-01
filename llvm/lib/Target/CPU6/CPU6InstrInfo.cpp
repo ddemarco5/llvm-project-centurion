@@ -40,7 +40,15 @@ struct CPU6BignumEntry {
 #define GET_CPU6BignumTable_IMPL
 #include "CPU6GenSearchableTables.inc"
 } // namespace
+
+using llvm::CPU6FrameAccess;
+#define GET_CPU6FrameAccessTable_IMPL
+#include "CPU6GenSearchableTables.inc"
 } // namespace llvm::CPU6
+
+const CPU6FrameAccess *llvm::getCPU6FrameAccess(unsigned Opcode) {
+  return CPU6::getCPU6FrameAccess(Opcode);
+}
 
 bool llvm::classifyCPU6Bignum(unsigned Opcode, CPU6BignumMode &Mode) {
   const CPU6::CPU6BignumEntry *E = CPU6::getCPU6BignumEntry(Opcode);
@@ -211,29 +219,18 @@ static Register frameSlotAccess(const MachineInstr &MI, int &FrameIndex) {
 
 Register CPU6InstrInfo::isLoadFromStackSlot(const MachineInstr &MI,
                                             int &FrameIndex) const {
-  switch (MI.getOpcode()) {
-  case CPU6::XFRidx:
-  case CPU6::LDAfi:
-  case CPU6::LDABfi:
-  case CPU6::LDBYTEfi:
-  case CPU6::RELOADB:
-    return frameSlotAccess(MI, FrameIndex);
-  default:
+  const CPU6FrameAccess *FA = getCPU6FrameAccess(MI.getOpcode());
+  if (!FA || !FA->IsLoad)
     return Register();
-  }
+  return frameSlotAccess(MI, FrameIndex);
 }
 
 Register CPU6InstrInfo::isStoreToStackSlot(const MachineInstr &MI,
                                            int &FrameIndex) const {
-  switch (MI.getOpcode()) {
-  case CPU6::STRidx:
-  case CPU6::STAfi:
-  case CPU6::STABfi:
-  case CPU6::SPILLB:
-    return frameSlotAccess(MI, FrameIndex);
-  default:
+  const CPU6FrameAccess *FA = getCPU6FrameAccess(MI.getOpcode());
+  if (!FA || !FA->IsStore)
     return Register();
-  }
+  return frameSlotAccess(MI, FrameIndex);
 }
 
 // OREB src,dst is dst ^= src. Three of them exchange two byte registers

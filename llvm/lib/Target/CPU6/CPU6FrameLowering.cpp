@@ -351,21 +351,11 @@ static uint64_t reservedCallBytes(const MachineFunction &MF) {
   return Max;
 }
 
-// These are the accesses whose displacement is a signed byte. A word access
-// is XFR, STR, or ADDimm and can name a slot anywhere in the frame.
+// A byte access's displacement is a signed byte with no wider form. A word
+// access is XFR, STR, or ADDimm and can name a slot anywhere in the frame.
 static bool isByteFrameAccess(unsigned Opc) {
-  switch (Opc) {
-  case CPU6::LDABfi:
-  case CPU6::LDBBfi:
-  case CPU6::STABfi:
-  case CPU6::STBBfi:
-  case CPU6::LDBYTEfi:
-  case CPU6::SPILLB:
-  case CPU6::RELOADB:
-    return true;
-  default:
-    return false;
-  }
+  const CPU6FrameAccess *FA = getCPU6FrameAccess(Opc);
+  return FA && FA->IsByte;
 }
 
 void CPU6FrameLowering::orderFrameObjects(

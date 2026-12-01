@@ -354,30 +354,12 @@ bool CPU6RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator MI,
   // does too: its indexed form is not in the scavenger table above. An
   // indexed bignum that does not fit was rewritten above; one that fits is
   // patched here, including a displacement of 0.
-  unsigned Opc = Instr.getOpcode();
-  bool WordDisp =
-      Opc == CPU6::XFRidx || Opc == CPU6::STRidx || Opc == CPU6::ADDimm;
-  if (!WordDisp && !isInt<8>(Offset)) {
-    const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
-    if (Opc == CPU6::LDAfi)
-      Instr.setDesc(TII.get(CPU6::XFRidx));
-    else if (Opc == CPU6::STAfi)
-      Instr.setDesc(TII.get(CPU6::STRidx));
-    else if (Opc == CPU6::FIL_I8)
-      Instr.setDesc(TII.get(CPU6::FIL_I16));
-    else if (Opc == CPU6::MVF_I8R)
-      Instr.setDesc(TII.get(CPU6::MVF_I16R));
-    else if (Opc == CPU6::MVF_RI8)
-      Instr.setDesc(TII.get(CPU6::MVF_RI16));
-    else if (Opc == CPU6::BNA_LitI8)
-      Instr.setDesc(TII.get(CPU6::BNA_LitI16));
-    else if (Opc == CPU6::BNS_LitI8)
-      Instr.setDesc(TII.get(CPU6::BNS_LitI16));
-    else if (Opc == CPU6::BNC_LitI8)
-      Instr.setDesc(TII.get(CPU6::BNC_LitI16));
-    else
+  const CPU6FrameAccess *FA = getCPU6FrameAccess(Instr.getOpcode());
+  if (!(FA && FA->Disp16) && !isInt<8>(Offset)) {
+    if (!FA || FA->Wide == FA->Opcode)
       reportFatalUsageError(
           "CPU6 byte frame access is out of displacement range");
+    Instr.setDesc(MF.getSubtarget().getInstrInfo()->get(FA->Wide));
   }
   Instr.getOperand(FIOperandNum).ChangeToRegister(FrameReg, /*isDef=*/false);
   Disp.setImm(Offset);

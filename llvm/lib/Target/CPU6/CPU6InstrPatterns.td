@@ -1054,3 +1054,60 @@ multiclass BNLitPats<SDPatternOperator op, string inst> {
 defm : BNLitPats<CPU6bnaddlit, "BNA">;
 defm : BNLitPats<CPU6bnsublit, "BNS">;
 defm : BNLitPats<CPU6bncmplit, "BNC">;
+
+//===----------------------------------------------------------------------===//
+// Frame accesses
+//===----------------------------------------------------------------------===//
+
+// The instructions that name a frame slot as (frame index, displacement),
+// other than the 0x46 bignum forms (CPU6BignumTable), and what the frame code
+// needs to know about each:
+//   Disp16  the displacement is a word, so any slot in the frame fits.
+//   Wide    otherwise the displacement is a signed byte; this is the same
+//           access with a word displacement, used when the slot is out of
+//           range. An entry with no such form names itself.
+//   IsByte  a byte access. Its slots are placed nearest the final S
+//           (orderFrameObjects), since a byte access has no wider form.
+//   IsLoad, IsStore  reported by isLoadFromStackSlot / isStoreToStackSlot.
+class CPU6FrameAccess<Instruction inst, bit disp16, Instruction wide,
+                      bit isByte, bit isLoad, bit isStore> {
+  Instruction Opcode = inst;
+  bit Disp16 = disp16;
+  Instruction Wide = wide;
+  bit IsByte = isByte;
+  bit IsLoad = isLoad;
+  bit IsStore = isStore;
+}
+class FrameWord<Instruction I, bit L = 0, bit S = 0>
+    : CPU6FrameAccess<I, 1, I, 0, L, S>;
+class FrameNarrow<Instruction I, Instruction W, bit L = 0, bit S = 0>
+    : CPU6FrameAccess<I, 0, W, 0, L, S>;
+class FrameByte<Instruction I, bit L = 0, bit S = 0>
+    : CPU6FrameAccess<I, 0, I, 1, L, S>;
+
+def : FrameWord<XFRidx, /*Load*/ 1>;
+def : FrameWord<STRidx, 0, /*Store*/ 1>;
+def : FrameWord<ADDimm>;
+def : FrameNarrow<LDAfi, XFRidx, /*Load*/ 1>;
+def : FrameNarrow<STAfi, STRidx, 0, /*Store*/ 1>;
+def : FrameNarrow<FIL_I8, FIL_I16>;
+def : FrameNarrow<MVF_I8R, MVF_I16R>;
+def : FrameNarrow<MVF_RI8, MVF_RI16>;
+def : FrameNarrow<BNA_LitI8, BNA_LitI16>;
+def : FrameNarrow<BNS_LitI8, BNS_LitI16>;
+def : FrameNarrow<BNC_LitI8, BNC_LitI16>;
+def : FrameByte<LDABfi, /*Load*/ 1>;
+def : FrameByte<LDBBfi>;
+def : FrameByte<STABfi, 0, /*Store*/ 1>;
+def : FrameByte<STBBfi>;
+def : FrameByte<LDBYTEfi, /*Load*/ 1>;
+def : FrameByte<SPILLB, 0, /*Store*/ 1>;
+def : FrameByte<RELOADB, /*Load*/ 1>;
+
+def CPU6FrameAccessTable : GenericTable {
+  let FilterClass = "CPU6FrameAccess";
+  let CppTypeName = "CPU6FrameAccess";
+  let Fields = ["Opcode", "Disp16", "Wide", "IsByte", "IsLoad", "IsStore"];
+  let PrimaryKey = ["Opcode"];
+  let PrimaryKeyName = "getCPU6FrameAccess";
+}
