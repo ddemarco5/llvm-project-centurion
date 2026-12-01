@@ -179,8 +179,10 @@ CPU6TargetLowering::CPU6TargetLowering(const TargetMachine &TM,
   setOperationAction({ISD::SHL_PARTS, ISD::SRL_PARTS, ISD::SRA_PARTS}, MVT::i16,
                      Expand);
   setOperationAction(ISD::BRCOND, MVT::Other, Expand);
-  // Nothing selects a jump table, so a switch is a tree of compares.
-  // Expand is the backstop if one is formed anyway.
+  // A switch is a tree of compares. brind is legal (JMP (r)), which alone
+  // lets switch lowering build jump tables, so the entry minimum is what
+  // keeps them out. BR_JT has no pattern; Expand turns one formed anyway
+  // into a load and brind.
   setOperationAction(ISD::BR_JT, MVT::Other, Expand);
   setMinimumJumpTableEntries(UINT_MAX);
   // S is the stack pointer the prologue adjusts. Callee-saved spills go
@@ -221,10 +223,9 @@ CPU6TargetLowering::CPU6TargetLowering(const TargetMachine &TM,
   }
 
   setBooleanContents(ZeroOrOneBooleanContent);
-  setBooleanVectorContents(ZeroOrOneBooleanContent);
-  // Keep the scheduled order close to the IR while the patterns are new.
+  // IR order. The default, list-ilp, is shorter with fewer spills on the
+  // CodeGen tests; switching changes output (CLEANUP_PLAN 6.9).
   setSchedulingPreference(Sched::Source);
-  setMinFunctionAlignment(Align(1));
 
   // Fold i32/i64/i128 mem op trees into 0x46 bignum before they split to i16.
   // A multiply, signed divide, or remainder that is not that tree is lowered
@@ -1213,8 +1214,8 @@ SDValue CPU6TargetLowering::spillVarArgRegs(SDValue Chain, CCState &CCInfo,
 SDValue CPU6TargetLowering::LowerVASTART(SDValue Op, SelectionDAG &DAG) const {
   MachineFunction &MF = DAG.getMachineFunction();
   CPU6FunctionInfo *FuncInfo = MF.getInfo<CPU6FunctionInfo>();
-  if (!FuncInfo->hasVarArgsFrameIndex())
-    report_fatal_error("CPU6 va_start in a function that is not variadic");
+  assert(FuncInfo->hasVarArgsFrameIndex() &&
+         "the Verifier rejects va_start in a function that is not variadic");
   int FI = FuncInfo->getVarArgsFrameIndex();
   SDLoc DL(Op);
   SDValue Addr = DAG.getFrameIndex(FI, MVT::i16);
