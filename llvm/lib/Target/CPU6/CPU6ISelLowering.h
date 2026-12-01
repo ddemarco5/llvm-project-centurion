@@ -173,10 +173,11 @@ public:
   // No floating-point hardware. f32/f64 stay SoftenFloat via libcalls.
   bool useSoftFloat() const override { return true; }
 
-  // A shift wider than one expansion step would otherwise spill a
-  // double-width slot and reload it. Parts (or the half-width shift those
-  // parts become) stay in registers. i32 and i64 are custom, below, and
-  // never consult this.
+  // Only a variable shift wider than i128 consults this: i32, i64 and i128
+  // variable shifts are custom (ReplaceNodeResults), and a constant count
+  // takes ExpandShiftByConstant first. The default for more than one
+  // expansion step goes through a stack slot. ExpandToParts instead becomes
+  // selects over two half-width shifts, which are custom again.
   ShiftLegalizationStrategy
   preferredShiftLegalizationStrategy(SelectionDAG &, SDNode *,
                                      unsigned) const override {
@@ -213,9 +214,6 @@ private:
   // A constant logical right shift is an arithmetic shift plus a mask. A
   // variable shift is left for the one-bit loop in EmitShift.
   SDValue LowerShift(SDValue Op, SelectionDAG &DAG) const;
-
-  // Variable shift of a value wider than a word, already split into halves.
-  SDValue LowerShiftParts(SDValue Op, SelectionDAG &DAG) const;
 
   // N-word variable shift. The same inserter serves every width.
   MachineBasicBlock *EmitWideShift(MachineInstr &MI,

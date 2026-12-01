@@ -161,11 +161,12 @@ CPU6TargetLowering::CPU6TargetLowering(const TargetMachine &TM,
     // would build a rotl by 8, and the combiner turns (x << 8) | (x >> 8)
     // into bswap while this node is legal.
   }
-  // A variable shift of an i32 or i64 is custom-lowered while the value is
-  // still wide (ReplaceNodeResults), into one N-word loop. A constant still
-  // takes ExpandShiftByConstant: that hook returns without a result for a
-  // constant count. Parts are the same loop for a node that arrives already
-  // split. Left at the default Legal, isel dies on shl_parts.
+  // A variable shift of an i32, i64 or i128 is custom-lowered while the
+  // value is still wide (ReplaceNodeResults), into one N-word loop. A
+  // constant still takes ExpandShiftByConstant: that hook returns without a
+  // result for a constant count. So the type legalizer never builds a
+  // *_PARTS node. Expand (generic shifts and selects) only replaces the
+  // default Legal, which has no pattern.
   setOperationAction({ISD::SHL, ISD::SRL, ISD::SRA}, MVT::i32, Custom);
   setOperationAction({ISD::SHL, ISD::SRL, ISD::SRA}, MVT::i64, Custom);
   setOperationAction({ISD::SHL, ISD::SRL, ISD::SRA}, MVT::i128, Custom);
@@ -176,7 +177,7 @@ CPU6TargetLowering::CPU6TargetLowering(const TargetMachine &TM,
   setOperationAction({ISD::MUL, ISD::SDIV, ISD::SREM, ISD::ADD, ISD::SUB},
                      MVT::i128, Custom);
   setOperationAction({ISD::SHL_PARTS, ISD::SRL_PARTS, ISD::SRA_PARTS}, MVT::i16,
-                     Custom);
+                     Expand);
   setOperationAction(ISD::BRCOND, MVT::Other, Expand);
   // Nothing selects a jump table, so a switch is a tree of compares.
   // Expand is the backstop if one is formed anyway.
@@ -1611,9 +1612,9 @@ SDValue CPU6TargetLowering::LowerShift(SDValue Op, SelectionDAG &DAG) const {
 enum { WShiftLeft = 0, WShiftLRight = 1, WShiftARight = 2 };
 
 static unsigned wideShiftKind(unsigned Opc) {
-  if (Opc == ISD::SHL || Opc == ISD::SHL_PARTS)
+  if (Opc == ISD::SHL)
     return WShiftLeft;
-  if (Opc == ISD::SRL || Opc == ISD::SRL_PARTS)
+  if (Opc == ISD::SRL)
     return WShiftLRight;
   return WShiftARight;
 }
@@ -1696,16 +1697,6 @@ void CPU6TargetLowering::ReplaceNodeResults(
     Results.push_back(V);
 }
 
-// Already split into two i16 halves. The same node as ReplaceNodeResults.
-SDValue CPU6TargetLowering::LowerShiftParts(SDValue Op,
-                                            SelectionDAG &DAG) const {
-  SDLoc DL(Op);
-  SDValue Parts = makeWideShift({Op.getOperand(0), Op.getOperand(1)},
-                                Op.getOperand(2), wideShiftKind(Op.getOpcode()),
-                                DL, DAG);
-  return DAG.getMergeValues({Parts, Parts.getValue(1)}, DL);
-}
-
 // C division truncates toward zero, and the remainder takes the dividend's
 // sign. DIV is unsigned. Magnitudes use an unsigned negate so that INT16_MIN
 // (0x8000) becomes 32768, which still fits in the word; a signed negate of
@@ -1766,10 +1757,6 @@ SDValue CPU6TargetLowering::LowerOperation(SDValue Op,
   case ISD::SRA:
   case ISD::SRL:
     return LowerShift(Op, DAG);
-  case ISD::SHL_PARTS:
-  case ISD::SRL_PARTS:
-  case ISD::SRA_PARTS:
-    return LowerShiftParts(Op, DAG);
   case ISD::SDIV:
   case ISD::SREM:
     return LowerDivRem(Op, DAG);
