@@ -30,13 +30,12 @@ CPU6TargetMachine::CPU6TargetMachine(const Target &T, const Triple &TT,
                                      const TargetOptions &Options,
                                      std::optional<Reloc::Model> RM,
                                      std::optional<CodeModel::Model> CM,
-                                     CodeGenOptLevel OL, bool JIT)
+                                     CodeGenOptLevel OL, bool)
     : CodeGenTargetMachineImpl(T, TT.computeDataLayout(), TT, CPU, FS, Options,
                                getEffectiveRelocModel(RM),
                                getEffectiveCodeModel(CM, CodeModel::Small), OL),
       TLOF(std::make_unique<TargetLoweringObjectFileELF>()),
       Subtarget(TT, CPU, FS, *this) {
-  (void)JIT;
   initAsmInfo();
   // JSR is 3 bytes and RSR is 1. Outlining wins on size and loses a call,
   // so the default is minsize functions. -enable-machine-outliner=always

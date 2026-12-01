@@ -87,16 +87,6 @@ void CPU6AsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
   }
 }
 
-bool CPU6AsmBackend::mayNeedRelaxation(unsigned, ArrayRef<MCOperand>,
-                                       const MCSubtargetInfo &) const {
-  return false;
-}
-
-void CPU6AsmBackend::relaxInstruction(MCInst &,
-                                      const MCSubtargetInfo &) const {
-  report_fatal_error("CPU6AsmBackend::relaxInstruction() unimplemented");
-}
-
 bool CPU6AsmBackend::writeNopData(raw_ostream &OS, uint64_t Count,
                                   const MCSubtargetInfo *) const {
   // NOP is opcode 0x01 and is one byte, so any padding length is a run of
@@ -108,14 +98,14 @@ bool CPU6AsmBackend::writeNopData(raw_ostream &OS, uint64_t Count,
 
 std::unique_ptr<MCObjectTargetWriter>
 CPU6AsmBackend::createObjectTargetWriter() const {
-  return createCPU6ELFObjectWriter(OSABI, Is64Bit);
+  return createCPU6ELFObjectWriter(OSABI);
 }
 
 MCAsmBackend *llvm::createCPU6AsmBackend(const Target &T,
                                          const MCSubtargetInfo &STI,
                                          const MCRegisterInfo &MRI,
                                          const MCTargetOptions &Options) {
-  const Triple &TT = STI.getTargetTriple();
-  uint8_t OSABI = MCELFObjectTargetWriter::getOSABI(TT.getOS());
-  return new CPU6AsmBackend(OSABI, TT.isArch64Bit());
+  uint8_t OSABI =
+      MCELFObjectTargetWriter::getOSABI(STI.getTargetTriple().getOS());
+  return new CPU6AsmBackend(OSABI);
 }

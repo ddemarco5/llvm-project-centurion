@@ -15,11 +15,10 @@ namespace llvm {
 
 class CPU6AsmBackend : public MCAsmBackend {
   uint8_t OSABI;
-  bool Is64Bit;
 
 public:
-  CPU6AsmBackend(uint8_t OSABI, bool Is64Bit)
-      : MCAsmBackend(endianness::little), OSABI(OSABI), Is64Bit(Is64Bit) {}
+  CPU6AsmBackend(uint8_t OSABI)
+      : MCAsmBackend(endianness::little), OSABI(OSABI) {}
   ~CPU6AsmBackend() override = default;
 
   void applyFixup(const MCFragment &, const MCFixup &, const MCValue &Target,
@@ -29,12 +28,6 @@ public:
 
   std::unique_ptr<MCObjectTargetWriter>
   createObjectTargetWriter() const override;
-
-  bool mayNeedRelaxation(unsigned Opcode, ArrayRef<MCOperand> Operands,
-                         const MCSubtargetInfo &STI) const override;
-
-  void relaxInstruction(MCInst &Inst,
-                        const MCSubtargetInfo &STI) const override;
 
   unsigned getMaximumNopSize(const MCSubtargetInfo &STI) const override {
     return 1;

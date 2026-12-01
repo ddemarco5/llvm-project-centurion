@@ -1225,8 +1225,7 @@ SDValue CPU6TargetLowering::LowerVASTART(SDValue Op, SelectionDAG &DAG) const {
 bool CPU6TargetLowering::CanLowerReturn(
     CallingConv::ID CallConv, MachineFunction &MF, bool IsVarArg,
     const SmallVectorImpl<ISD::OutputArg> &Outs, LLVMContext &Context,
-    const Type *RetTy) const {
-  (void)RetTy;
+    const Type *) const {
   SmallVector<CCValAssign, 16> RVLocs;
   CCState CCInfo(CallConv, IsVarArg, MF, RVLocs, Context);
   return CCInfo.CheckReturn(Outs, RetCC_CPU6);

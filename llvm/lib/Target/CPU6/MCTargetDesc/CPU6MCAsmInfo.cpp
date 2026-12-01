@@ -14,9 +14,8 @@ using namespace llvm;
 
 void CPU6MCAsmInfo::anchor() {}
 
-CPU6MCAsmInfo::CPU6MCAsmInfo(const Triple &TT, const MCTargetOptions &Options)
+CPU6MCAsmInfo::CPU6MCAsmInfo(const Triple &, const MCTargetOptions &Options)
     : MCAsmInfoELF(Options) {
-  (void)TT;
   // Integer data is big-endian, matching the data layout. The ELF container
   // stays little-endian; that is the AsmBackend endian ld.lld reads.
   IsLittleEndian = false;

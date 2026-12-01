@@ -52,9 +52,6 @@ public:
   void initLibcallLoweringInfo(LibcallLoweringInfo &Info) const override;
 
 private:
-  // Field name is fixed by FeatureCPU6 in CPU6Devices.td.
-  bool m_isCPU6 = false;
-
   CPU6InstrInfo InstrInfo;
   CPU6FrameLowering FrameLowering;
   CPU6TargetLowering TLInfo;

@@ -31,9 +31,6 @@
 def CPU6retglue : SDNode<"CPU6ISD::RET_GLUE", SDTNone,
                          [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
 
-// CPU6ISD::NOP has a chain and no value, matching NOP (opcode 0x01).
-def CPU6noop : SDNode<"CPU6ISD::NOP", SDTNone, [SDNPHasChain]>;
-
 // LowerCall builds CPU6ISD::CALL. The callee is an absolute address (JSR
 // direct, 0x79 plus a big-endian word) or a register (JSR (r), 0x7D).
 def SDT_CPU6Call : SDTypeProfile<0, -1, [SDTCisVT<0, iPTR>]>;
@@ -59,12 +56,8 @@ def CPU6cmp : SDNode<"CPU6ISD::CMP",
                      [SDNPOutGlue]>;
 def CPU6tst : SDNode<"CPU6ISD::TST", SDTypeProfile<0, 1, [SDTCisInt<0>]>,
                      [SDNPOutGlue]>;
-// The condition operand is the opcode of the branch that tests it.
-// CPU6DAGToDAGISel::Select turns BR_CC into that branch.
-def CPU6brcc : SDNode<"CPU6ISD::BR_CC",
-                      SDTypeProfile<0, 2, [SDTCisVT<0, OtherVT>,
-                                           SDTCisVT<1, i16>]>,
-                      [SDNPHasChain, SDNPInGlue]>;
+// The condition operand is the opcode of the branch that tests it. BR_CC
+// has no pattern: CPU6DAGToDAGISel::Select turns it into that branch.
 def CPU6selectcc : SDNode<"CPU6ISD::SELECT_CC",
                           SDTypeProfile<1, 3, [SDTCisSameAs<0, 1>,
                                                SDTCisSameAs<0, 2>,
@@ -251,8 +244,6 @@ class ByteImmPat<SDNode op, Instruction inst>
 //===----------------------------------------------------------------------===//
 // Control
 //===----------------------------------------------------------------------===//
-
-def : Pat<(CPU6noop), (NOP)>;
 
 // Select the return node LowerReturn builds. RSR is marked isReturn,
 // isTerminator, and isBarrier in CPU6InstrInfo.td.

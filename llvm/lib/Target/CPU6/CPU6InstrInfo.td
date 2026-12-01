@@ -39,11 +39,6 @@ def uimm8 : Operand<i8> {
     let ParserMatchClass = UImmAsmOperand<8>;
     let DecoderMethod = "decodeUImmOperand<8>";
 }
-// unsigned 16 bit immediate
-def uimm16 : Operand<i16> {
-    let ParserMatchClass = UImmAsmOperand<16>;
-    let DecoderMethod = "decodeUImmOperand<16>";
-}
 // signed 8 bit immediate
 def simm8 : Operand<i8> {
     let ParserMatchClass = SImmAsmOperand<8>;
@@ -106,18 +101,6 @@ def abs16 : Abs16Operand<0>;
 def abs16_t1 : Abs16Operand<1>;
 def abs16_t2 : Abs16Operand<2>;
 def abs16_t3 : Abs16Operand<3>;
-
-// a parse method for (PC)+${arg}
-// def PCOffsetOperand : AsmOperandClass {
-//     let Name = "PCOffsetOperand";
-//     let RenderMethod = "addImmOperands";
-//     let PredicateMethod = "isToken"; // IDK about this
-//     let ParserMethod = "parsePCOffset";
-// }
-
-// def pcoffimm8 : Operand<i8> {
-//     let ParserMatchClass = PCOffsetOperand;
-// }
 
 //===----------------------------------------------------------------------===//
 // Control

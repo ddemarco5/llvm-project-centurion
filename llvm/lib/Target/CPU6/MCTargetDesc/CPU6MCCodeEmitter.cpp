@@ -19,11 +19,7 @@
 #include "llvm/MC/MCInstrInfo.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCSymbol.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
-#include "llvm/Support/DataExtractor.h"
-
-#include <bitset>
 
 using namespace llvm;
 
@@ -59,10 +55,6 @@ public:
     unsigned getMachineOpValue(const MCInst &MI, const MCOperand &MO,
                                SmallVectorImpl<MCFixup> &Fixups,
                                const MCSubtargetInfo &STI) const;
-
-    unsigned getImmOpValue(const MCInst &MI, unsigned OpNo,
-                           SmallVectorImpl<MCFixup> &Fixups,
-                           const MCSubtargetInfo &STI) const;
 
     uint64_t getPCRel8OpValue(const MCInst &MI, unsigned OpNo,
                               SmallVectorImpl<MCFixup> &Fixups,
@@ -103,29 +95,24 @@ void CPU6MCCodeEmitter::encodeInstruction(const MCInst &MI,
         default:
             llvm_unreachable("Unhandled encodeInstruction length!");
         case 1:
-            LLVM_DEBUG(dbgs() << "Emitting 1 byte opcode!\n");
             CB.push_back(static_cast<char>(Bits));
             break;
         case 2:
-            LLVM_DEBUG(dbgs() << "Emitting 2 byte opcode!\n");
             CB.push_back(static_cast<char>(Bits >> 8));
             CB.push_back(static_cast<char>(Bits));
             break;
         case 3:
-            LLVM_DEBUG(dbgs() << "Emitting 3 byte opcode!\n");
             CB.push_back(static_cast<char>(Bits >> 16));
             CB.push_back(static_cast<char>(Bits >> 8));
             CB.push_back(static_cast<char>(Bits));
             break;
         case 4:
-            LLVM_DEBUG(dbgs() << "Emitting 4 byte opcode!\n");
             CB.push_back(static_cast<char>(Bits >> 24));
             CB.push_back(static_cast<char>(Bits >> 16));
             CB.push_back(static_cast<char>(Bits >> 8));
             CB.push_back(static_cast<char>(Bits));
             break;
         case 5:
-            LLVM_DEBUG(dbgs() << "Emitting 5 byte opcode!\n");
             CB.push_back(static_cast<char>(Bits >> 32));
             CB.push_back(static_cast<char>(Bits >> 24));
             CB.push_back(static_cast<char>(Bits >> 16));
@@ -133,7 +120,6 @@ void CPU6MCCodeEmitter::encodeInstruction(const MCInst &MI,
             CB.push_back(static_cast<char>(Bits));
             break;
         case 6:
-            LLVM_DEBUG(dbgs() << "Emitting 6 byte opcode!\n");
             CB.push_back(static_cast<char>(Bits >> 40));
             CB.push_back(static_cast<char>(Bits >> 32));
             CB.push_back(static_cast<char>(Bits >> 24));
@@ -143,7 +129,6 @@ void CPU6MCCodeEmitter::encodeInstruction(const MCInst &MI,
             break;
         case 7:
             // BIGNUM: 3-byte prefix plus two 2-byte tails.
-            LLVM_DEBUG(dbgs() << "Emitting 7 byte opcode!\n");
             CB.push_back(static_cast<char>(Bits >> 48));
             CB.push_back(static_cast<char>(Bits >> 40));
             CB.push_back(static_cast<char>(Bits >> 32));
@@ -215,21 +200,6 @@ CPU6MCCodeEmitter::getAbs16OpValue(const MCInst &MI, unsigned OpNo,
     return 0;
   }
   llvm_unreachable("Unhandled operand in getAbs16OpValue");
-}
-
-unsigned
-CPU6MCCodeEmitter::getImmOpValue(const MCInst &MI, unsigned OpNo,
-                                 SmallVectorImpl<MCFixup> &Fixups,
-                                 const MCSubtargetInfo &STI) const {
-                                   
-    const MCOperand &MO = MI.getOperand(OpNo);
-
-    // If the destination is an immediate, there is nothing to do
-    if (MO.isImm()) {
-        return MO.getImm();
-    }
-    Ctx.reportError(MI.getLoc(), "this operand does not take a symbol");
-    return 0;
 }
 
 #include "CPU6GenMCCodeEmitter.inc"

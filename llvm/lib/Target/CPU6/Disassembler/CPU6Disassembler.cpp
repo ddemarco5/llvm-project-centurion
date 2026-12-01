@@ -79,30 +79,6 @@ static DecodeStatus DecodeGPRRegisterClass(MCInst &Inst, uint64_t RegNo,
     return MCDisassembler::Success;
 }
 
-static DecodeStatus DecodeGPRhiRegisterClass(MCInst &Inst, uint64_t RegNo,
-                                             uint64_t Address,
-                                             const MCDisassembler *Decoder) {
-
-    // our high registers only go up to index 14
-    if (RegNo > 14) { return MCDisassembler::Fail; }
-
-    // Our high register index should NEVER be an odd number
-    if (RegNo % 2) { return MCDisassembler::Fail; }
-
-    std::map<uint64_t, uint16_t> regtable;
-    regtable[0] = CPU6::rAU;
-    regtable[2] = CPU6::rBU;
-    regtable[4] = CPU6::rXU;
-    regtable[6] = CPU6::rYU;
-    regtable[8] = CPU6::rZU;
-    regtable[10] = CPU6::rSU;
-    regtable[12] = CPU6::rCU;
-    regtable[14] = CPU6::rPU;
-    LLVM_DEBUG(dbgs() << "DecodeGPRhi " << RegNo << "\n");
-    Inst.addOperand(MCOperand::createReg(regtable[RegNo]));
-    return MCDisassembler::Success;
-}
-
 static DecodeStatus DecodeGPRloRegisterClass(MCInst &Inst, uint64_t RegNo,
                                              uint64_t Address,
                                              const MCDisassembler *Decoder) {

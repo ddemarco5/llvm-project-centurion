@@ -10,6 +10,7 @@
 #include "MCTargetDesc/CPU6MCTargetDesc.h"
 #include "llvm/CodeGen/LibcallLoweringInfo.h"
 
+// The generated ParseSubtargetFeatures logs under DEBUG_TYPE.
 #define DEBUG_TYPE "cpu6-subtarget"
 
 #define GET_SUBTARGETINFO_TARGET_DESC
@@ -72,8 +73,6 @@ const char *CPU6SelectionDAGInfo::getTargetNodeName(unsigned Opcode) const {
   switch (Opcode) {
   case CPU6ISD::RET_GLUE:
     return "CPU6ISD::RET_GLUE";
-  case CPU6ISD::NOP:
-    return "CPU6ISD::NOP";
   case CPU6ISD::CALL:
     return "CPU6ISD::CALL";
   case CPU6ISD::TC_RETURN:

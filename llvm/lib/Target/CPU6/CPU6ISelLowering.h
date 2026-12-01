@@ -27,16 +27,15 @@ enum NodeType : unsigned {
   // Chain-carrying return. Optional glue keeps the copies into the return
   // register attached to the RSR. See CPU6retglue in CPU6InstrPatterns.td.
   RET_GLUE,
-  // Selects the NOP instruction. See CPU6noop in CPU6InstrPatterns.td.
-  NOP,
   // Direct or indirect JSR. Glue keeps the argument copies on the call.
   // See CPU6call in CPU6InstrPatterns.td.
   CALL,
   // Direct JMP in return position. The epilogue restores S and X first, so
   // the callee's RSR returns to this function's caller. See CPU6tcret.
   TC_RETURN,
-  // Flag-setting compares and their two readers. See CPU6cmp, CPU6tst,
-  // CPU6brcc, and CPU6selectcc in CPU6InstrPatterns.td.
+  // Flag-setting compares and their two readers. See CPU6cmp, CPU6tst, and
+  // CPU6selectcc in CPU6InstrPatterns.td; CPU6DAGToDAGISel::Select turns
+  // BR_CC into the branch its condition names.
   CMP,
   TST,
   BR_CC,

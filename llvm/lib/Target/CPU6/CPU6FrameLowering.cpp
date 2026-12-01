@@ -343,8 +343,6 @@ static uint64_t reservedCallBytes(const MachineFunction &MF) {
     return 0;
   const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
   unsigned Setup = TII.getCallFrameSetupOpcode();
-  if (Setup == ~0u)
-    return 0;
   uint64_t Max = 0;
   for (const MachineBasicBlock &MBB : MF)
     for (const MachineInstr &MI : MBB)

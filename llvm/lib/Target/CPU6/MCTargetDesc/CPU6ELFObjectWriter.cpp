@@ -18,7 +18,7 @@ namespace {
 
 class CPU6ELFObjectWriter : public MCELFObjectTargetWriter {
 public:
-  CPU6ELFObjectWriter(uint8_t OSABI, bool Is64Bit);
+  CPU6ELFObjectWriter(uint8_t OSABI);
 
   ~CPU6ELFObjectWriter() override;
 
@@ -29,8 +29,8 @@ protected:
 
 } // namespace
 
-CPU6ELFObjectWriter::CPU6ELFObjectWriter(uint8_t OSABI, bool Is64Bit)
-    : MCELFObjectTargetWriter(Is64Bit, OSABI, ELF::EM_CPU6,
+CPU6ELFObjectWriter::CPU6ELFObjectWriter(uint8_t OSABI)
+    : MCELFObjectTargetWriter(/*Is64Bit=*/false, OSABI, ELF::EM_CPU6,
                               /*HasRelocationAddend*/ true) {}
 
 CPU6ELFObjectWriter::~CPU6ELFObjectWriter() = default;
@@ -62,6 +62,6 @@ unsigned CPU6ELFObjectWriter::getRelocType(const MCFixup &Fixup, const MCValue &
 }
 
 std::unique_ptr<MCObjectTargetWriter>
-llvm::createCPU6ELFObjectWriter(uint8_t OSABI, bool Is64Bit) {
-  return std::make_unique<CPU6ELFObjectWriter>(OSABI, Is64Bit);
+llvm::createCPU6ELFObjectWriter(uint8_t OSABI) {
+  return std::make_unique<CPU6ELFObjectWriter>(OSABI);
 }

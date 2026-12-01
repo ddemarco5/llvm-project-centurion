@@ -12,7 +12,6 @@
 #ifndef LLVM_LIB_TARGET_CPU6_MCTARGETDESC_CPU6MCTARGETDESC_H
 #define LLVM_LIB_TARGET_CPU6_MCTARGETDESC_CPU6MCTARGETDESC_H
 
-#include "llvm/Config/config.h"
 #include "llvm/MC/MCTargetOptions.h"
 #include "llvm/Support/DataTypes.h"
 #include <memory>
@@ -34,8 +33,7 @@ MCAsmBackend *createCPU6AsmBackend(const Target &T, const MCSubtargetInfo &STI,
                                    const MCRegisterInfo &MRI,
                                    const MCTargetOptions &Options);
 
-std::unique_ptr<MCObjectTargetWriter> createCPU6ELFObjectWriter(uint8_t OSABI,
-                                                                 bool Is64Bit);
+std::unique_ptr<MCObjectTargetWriter> createCPU6ELFObjectWriter(uint8_t OSABI);
 }
 
 // Defines symbolic names for CPU6 registers.

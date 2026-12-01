@@ -148,7 +148,7 @@ void CPU6InstrInfo::storeRegToStackSlot(MachineBasicBlock &MBB,
                                         Register SrcReg, bool IsKill,
                                         int FrameIndex,
                                         const TargetRegisterClass *RC,
-                                        Register VReg,
+                                        Register,
                                         MachineInstr::MIFlag Flags) const {
   // The register allocator calls this for a spill. The store names the slot
   // by frame index; the prologue inserter lays spill slots out with the
@@ -157,7 +157,6 @@ void CPU6InstrInfo::storeRegToStackSlot(MachineBasicBlock &MBB,
   // STR (S),disp stores any word register without going through A. It does
   // not move S, so offsets stay valid, unlike STK. A byte register has no
   // such store; SPILLB goes through AL after allocation.
-  (void)VReg;
   unsigned Opc;
   if (CPU6::GPRRegClass.hasSubClassEq(RC))
     Opc = CPU6::STRidx;
@@ -184,12 +183,10 @@ void CPU6InstrInfo::storeRegToStackSlot(MachineBasicBlock &MBB,
 
 void CPU6InstrInfo::loadRegFromStackSlot(
     MachineBasicBlock &MBB, MachineBasicBlock::iterator MI, Register DestReg,
-    int FrameIndex, const TargetRegisterClass *RC, Register VReg,
-    unsigned SubReg, MachineInstr::MIFlag Flags) const {
+    int FrameIndex, const TargetRegisterClass *RC, Register, unsigned,
+    MachineInstr::MIFlag Flags) const {
   // The reload: XFR (S),disp is the indexed load into any word register.
   // RELOADB is the byte reload, expanded after allocation.
-  (void)VReg;
-  (void)SubReg;
   unsigned Opc;
   if (CPU6::GPRRegClass.hasSubClassEq(RC))
     Opc = CPU6::XFRidx;
@@ -867,11 +864,8 @@ bool CPU6InstrInfo::isBranchOffsetInRange(unsigned BranchOpc,
 // JMP (addr) reaches the whole address space and needs no register.
 void CPU6InstrInfo::insertIndirectBranch(MachineBasicBlock &MBB,
                                          MachineBasicBlock &NewDestBB,
-                                         MachineBasicBlock &RestoreBB,
-                                         const DebugLoc &DL, int64_t BrOffset,
-                                         RegScavenger *RS) const {
-  (void)RestoreBB;
-  (void)BrOffset;
-  (void)RS;
+                                         MachineBasicBlock &,
+                                         const DebugLoc &DL, int64_t,
+                                         RegScavenger *) const {
   BuildMI(&MBB, DL, get(CPU6::JMP_1)).addMBB(&NewDestBB);
 }

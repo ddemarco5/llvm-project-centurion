@@ -42,8 +42,6 @@ class CPU6AsmParser : public MCTargetAsmParser {
     bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
                           SMLoc NameLoc, OperandVector &Operands) override;
 
-    bool validateInstruction(MCInst &Inst, OperandVector &Operands);
-
 // Auto-generated instruction matching functions
 #define GET_ASSEMBLER_HEADER
 #include "CPU6GenAsmMatcher.inc"
@@ -56,7 +54,7 @@ class CPU6AsmParser : public MCTargetAsmParser {
     ParseStatus parsePCOffset(OperandVector &Operands);
     
 
-    bool parseOperand(OperandVector &Operands, StringRef Mnemonic);
+    bool parseOperand(OperandVector &Operands);
 
 public:
     enum CPU6MatchResultTy {
@@ -104,23 +102,6 @@ struct CPU6Operand: public MCParsedAsmOperand {
     CPU6Operand(KindTy K) : MCParsedAsmOperand(), Kind(K) {}
 
 public:
-    CPU6Operand(const CPU6Operand &o) : MCParsedAsmOperand() {
-        Kind = o.Kind;
-        StartLoc = o.StartLoc;
-        EndLoc = o.EndLoc;
-        switch (Kind) {
-        case KindTy::Register:
-            Reg = o.Reg;
-            break;
-        case KindTy::Immediate:
-            Imm = o.Imm;
-            break;
-        case KindTy::Token:
-            Tok = o.Tok;
-            break;      
-        }
-    }
-
     bool isToken() const override { return Kind == KindTy::Token; }
     bool isReg() const override { return Kind == KindTy::Register; }
     bool isImm() const override { return Kind == KindTy::Immediate; }
@@ -159,7 +140,6 @@ public:
     bool isSImm16() { return IsSImm<16>(); }
     bool isUImm4() { return IsUImm<4>(); }
     bool isUImm8() { return IsUImm<8>(); }
-    bool isUImm16() { return IsUImm<16>(); }
 
     // A symbol is not a constant yet. The assembler resolves it later, as a
     // PC-relative branch displacement or a 16-bit absolute address.
@@ -324,9 +304,6 @@ bool CPU6AsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode, Opera
         return Error(OpLoc, "unsigned 4 bit integer must be between 0 and 15");
     case Match_InvalidUImm8:
         return Error(OpLoc, "unsigned 8 bit integer must be between 0 and 255");
-    case Match_InvalidUImm16:
-        return Error(OpLoc,
-                     "unsigned 16 bit integer must be between 0 and 65535");
     case Match_InvalidSImm8:
         return Error(OpLoc, "signed 8 bit integer must be between -128 and 127");
     case Match_InvalidSImm16:
@@ -591,7 +568,7 @@ ParseStatus CPU6AsmParser::parsePCOffset(OperandVector &Operands) {
 /// Looks at a token type and creates the relevant operand from this
 /// information, adding to Operands. If operand was parsed, returns false, else
 /// true.
-bool CPU6AsmParser::parseOperand(OperandVector &Operands, StringRef Mnemonic) {
+bool CPU6AsmParser::parseOperand(OperandVector &Operands) {
     // If we try to parse operands in this fashion, make sure that each function will
     // exit WITHOUT advancing the parser with Lex() or parsing functions, 
     // otherwise subsequent checks will not begin where indended and behavior will collapse
@@ -631,7 +608,7 @@ bool CPU6AsmParser::parseInstruction(ParseInstructionInfo &Info,
     }
 
     // Parse first operand
-    if (parseOperand(Operands, Name))
+    if (parseOperand(Operands))
         return true;
 
     // Parse until end of statement, consuming commas between operands
@@ -640,7 +617,7 @@ bool CPU6AsmParser::parseInstruction(ParseInstructionInfo &Info,
         getLexer().Lex();
 
         // Parse next operand
-        if (parseOperand(Operands, Name))
+        if (parseOperand(Operands))
         return true;
     }
 
