@@ -42,8 +42,6 @@ class CPU6AsmParser : public MCTargetAsmParser {
     bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
                           SMLoc NameLoc, OperandVector &Operands) override;
 
-    bool ParseDirective(AsmToken DirectiveID) override;
-
     bool validateInstruction(MCInst &Inst, OperandVector &Operands);
 
 // Auto-generated instruction matching functions
@@ -72,6 +70,10 @@ public:
                  const MCInstrInfo &MII)
         : MCTargetAsmParser(STI, MII) {
             setAvailableFeatures(ComputeAvailableFeatures(STI.getFeatureBits()));
+            // A CPU6 word is 16 bits, big-endian like the data layout. The
+            // generic .2byte emits a constant in that order and anything else
+            // (`.word sym`, `.word sym+1`) as a 2-byte fixup, R_CPU6_16.
+            Parser.addAliasForDirective(".word", ".2byte");
     }
 };
 
@@ -644,37 +646,6 @@ bool CPU6AsmParser::parseInstruction(ParseInstructionInfo &Info,
 
     getParser().Lex(); // Consume the EndOfStatement.
     return false; 
-}
-
-// CPU6 words in memory are 16-bit and big-endian, and so is the data layout.
-// .word is not a generic directive. Emit it big-endian here.
-// Any other directive is left for the generic parser.
-bool CPU6AsmParser::ParseDirective(AsmToken DirectiveID) {
-  if (DirectiveID.getString().lower() != ".word")
-    return true;
-
-  if (getParser().checkForValidSection())
-    return true;
-
-  for (;;) {
-    const MCExpr *Value = nullptr;
-    if (getParser().parseExpression(Value))
-      return true;
-    int64_t Imm = 0;
-    if (!Value->evaluateAsAbsolute(Imm) || Imm < -32768 || Imm > 65535)
-      return Error(getLexer().getLoc(), "expected a 16-bit absolute word");
-    uint16_t Word = static_cast<uint16_t>(Imm);
-    getStreamer().emitInt8(Word >> 8);
-    getStreamer().emitInt8(Word & 0xFF);
-
-    if (getLexer().is(AsmToken::EndOfStatement)) {
-      getParser().Lex();
-      return false;
-    }
-    if (getLexer().isNot(AsmToken::Comma))
-      return Error(getLexer().getLoc(), "expected comma or end of statement");
-    getLexer().Lex();
-  }
 }
 
 extern "C" void LLVMInitializeCPU6AsmParser() {

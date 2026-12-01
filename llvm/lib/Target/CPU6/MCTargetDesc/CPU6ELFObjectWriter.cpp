@@ -36,19 +36,28 @@ CPU6ELFObjectWriter::CPU6ELFObjectWriter(uint8_t OSABI, bool Is64Bit)
 CPU6ELFObjectWriter::~CPU6ELFObjectWriter() = default;
 
 unsigned CPU6ELFObjectWriter::getRelocType(const MCFixup &Fixup, const MCValue &,
-                                           bool) const {
+                                           bool IsPCRel) const {
   // R_CPU6_8_PCREL is S + A - (P + 1): P is the displacement byte, and the
-  // hardware's PC is the following instruction. R_CPU6_16 is S + A, stored
-  // big-endian.
+  // hardware's PC is the following instruction. R_CPU6_16 and R_CPU6_32 are
+  // S + A, stored big-endian. A 16-bit data word is a pointer (`.word sym`,
+  // `@p = global ptr @g`), the same relocation as an instruction's address.
   switch (Fixup.getKind()) {
   case CPU6::fixup_cpu6_pcrel_8:
     return ELF::R_CPU6_8_PCREL;
   case CPU6::fixup_cpu6_abs_16:
     return ELF::R_CPU6_16;
+  case FK_Data_2:
   case FK_Data_4:
-    return ELF::R_CPU6_32;
+    if (IsPCRel) {
+      // `.word sym - .` against another section. Writing S + A would drop
+      // the - P.
+      reportError(Fixup.getLoc(), "CPU6 has no PC-relative data relocation");
+      return ELF::R_CPU6_NONE;
+    }
+    return Fixup.getKind() == FK_Data_2 ? ELF::R_CPU6_16 : ELF::R_CPU6_32;
   default:
-    report_fatal_error("invalid fixup kind! (CPU6)");
+    reportError(Fixup.getLoc(), "unsupported relocation type");
+    return ELF::R_CPU6_NONE;
   }
 }
 
