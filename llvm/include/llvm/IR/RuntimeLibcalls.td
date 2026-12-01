@@ -2590,9 +2590,9 @@ def AVRSystemLibrary
 
 // No FPU. The legalizer softens f32 and f64, and these are the compiler-rt
 // names it calls (__addsf3, __adddf3, and the rest of the default set). A
-// softened f64 is returned in A, B, Y, and Z. The integer libcalls that
-// would themselves return an i64 are dropped in
-// CPU6Subtarget::initLibcallLoweringInfo so the legalizer expands them.
+// softened f64 is returned in A, B, Y, and Z. CPU6Subtarget::
+// initLibcallLoweringInfo drops the wide shift, signed multiply, divide and
+// remainder calls: the backend lowers those to WSHIFT and 0x46 instead.
 def isCPU6 : RuntimeLibcallPredicate<"TT.getArch() == Triple::cpu6">;
 
 def CPU6SystemLibrary

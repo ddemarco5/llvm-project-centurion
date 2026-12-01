@@ -51,13 +51,9 @@ CPU6RegisterInfo::getCallPreservedMask(const MachineFunction &,
 }
 
 BitVector CPU6RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
-  // this is the first function llc calls for every function.
-  //
-  // A reserved register is never handed out by the register allocator. P is
-  // the program counter. Reserving the 16-bit register does not reserve its
-  // byte halves; set those too, or the allocator can hand out rPL and clobber
-  // P. S is the usual stack pointer. Reserve it once you decide it is not
-  // general-purpose, and do the same for its halves.
+  // P is the program counter and S the stack pointer. Reserving a word
+  // register does not reserve its byte halves, so those are set too;
+  // otherwise the allocator could hand out rPL and clobber P.
 
   BitVector Reserved(getNumRegs());
   Reserved.set(CPU6::rP);

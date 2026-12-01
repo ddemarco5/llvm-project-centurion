@@ -1,5 +1,5 @@
-// We'll define the formats of our instructions here.
-// CPU4 has instructions anywhere from 1 to 3 bytes
+// Instruction formats. A CPU6 instruction is 1 to 7 bytes: up to 3 for most
+// forms, and more for the 0x46 bignum and 0x47 block operations.
 
 // Generic Centurion instruction
 class CenturionInst<dag outs, dag ins, string opstr, string argstr> : Instruction {
@@ -133,13 +133,13 @@ class DoubleArg24<bits<8> op, dag outs, dag ins, string opstr, string argstr>
 
 
 //-----------  Memory  --------------//
-// Memory reference instructions are those which access an operatnd from addressable memory.
+// Memory reference instructions are those which access an operand from addressable memory.
 // They can operate on either byte operands or word operands. When operating in the byte mode,
 // the least-significant half of the register is used. The instructions can be 8, 16, or 24
 // bits long, depending on the address modification used.
 // Instruction: <|opcode|  M  | optional second or third byte |>
 // The low-order bits of the second byte are used only for the Increment Register
-// and Decrement Register instrucitons and are otherwise ignored
+// and Decrement Register instructions and are otherwise ignored
 // opcode = 4 bits
 // M = 4 bits
 // optional second or third byte = 0-16 bits
@@ -197,7 +197,6 @@ class Memory16IndexStrange<bits<5> opcode, bits<4> m_prime, dag outs, dag ins, s
 class Memory24<bits<4> opcode, bits<4> M, dag outs, dag ins, 
       string opstr, string argstr> : CenturionInst24<outs, ins, opstr, argstr> {
     
-    //bits<4> M;
     bits<16> arg;
 
     let Inst{23-20} = opcode;
@@ -207,7 +206,6 @@ class Memory24<bits<4> opcode, bits<4> M, dag outs, dag ins,
 class Memory24Strange<bits<5> opcode, bits<3> M, dag outs, dag ins, 
       string opstr, string argstr> : CenturionInst24<outs, ins, opstr, argstr> {
     
-    //bits<4> M;
     bits<16> arg;
 
     let Inst{23-19} = opcode;

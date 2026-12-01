@@ -65,7 +65,6 @@ void CPU6MCInstLower::lowerInstruction(const MachineInstr *MI,
     }
   }
 
-  // Operand order has to match the instruction's (outs, ins) list. That is
-  // the same order getBinaryCodeForInstr reads. RSR has no operands, so the
-  // loop adds nothing and the existing one-byte encoder emits 0x09.
+  // Operands go in the instruction's (outs, ins) order, which is the order
+  // getBinaryCodeForInstr reads.
 }

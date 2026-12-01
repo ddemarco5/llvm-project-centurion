@@ -1242,50 +1242,49 @@ SDValue CPU6TargetLowering::LowerReturn(
   if (Outs.empty())
     return DAG.getNode(CPU6ISD::RET_GLUE, DL, MVT::Other, Chain);
 
-  // a returned value has to be copied into the register RetCC_CPU6
-  // assigns before the RET_GLUE node. Glue keeps the copy attached to the
-  // return so nothing can sink between them. Uncomment for load-imm.ll.
+  // A returned value is copied into the register RetCC_CPU6 assigns. Glue
+  // keeps each copy attached to the RET_GLUE, so nothing is scheduled
+  // between them.
+  SmallVector<CCValAssign, 4> RVLocs;
+  CCState CCInfo(CallConv, IsVarArg, DAG.getMachineFunction(), RVLocs,
+                 *DAG.getContext());
+  CCInfo.AnalyzeReturn(Outs, RetCC_CPU6);
 
-    SmallVector<CCValAssign, 4> RVLocs;
-    CCState CCInfo(CallConv, IsVarArg, DAG.getMachineFunction(), RVLocs,
-                   *DAG.getContext());
-    CCInfo.AnalyzeReturn(Outs, RetCC_CPU6);
-  
-    SDValue Glue;
-    SmallVector<SDValue, 4> RetOps(1, Chain);
-    for (unsigned I = 0, E = RVLocs.size(); I != E; ++I) {
-      CCValAssign &VA = RVLocs[I];
-      assert(VA.isRegLoc() && "return value needs a register in RetCC_CPU6");
-      // Y and Z are callee-saved. The epilogue POP is inserted in front of
-      // RSR, after these copies, so a function that returns in Y or Z must
-      // not restore it. A and B are not in the save list; disabling them
-      // changes nothing.
-      DAG.getMachineFunction().getRegInfo().disableCalleeSavedRegister(
-          VA.getLocReg());
-      SDValue Val = OutVals[I];
-      switch (VA.getLocInfo()) {
-      case CCValAssign::Full:
-        break;
-      case CCValAssign::SExt:
-        Val = DAG.getNode(ISD::SIGN_EXTEND, DL, VA.getLocVT(), Val);
-        break;
-      case CCValAssign::ZExt:
-        Val = DAG.getNode(ISD::ZERO_EXTEND, DL, VA.getLocVT(), Val);
-        break;
-      case CCValAssign::AExt:
-        Val = DAG.getNode(ISD::ANY_EXTEND, DL, VA.getLocVT(), Val);
-        break;
-      default:
-        llvm_unreachable("unexpected return value promotion");
-      }
-      Chain = DAG.getCopyToReg(Chain, DL, VA.getLocReg(), Val, Glue);
-      Glue = Chain.getValue(1);
-      RetOps.push_back(DAG.getRegister(VA.getLocReg(), VA.getLocVT()));
+  SDValue Glue;
+  SmallVector<SDValue, 4> RetOps(1, Chain);
+  for (unsigned I = 0, E = RVLocs.size(); I != E; ++I) {
+    CCValAssign &VA = RVLocs[I];
+    assert(VA.isRegLoc() && "return value needs a register in RetCC_CPU6");
+    // Y and Z are callee-saved. The epilogue POP is inserted in front of
+    // RSR, after these copies, so a function that returns in Y or Z must
+    // not restore it. A and B are not in the save list; disabling them
+    // changes nothing.
+    DAG.getMachineFunction().getRegInfo().disableCalleeSavedRegister(
+        VA.getLocReg());
+    SDValue Val = OutVals[I];
+    switch (VA.getLocInfo()) {
+    case CCValAssign::Full:
+      break;
+    case CCValAssign::SExt:
+      Val = DAG.getNode(ISD::SIGN_EXTEND, DL, VA.getLocVT(), Val);
+      break;
+    case CCValAssign::ZExt:
+      Val = DAG.getNode(ISD::ZERO_EXTEND, DL, VA.getLocVT(), Val);
+      break;
+    case CCValAssign::AExt:
+      Val = DAG.getNode(ISD::ANY_EXTEND, DL, VA.getLocVT(), Val);
+      break;
+    default:
+      llvm_unreachable("unexpected return value promotion");
     }
-    RetOps[0] = Chain;
-    if (Glue.getNode())
-      RetOps.push_back(Glue);
-    return DAG.getNode(CPU6ISD::RET_GLUE, DL, MVT::Other, RetOps);
+    Chain = DAG.getCopyToReg(Chain, DL, VA.getLocReg(), Val, Glue);
+    Glue = Chain.getValue(1);
+    RetOps.push_back(DAG.getRegister(VA.getLocReg(), VA.getLocVT()));
+  }
+  RetOps[0] = Chain;
+  if (Glue.getNode())
+    RetOps.push_back(Glue);
+  return DAG.getNode(CPU6ISD::RET_GLUE, DL, MVT::Other, RetOps);
 }
 
 SDValue CPU6TargetLowering::LowerCallResult(

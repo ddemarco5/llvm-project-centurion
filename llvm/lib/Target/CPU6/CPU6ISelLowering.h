@@ -201,9 +201,10 @@ public:
                               MachineBasicBlock *BB) const override;
 
 private:
-  // Fold a wide store or compare into a 0x46 bignum op while the type is
-  // still i32, i64, or i128. A value that is not that store is lowered in
-  // ReplaceNodeResults.
+  // Fold a store of a wide value into a 0x46 bignum op while the type is
+  // still i32, i64, or i128; combineBignumRem is the srem case. A bignum
+  // value that no store takes is combineBignumValue's, or after type
+  // legalization ReplaceNodeResults'.
   SDValue combineBignumStore(StoreSDNode *St, SelectionDAG &DAG) const;
   SDValue combineBignumRem(StoreSDNode *St, SelectionDAG &DAG) const;
   // Fold setcc(load,load) on i32/i64/i128 into BNC plus a flag reader, and
@@ -211,8 +212,9 @@ private:
   SDValue combineBignumSetCC(SDNode *N, SelectionDAG &DAG) const;
   // add/sub x, (select_cc 1, 0): a carry or borrow added to a word.
   SDValue combineCarryStep(SDNode *N, SelectionDAG &DAG) const;
-  // A constant logical right shift is an arithmetic shift plus a mask. A
-  // variable shift is left for the one-bit loop in EmitShift.
+  // Folds a shift by zero, and one by the whole width or more. Any other
+  // constant is left for the SLR/SRR patterns, and a variable count for the
+  // one-bit loop in EmitShift.
   SDValue LowerShift(SDValue Op, SelectionDAG &DAG) const;
 
   // N-word variable shift. The same inserter serves every width.

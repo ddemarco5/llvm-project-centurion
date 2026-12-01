@@ -10,10 +10,10 @@
 // SelectCode, which TableGen generates from the patterns below. A node with
 // no pattern dies in llc as "Cannot select:".
 //
-// The assembler defs in CPU6InstrInfo.td are the instructions selection
-// matches, once every register the instruction defines is in (outs) and
-// every register it reads is in (ins). isCodeGenOnly is only for a second
-// form the assembler must not parse.
+// Selection matches the assembler defs in CPU6InstrInfo.td directly. A
+// register the instruction always reads or writes, such as A for LDA or the
+// flags, is an implicit Uses/Defs entry there rather than an operand.
+// isCodeGenOnly marks a second form the assembler must not parse.
 //
 // Patterns are grouped by the DAG node they match: target nodes, then the
 // predicates those patterns share, then control, branches, constants,
@@ -438,12 +438,9 @@ def : Pat<(mul GPR:$src, (i16 imm:$imm)), (MULimmLo GPR:$src, imm:$imm)>;
 def : Pat<(udiv GPR:$src, (i16 imm:$imm)), (DIVimmLo GPR:$src, imm:$imm)>;
 
 // IVR ignores its count nibble. SLR r,n shifts left by n + 1, and SRR r,n
-// shifts right arithmetically by n + 1. There is no logical right shift.
-// A constant one is SRR plus a mask (LowerShift): one arithmetic shift of the
-// whole distance, then the sign bits it filled are cleared. A variable one
-// cannot use a longer RRR, because that rotates the shifted-out bits back
-// through Link; the loop clears Link and rotates by one. RLR is the matching
-// left rotate.
+// shifts right arithmetically by n + 1. There is no logical right shift: a
+// constant one is SRR plus a mask (below), and a variable one is the one-bit
+// loop in EmitShift.
 let AddedComplexity = 1 in {
 def : Pat<(not GPR:$r), (IVR GPR:$r, 0)>;
 def : Pat<(shl GPR:$r, shamt16_1to15:$n), (SLR GPR:$r, (count_minus1 $n))>;
@@ -699,13 +696,12 @@ def LDBYTEabs : CenturionInst<(outs GPRB:$dst), (ins abs16:$addr),
 // the _D form) whose accumulator does not overlap the pointer, and falls back
 // to a plain load plus INR/DCR when every accumulator is busy.
 //
-// The pseudo claims Fault and Link as well as Minus and Value. A fallback INR
-// clobbers all four, and the selector must not keep a compare live across it.
-// After expansion the real opcode's descriptor (Minus and Value only) is what
-// later passes see. Size is the largest expansion, so a short branch relaxed
-// against the pseudo still reaches: a word fallback is XFR plus INR (6); a
-// byte both-live expansion parks the accumulator, does the opcode, and swaps
-// back (14).
+// The pseudo claims all four flags, as the fallback's INR or DCR does, so the
+// selector does not keep a compare live across it. The other expansions
+// write Minus and Value only. Size is the largest expansion, so a short
+// branch relaxed against the pseudo still reaches: a word fallback is XFR
+// plus INR (6); a byte both-live expansion parks the accumulator, does the
+// opcode, and swaps back (14).
 let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 0,
     Defs = [rF, rL, rM, rV] in {
 let mayLoad = 1, mayStore = 0, Constraints = "$wb = $base,@earlyclobber $dst",

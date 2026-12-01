@@ -3,7 +3,7 @@ include "llvm/Target/Target.td"
 // Register file description
 include "CPU6RegisterInfo.td"
 
-// Which registers carry arguments and results. Filled in as codegen starts.
+// Which registers carry arguments and results.
 include "CPU6CallingConv.td"
 
 // For subtargets
@@ -28,7 +28,6 @@ def CPU6AsmWriter : AsmWriter {
 // Assembly Parsers
 def CPU6AsmParser : AsmParser {
   let ShouldEmitMatchRegisterName = 1;
-  let ShouldEmitMatchRegisterAltName = 1;
 }
 
 

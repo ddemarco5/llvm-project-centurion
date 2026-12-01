@@ -148,10 +148,10 @@ def RSR : Control<0x09, "RSR">;     // Return from Subroutine
 // after RI runs the next time that level is entered; at level 0 (CenREE) RI
 // goes straight on to the next instruction.
 let Defs = [rF, rL, rM, rV] in
-def RI : Control<0x0A, "RI">;       // Return from Inturrupt
+def RI : Control<0x0A, "RI">;       // Return from Interrupt
 // webCenREE's opcode table lists 0x0B as illegal. In CenREE it jumped to 0,
 // so it is neither a return nor a plain fall-through; no flags are claimed.
-def RIM : Control<0x0B, "RIM">;     // Return from Inturrupt Modified
+def RIM : Control<0x0B, "RIM">;     // Return from Interrupt Modified
 def SYN : Control<0x0C, "SYN">;     // Enable link to teletype
 // CenREE: X becomes the address of the next instruction; the flags are
 // unchanged.
@@ -195,7 +195,7 @@ def BNZ: Branch<0x15, "BNZ">;   // Branch if Not Equal to Zero
 }
 let Uses = [rM] in {
 def BM : Branch<0x16, "BM">;    // Branch if Minus Set
-def BP : Branch<0x17, "BP">;    // Branch on Puls
+def BP : Branch<0x17, "BP">;    // Branch on Plus
 }
 let Uses = [rM, rV] in {
 def BGZ: Branch<0x18, "BGZ">;   // Branch if Greater than Zero
@@ -221,11 +221,10 @@ def SVC : SingleArg16<0x66, (outs), (ins uimm8:$argbyte), "SVC", "$argbyte">; //
 // register address contained in the second byte.
 // Instruction: <| 3(2) |      | sr | #  |>
 //               |   opcode    |
-// The low-order bits of the second byte are used only for the Increment Register
-// and Decrement Register instrucitons and are otherwise ignored
 // opcode = 8 bits
-// sr = 4 bits 
-// # = 4 bits, this is usually the number of times you want to perform an op, CPU6 differs from EE200 here
+// sr = 4 bits
+// # = 4 bits, a count; the word and byte flavors below give its bias per
+// opcode
 //------------------------------------//
 // Word operation flavor of opcode. webCenREE rcfetchw reads the word
 // register in the high nibble (an odd nibble is the memory form, CountMem32
@@ -419,7 +418,7 @@ def SLA : Implicit<0x3D, "SLA">;        // Shift Accumulator Left
 let Uses = [rAL], Defs = [rAL, rF, rL, rM, rV], hasSideEffects = 0 in
 def SLAB: Implicit<0x2D, "SLAB">;       // Shift Accumulator Left (Byte mode)
 let Uses = [rX], Defs = [rX, rF, rL, rM, rV], hasSideEffects = 0 in {
-def INX : Implicit<0x3E, "INX">;        // Inrement X Register
+def INX : Implicit<0x3E, "INX">;        // Increment X Register
 def DCX : Implicit<0x3F, "DCX">;        // Decrement X Register
 }
 
@@ -431,8 +430,6 @@ def DCX : Implicit<0x3F, "DCX">;        // Decrement X Register
 // Explicit register instructions are two-byte instructions with the source
 // register and destination addresses contained in the second byte.
 // Instruction: <| 5(4) |opcode| sr | dr |>
-// The low-order bits of the second byte are used only for the Increment Register
-// and Decrement Register instrucitons and are otherwise ignored
 // opcode = 8 bits
 // sr = 4 bits
 // dr = 4 bits
@@ -483,7 +480,7 @@ def SUBB: DoubleReg16_BRMW<0x41, "SUBB">;  // Subtract (Byte mode)
 let Defs = [rF, rL, rM, rV], isCommutable = 1 in {
 def AND : DoubleReg16RMW<0x52, "AND">;     // AND
 def ANDB: DoubleReg16_BRMW<0x42, "ANDB">;  // AND (Byte mode)
-def ORI : DoubleReg16RMW<0x53, "ORI">;     // OR Inlusive
+def ORI : DoubleReg16RMW<0x53, "ORI">;     // OR Inclusive
 def ORIB: DoubleReg16_BRMW<0x43, "ORIB">;  // OR Inclusive (Byte mode)
 def ORE : DoubleReg16RMW<0x54, "ORE">;     // OR Exclusive
 def OREB: DoubleReg16_BRMW<0x44, "OREB">;  // OR Exclusive (Byte mode)
@@ -889,7 +886,7 @@ def POP : SingleArg16HL<0x7F, (outs GPR:$arghnibble),
 //         1 "(r)" - Use register as address and increment after use
 //         2 "(r-dec)" - Decrement register and use as address
 //         3 - Unused
-//         4 "((r))" - Use regiser as indirect address
+//         4 "((r))" - Use register as indirect address
 //         5 "((r)), inc" - Use register as indirect address and increment after use
 //         6 "((r-dec))" - Decrement register and use as indirect address
 //         7 - Not used
@@ -2239,9 +2236,9 @@ foreach OP = [
 // instruction whose selector, lengths, operand order, and addresses are
 // right is a microcode bug. Leave the instruction in place. Do not drop
 // the fold, retarget the operation at compiler-rt, or synthesize a wider
-// intermediate to hide it. The DRM alias above is different: that one is
-// understood, and the selector keeps the remainder off the quotient's
-// bytes. An uncharacterized wrong answer is not a selection failure.
+// intermediate to hide it. The DRM remainder placement above is different:
+// that one is understood, and the selector keeps the remainder off the
+// quotient's bytes. An uncharacterized wrong answer is not a selection failure.
 //
 // M (selector 5) is one of those, and the wrong part is Fault. Stepping
 // webCenREE's microcode (cpu.step; cen.ts does not implement this

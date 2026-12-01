@@ -271,7 +271,7 @@ bool CPU6AsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode, Opera
     case Match_Success:
         Inst.setLoc(IDLoc);
         Out.emitInstruction(Inst, getSTI());
-        return false; // "false" means instruction matched successfully in LLVM, strange convention
+        return false; // false: matched and emitted
     case Match_MissingFeature:
         return Error(IDLoc, "Instruction use requires an option to be enabled");
     case Match_MnemonicFail:
@@ -323,8 +323,9 @@ bool CPU6AsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode, Opera
 }
 
 
-// Naming convention isn't great here. the capital P ParseRegister funcs are for our class
-// the lowercase p parseRegister below is for the actual parsing stuff... confusing
+// The MCTargetAsmParser register hooks: parseRegister reports an error,
+// tryParseRegister does not. parseRegister(OperandVector &) below parses an
+// instruction's register operand.
 bool CPU6AsmParser::parseRegister(MCRegister &RegNo, SMLoc &StartLoc,
                                   SMLoc &EndLoc) {
   if (!tryParseRegister(RegNo, StartLoc, EndLoc).isSuccess())
@@ -332,8 +333,7 @@ bool CPU6AsmParser::parseRegister(MCRegister &RegNo, SMLoc &StartLoc,
   return false;
 }
 
-// The generic parser's register hook: .cfi_offset X, -2 and the like. A name
-// matches either table.
+// The generic parser's register hook: .cfi_offset X, -2 and the like.
 ParseStatus CPU6AsmParser::tryParseRegister(MCRegister &RegNo, SMLoc &StartLoc, SMLoc &EndLoc) {
     const AsmToken &Tok = getParser().getTok();
     StartLoc = Tok.getLoc();
@@ -344,8 +344,6 @@ ParseStatus CPU6AsmParser::tryParseRegister(MCRegister &RegNo, SMLoc &StartLoc, 
 
     StringRef Name = Tok.getIdentifier();
     RegNo = MatchRegisterName(Name);
-    if (!RegNo)
-        RegNo = MatchRegisterAltName(Name);
     if (!RegNo)
         return ParseStatus::NoMatch;
     getParser().Lex(); // Eat the identifier token
@@ -362,11 +360,8 @@ ParseStatus CPU6AsmParser::parseRegister(OperandVector &Operands) {
   case AsmToken::Identifier:
     StringRef Name = getLexer().getTok().getIdentifier();
     unsigned RegNo = MatchRegisterName(Name);
-    if (RegNo == 0) {
-      RegNo = MatchRegisterAltName(Name);
-      if (RegNo == 0)
-        return ParseStatus::NoMatch;
-    }
+    if (RegNo == 0)
+      return ParseStatus::NoMatch;
     getLexer().Lex();
     Operands.push_back(CPU6Operand::createReg(RegNo, S, E));
   }
@@ -489,9 +484,8 @@ ParseStatus CPU6AsmParser::parseIndirect(OperandVector &Operands) {
 }
 
 ParseStatus CPU6AsmParser::parsePCOffset(OperandVector &Operands) {
-    // Parsing method to extract the actual argument in the PC offset operands
-    // If you're reading this I really am sorry. Just know it needs to parse and handle
-    // (PC),$arg as well as ((PC),$arg)
+    // The argument of a PC-relative operand, in both (PC),$arg and
+    // ((PC),$arg).
     SMLoc Start = getLoc();
     bool OuterParens = false;
 

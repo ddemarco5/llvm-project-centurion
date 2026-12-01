@@ -36,7 +36,8 @@ class CPU6MCCodeEmitter : public MCCodeEmitter {
     MCInstrInfo const &MCII;
 
 public:
-    CPU6MCCodeEmitter(MCContext &ctx, MCInstrInfo const &MCII) : Ctx(ctx), MCII(MCII) {}
+    CPU6MCCodeEmitter(MCInstrInfo const &MCII, MCContext &Ctx)
+        : Ctx(Ctx), MCII(MCII) {}
 
     ~CPU6MCCodeEmitter() override {}
 
@@ -74,10 +75,7 @@ public:
 
 MCCodeEmitter *llvm::createCPU6MCCodeEmitter(const MCInstrInfo &MCII,
                                              MCContext &Ctx) {
-
-  // I know these args are backwards... it has to be that way, it errors if it isn't
-  // and I'm too tired to check why
-  return new CPU6MCCodeEmitter(Ctx, MCII);
+  return new CPU6MCCodeEmitter(MCII, Ctx);
 }
 
 void CPU6MCCodeEmitter::encodeInstruction(const MCInst &MI,
@@ -89,8 +87,7 @@ void CPU6MCCodeEmitter::encodeInstruction(const MCInst &MI,
     unsigned Size = Desc.getSize();
     uint64_t Bits = getBinaryCodeForInstr(MI, Fixups, STI);
 
-    // CPU6 instructions are 8, 16, or 24 bits. The LLVM 15 emitter wrote
-    // those bytes big-endian; keep that encoding.
+    // 1 to 7 bytes, most significant first.
     switch (Size) {
         default:
             llvm_unreachable("Unhandled encodeInstruction length!");

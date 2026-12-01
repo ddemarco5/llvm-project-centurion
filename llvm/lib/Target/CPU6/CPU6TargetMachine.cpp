@@ -6,9 +6,10 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// TargetMachine is the object llc asks for a pass pipeline. The pipeline
-// itself lives in CPU6CodeGenPassBuilder.cpp. This file also keeps the legacy
-// pass-manager hook, which installs the same instruction selector.
+// The CPU6 TargetMachine. llc and clang use the legacy pass manager by
+// default, through CPU6PassConfig below: atomic expansion, the instruction
+// selector, and branch relaxation. CPU6CodeGenPassBuilder.cpp adds the same
+// passes for the new pass manager (llc -enable-new-pm).
 
 #include "CPU6TargetMachine.h"
 #include "CPU6.h"

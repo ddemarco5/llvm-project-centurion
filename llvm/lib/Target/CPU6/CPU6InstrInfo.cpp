@@ -88,14 +88,9 @@ void CPU6InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
                                 const DebugLoc &DL, Register DestReg,
                                 Register SrcReg, bool KillSrc,
                                 bool RenamableDest, bool RenamableSrc) const {
-  // the register allocator inserts plain COPY instructions. After
-  // allocation those copies have to become real CPU6 instructions, or the
-  // asm printer will see a COPY opcode it cannot encode.
-  //
-  // Word move is XFR. Its TableGen operands are (outs dest), (ins src), and
-  // the text is "XFR src,dest". BuildMI's destination argument is the out
-  // operand; addReg appends the source:
-  
+  // A COPY becomes a real move here; the printer cannot encode COPY. The
+  // word move is XFR, (outs dest), (ins src), printed "XFR src,dest", so
+  // BuildMI's destination is the out operand and addReg appends the source.
   //
   // XFR and XFRB set Minus and Value from the value moved. A copy is not
   // supposed to touch the flags, and PHI elimination puts a select's copies

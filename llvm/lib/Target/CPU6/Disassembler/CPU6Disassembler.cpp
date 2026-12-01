@@ -83,10 +83,10 @@ static DecodeStatus DecodeGPRloRegisterClass(MCInst &Inst, uint64_t RegNo,
                                              uint64_t Address,
                                              const MCDisassembler *Decoder) {
 
-    // our high registers only go up to index 15
+    // Byte registers are the odd indices up to 15.
     if (RegNo > 15) { return MCDisassembler::Fail; }
 
-    // Our high register index should NEVER be an even number
+    // An even index is a word register.
     if (!(RegNo % 2)) { return MCDisassembler::Fail; }
 
     std::map<uint64_t, uint16_t> regtable;

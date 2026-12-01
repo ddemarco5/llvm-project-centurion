@@ -6,10 +6,12 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// llc compiles through TargetMachine::buildCodeGenPipeline. The base builder
-// runs IR legalization, register allocation, and prologue insertion. This
-// file adds the target passes those steps call into: instruction selection,
-// branch relaxation, and the assembly printer.
+// The code generation pipeline for the new pass manager, which llc uses
+// with -enable-new-pm (the default is CPU6PassConfig in
+// CPU6TargetMachine.cpp). The base builder runs IR legalization, register
+// allocation, and prologue insertion. This file adds the target passes:
+// atomic expansion, instruction selection, branch relaxation, and the
+// assembly printer.
 
 #include "CPU6.h"
 #include "CPU6AsmPrinter.h"
