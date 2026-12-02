@@ -7,7 +7,8 @@
 //===----------------------------------------------------------------------===//
 //
 // Rewrites four-byte ALU forms as two-byte ones that need liveness to prove
-// safe, before branch relaxation measures the blocks:
+// safe, and drops a test the flags already answer, before branch relaxation
+// measures the blocks:
 //
 // - ADD r,r,n with n in 1..16 is INR r,n-1, and with n in -16..-1 DCR r,-n-1.
 //   Selection keeps the three-address ADD so the allocator is free to give the
@@ -20,6 +21,12 @@
 //   A different destination stays the four-byte AND, which already writes
 //   the result without a copy. CLRB's flags describe the 0 it wrote, so every
 //   flag the AND defines must be dead.
+// - TST r right after an ADD, SUB, INR or DCR that wrote r goes: it sets
+//   Minus and Value to what they already are. The one-bit shift loops test
+//   the count they just decremented this way, and the type legalizer tests
+//   the low word of a wide increment for 0 to find the carry. Until
+//   allocation is done the TST is needed: it is a terminator, so spills and
+//   copies, which write Minus and Value, go in front of it.
 //
 // The one-byte forms (CompressPat) are left to the AsmPrinter;
 // CPU6InstrInfo::getInstSizeInBytes counts them at one byte.
@@ -90,6 +97,40 @@ static MachineInstr *shrink(const CPU6InstrInfo &TII,
   return B;
 }
 
+// TST r, when the instruction before it is an ADD, SUB, INR or DCR that wrote
+// r. Those set Minus and Value from r as TST does, and TST writes no other
+// flag, so the TST changes nothing. Their Minus and Value now reach the
+// branch, so those defs are no longer dead.
+static bool redundantTest(MachineInstr &MI) {
+  if (MI.getOpcode() != CPU6::TST)
+    return false;
+  MachineBasicBlock::iterator I = MI.getIterator();
+  MachineBasicBlock &MBB = *MI.getParent();
+  do {
+    if (I == MBB.begin())
+      return false;
+    --I;
+  } while (I->isDebugInstr());
+  switch (I->getOpcode()) {
+  case CPU6::ADD:
+  case CPU6::ADDimm:
+  case CPU6::SUB:
+  case CPU6::SUBimm:
+  case CPU6::INR:
+  case CPU6::DCR:
+    break;
+  default:
+    return false;
+  }
+  if (I->getOperand(0).getReg() != MI.getOperand(0).getReg())
+    return false;
+  for (MachineOperand &MO : I->implicit_operands())
+    if (MO.isReg() && MO.isDef() &&
+        (MO.getReg() == CPU6::rM || MO.getReg() == CPU6::rV))
+      MO.setIsDead(false);
+  return true;
+}
+
 static bool shrinkFunction(MachineFunction &MF) {
   const auto &STI = MF.getSubtarget<CPU6Subtarget>();
   const CPU6InstrInfo &TII = *STI.getInstrInfo();
@@ -97,7 +138,7 @@ static bool shrinkFunction(MachineFunction &MF) {
   bool Changed = false;
   for (MachineBasicBlock &MBB : MF)
     for (MachineInstr &MI : llvm::make_early_inc_range(MBB))
-      if (shrink(TII, TRI, MI)) {
+      if (shrink(TII, TRI, MI) || redundantTest(MI)) {
         MI.eraseFromParent();
         Changed = true;
       }

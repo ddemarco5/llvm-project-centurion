@@ -47,3 +47,16 @@ define i32 @add3(i32 %a, i32 %b, i32 %c) nounwind {
   %t = add i32 %s, %c
   ret i32 %t
 }
+
+; The carry out of an increment's low word is the Value its INR sets. The
+; low word is not compared with 0 before the step.
+define i32 @inc32(i32 %a) nounwind {
+; CHECK-LABEL: inc32:
+; CHECK:       INR B,0
+; CHECK-NEXT:  BNZ [[SKIP:\.LBB[0-9_]+]]
+; CHECK-NEXT:  {{\.LBB|# %bb}}
+; CHECK-NEXT:  IN{{[A-Z]}}
+; CHECK-NEXT:  [[SKIP]]:
+  %r = add i32 %a, 1
+  ret i32 %r
+}

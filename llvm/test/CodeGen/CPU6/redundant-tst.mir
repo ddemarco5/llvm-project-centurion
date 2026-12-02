@@ -1,0 +1,89 @@
+# RUN: llc -mtriple=cpu6 -start-after=postrapseudos -verify-machineinstrs -o - %s | FileCheck %s
+
+# TST r (printed as its alias XFR r,r) right after an ADD, SUB, INR or DCR
+# that wrote r sets Minus and Value to what they already are, so it goes.
+
+# A one-bit shift loop ends on the DCR of its count.
+# CHECK-LABEL: dcr_count:
+# CHECK:      DCR C,0
+# CHECK-NEXT: BNZ
+---
+name: dcr_count
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $rc
+  bb.1:
+    successors: %bb.1, %bb.2
+    liveins: $rc
+    $rc = DCR $rc, 0, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+    TST $rc, implicit-def $rm, implicit-def $rv
+    BNZ %bb.1, implicit $rv
+  bb.2:
+    RSR
+...
+
+# Minus is the sign of the SUB's result as well. SUB A,B is the one-byte SAB.
+# CHECK-LABEL: sub_sign:
+# CHECK:      SAB
+# CHECK-NEXT: BM
+---
+name: sub_sign
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ra, $rb
+    $rb = SUB $ra, $rb, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+    TST $rb, implicit-def $rm, implicit-def $rv
+    BM %bb.2, implicit $rm
+  bb.1:
+    RSR
+  bb.2:
+    RSR
+...
+
+# The test is of another register.
+# CHECK-LABEL: other_register:
+# CHECK:      ADD A,B,1
+# CHECK-NEXT: XFR A,A
+# CHECK-NEXT: BZ
+---
+name: other_register
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ra
+    $rb = ADDimm $ra, 1, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+    TST $ra, implicit-def $rm, implicit-def $rv
+    BZ %bb.2, implicit $rv
+  bb.1:
+    RSR
+  bb.2:
+    RSR
+...
+
+# A CLR between them wrote the flags from its own result.
+# CHECK-LABEL: not_adjacent:
+# CHECK:      INA
+# CHECK-NEXT: CLR B,0
+# CHECK-NEXT: XFR A,A
+# CHECK-NEXT: BZ
+---
+name: not_adjacent
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ra
+    $ra = INR $ra, 0, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+    $rb = CLR 0, implicit-def $rf, implicit-def $rl, implicit-def $rm, implicit-def $rv
+    TST $ra, implicit-def $rm, implicit-def $rv
+    BZ %bb.2, implicit $rv
+  bb.1:
+    RSR
+  bb.2:
+    RSR
+...
