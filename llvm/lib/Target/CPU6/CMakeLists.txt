@@ -28,6 +28,7 @@ add_llvm_target(CPU6CodeGen
     CPU6MCInstLower.cpp
     CPU6RegisterInfo.cpp
     CPU6SelectionDAGInfo.cpp
+    CPU6ShrinkInstrs.cpp
     CPU6Subtarget.cpp
     CPU6TargetMachine.cpp
 

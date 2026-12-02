@@ -57,9 +57,11 @@ Error CPU6CodeGenPassBuilder::addInstSelector(PassManagerWrapper &PMW) const {
   return Error::success();
 }
 
-// A short branch or JMP (PC),b that cannot reach its block is rewritten here,
-// once block sizes are final.
+// The shrinking pass settles the two-byte forms first. Then a short branch
+// or JMP (PC),b that cannot reach its block is rewritten, once block sizes
+// are final.
 void CPU6CodeGenPassBuilder::addPreEmitPass(PassManagerWrapper &PMW) const {
+  addMachineFunctionPass(CPU6ShrinkInstrsPass(), PMW);
   addMachineFunctionPass(BranchRelaxationPass(), PMW);
 }
 

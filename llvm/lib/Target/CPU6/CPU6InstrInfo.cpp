@@ -473,10 +473,16 @@ bool CPU6InstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
   return true;
 }
 
+#define GEN_CHECK_COMPRESS_INSTR
+#include "CPU6GenCompressInstEmitter.inc"
+
+// The size the AsmPrinter emits: every CompressPat target is a one-byte op.
 unsigned CPU6InstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
   if (MI.isInlineAsm())
     return getInlineAsmLength(MI.getOperand(0).getSymbolName(),
                               MI.getMF()->getTarget().getMCAsmInfo());
+  if (isCompressibleInst(MI, MI.getMF()->getSubtarget<CPU6Subtarget>()))
+    return 1;
   return MI.getDesc().getSize();
 }
 

@@ -27,8 +27,19 @@ public:
 FunctionPass *createCPU6ISelDag(CPU6TargetMachine &TM,
                                 CodeGenOptLevel OptLevel);
 
+// Pre-emit: ADD r,r,n to INR/DCR and AND r,r,255 to CLRB where liveness
+// allows, so branch relaxation sees the final sizes.
+class CPU6ShrinkInstrsPass : public PassInfoMixin<CPU6ShrinkInstrsPass> {
+public:
+  PreservedAnalyses run(MachineFunction &MF,
+                        MachineFunctionAnalysisManager &MFAM);
+};
+
+FunctionPass *createCPU6ShrinkInstrsPass();
+
 void initializeCPU6AsmPrinterPass(PassRegistry &);
 void initializeCPU6DAGToDAGISelLegacyPass(PassRegistry &);
+void initializeCPU6ShrinkInstrsLegacyPass(PassRegistry &);
 
 } // namespace llvm
 

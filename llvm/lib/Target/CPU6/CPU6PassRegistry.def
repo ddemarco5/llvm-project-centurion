@@ -13,4 +13,5 @@
 #define MACHINE_FUNCTION_PASS(NAME, CREATE_PASS)
 #endif
 MACHINE_FUNCTION_PASS("cpu6-isel", CPU6ISelDAGToDAGPass(*this, getOptLevel()))
+MACHINE_FUNCTION_PASS("cpu6-shrink-instrs", CPU6ShrinkInstrsPass())
 #undef MACHINE_FUNCTION_PASS

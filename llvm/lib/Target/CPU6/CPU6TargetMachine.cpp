@@ -8,7 +8,7 @@
 //
 // The CPU6 TargetMachine. llc and clang use the legacy pass manager by
 // default, through CPU6PassConfig below: atomic expansion, the instruction
-// selector, and branch relaxation. CPU6CodeGenPassBuilder.cpp adds the same
+// selector, instruction shrinking, and branch relaxation. CPU6CodeGenPassBuilder.cpp adds the same
 // passes for the new pass manager (llc -enable-new-pm).
 
 #include "CPU6TargetMachine.h"
@@ -58,7 +58,7 @@ public:
 
   void addIRPasses() override;
   bool addInstSelector() override;
-  void addPreEmitPass() override { addPass(&BranchRelaxationPassID); }
+  void addPreEmitPass() override;
 };
 
 } // namespace
@@ -84,9 +84,16 @@ bool CPU6PassConfig::addInstSelector() {
   return false;
 }
 
+// Same order as CPU6CodeGenPassBuilder::addPreEmitPass.
+void CPU6PassConfig::addPreEmitPass() {
+  addPass(createCPU6ShrinkInstrsPass());
+  addPass(&BranchRelaxationPassID);
+}
+
 extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeCPU6Target() {
   RegisterTargetMachine<CPU6TargetMachine> X(getTheCPU6Target());
   PassRegistry &PR = *PassRegistry::getPassRegistry();
   initializeCPU6AsmPrinterPass(PR);
   initializeCPU6DAGToDAGISelLegacyPass(PR);
+  initializeCPU6ShrinkInstrsLegacyPass(PR);
 }
