@@ -199,9 +199,7 @@ static RegState killIfIncomingIsDead(MachineBasicBlock &MBB, MCRegister Reg) {
 // is two instructions: pushing Y as well would move S by more than the slots.
 static unsigned savedRegMask(MachineFunction &MF,
                              ArrayRef<CalleeSavedInfo> CSI) {
-  const MachineFrameInfo &MFI = MF.getFrameInfo();
   unsigned Mask = 0;
-  uint64_t Reserved = 0;
   for (const CalleeSavedInfo &CS : CSI) {
     if (CS.isSpilledToReg())
       reportFatalInternalError(
@@ -215,11 +213,10 @@ static unsigned savedRegMask(MachineFunction &MF,
       Mask |= 4u;
     else
       reportFatalInternalError("CPU6 can only save X, Y, and Z");
-    Reserved += static_cast<uint64_t>(MFI.getObjectSize(CS.getFrameIdx()));
   }
   // popcount is the number of words. Two bytes each must match the slots,
   // which is also what localFrameBytes later subtracts from the frame.
-  if (Reserved != 2 * static_cast<uint64_t>(llvm::popcount(Mask)))
+  if (calleeSavedBytes(MF) != 2 * static_cast<uint64_t>(llvm::popcount(Mask)))
     reportFatalInternalError(
         "CPU6 STK size does not match the callee-saved slots");
   return Mask;
@@ -337,9 +334,7 @@ static bool isIndexedBignum(unsigned Opc) {
 // Outgoing argument bytes reserved in the frame. Computed here because PEI
 // fills MaxCallFrameSize after it has asked whether scavenging is required.
 static uint64_t reservedCallBytes(const MachineFunction &MF) {
-  const CPU6FrameLowering *TFI = static_cast<const CPU6FrameLowering *>(
-      MF.getSubtarget().getFrameLowering());
-  if (!TFI->hasReservedCallFrame(MF))
+  if (!MF.getSubtarget().getFrameLowering()->hasReservedCallFrame(MF))
     return 0;
   const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
   unsigned Setup = TII.getCallFrameSetupOpcode();
@@ -358,6 +353,35 @@ static bool isByteFrameAccess(unsigned Opc) {
   return FA && FA->IsByte;
 }
 
+// The slots byte accesses and indexed bignum operands name. Both have a
+// signed-byte displacement. AnyBignum is set by any indexed bignum
+// instruction, with or without a slot operand.
+struct FrameAccessClasses {
+  SmallSet<int, 16> Byte, Bignum;
+  bool AnyBignum = false;
+};
+
+static FrameAccessClasses collectFrameAccessClasses(const MachineFunction &MF) {
+  FrameAccessClasses C;
+  for (const MachineBasicBlock &MBB : MF)
+    for (const MachineInstr &MI : MBB) {
+      bool Byte = isByteFrameAccess(MI.getOpcode());
+      bool Bignum = isIndexedBignum(MI.getOpcode());
+      C.AnyBignum |= Bignum;
+      if (!Byte && !Bignum)
+        continue;
+      for (const MachineOperand &MO : MI.operands()) {
+        if (!MO.isFI())
+          continue;
+        if (Byte)
+          C.Byte.insert(MO.getIndex());
+        if (Bignum)
+          C.Bignum.insert(MO.getIndex());
+      }
+    }
+  return C;
+}
+
 void CPU6FrameLowering::orderFrameObjects(
     const MachineFunction &MF, SmallVectorImpl<int> &ObjectsToAllocate) const {
   // The stack grows down and objects are allocated from the front of this
@@ -369,23 +393,10 @@ void CPU6FrameLowering::orderFrameObjects(
   // argument area, if any, sits below them and uses part of the same field.
   // With a variable-sized object the slots are addressed from X, at the top
   // of the frame, so the byte objects go first instead and bignum objects
-  // follow them.
-  SmallSet<int, 16> ByteObjs, BignumObjs;
-  for (const MachineBasicBlock &MBB : MF)
-    for (const MachineInstr &MI : MBB) {
-      // A slot that is both (a byte access and a bignum index) stays with the
-      // byte objects: those have no register-form fallback.
-      SmallSet<int, 16> *Sets[2] = {nullptr, nullptr};
-      unsigned N = 0;
-      if (isByteFrameAccess(MI.getOpcode()))
-        Sets[N++] = &ByteObjs;
-      if (isIndexedBignum(MI.getOpcode()))
-        Sets[N++] = &BignumObjs;
-      for (unsigned I = 0; I < N; ++I)
-        for (const MachineOperand &MO : MI.operands())
-          if (MO.isFI())
-            Sets[I]->insert(MO.getIndex());
-    }
+  // follow them. A slot in both sets stays with the byte objects: those have
+  // no register-form fallback.
+  FrameAccessClasses C = collectFrameAccessClasses(MF);
+  const SmallSet<int, 16> &ByteObjs = C.Byte, &BignumObjs = C.Bignum;
   bool FromX = MF.getFrameInfo().hasVarSizedObjects();
   auto ByteAt = std::stable_partition(
       ObjectsToAllocate.begin(), ObjectsToAllocate.end(),
@@ -405,45 +416,26 @@ void CPU6FrameLowering::orderFrameObjects(
 bool CPU6FrameLowering::bignumIndexedFrameMayOverflow(
     const MachineFunction &MF) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
-  bool Any = false;
-  bool Fixed = false;
+  FrameAccessClasses C = collectFrameAccessClasses(MF);
   // A variable-sized object moves S, and every slot is an offset from X at
   // the top of the frame. That offset is not the near-S window this estimates.
-  if (MFI.hasVarSizedObjects()) {
-    for (const MachineBasicBlock &MBB : MF)
-      for (const MachineInstr &MI : MBB)
-        if (isIndexedBignum(MI.getOpcode()))
-          for (const MachineOperand &MO : MI.operands())
-            if (MO.isFI())
-              return true;
+  if (MFI.hasVarSizedObjects())
+    return !C.Bignum.empty();
+  if (!C.AnyBignum)
     return false;
-  }
-  uint64_t Near = reservedCallBytes(MF);
-  SmallSet<int, 16> Seen;
-  auto Add = [&](int FI) {
-    if (!Seen.insert(FI).second)
-      return;
-    if (FI < 0)
-      Fixed = true;
-    else
-      Near += static_cast<uint64_t>(MFI.getObjectSize(FI));
-  };
-  for (const MachineBasicBlock &MBB : MF)
-    for (const MachineInstr &MI : MBB) {
-      bool Byte = isByteFrameAccess(MI.getOpcode());
-      bool Bignum = isIndexedBignum(MI.getOpcode());
-      if (!Byte && !Bignum)
-        continue;
-      if (Bignum)
-        Any = true;
-      for (const MachineOperand &MO : MI.operands())
-        if (MO.isFI())
-          Add(MO.getIndex());
-    }
-  if (!Any)
-    return false;
+  // Every slot either kind names has to fit near S with the call area.
   // Fixed objects sit above the incoming S and cannot be moved next to it.
-  return Fixed || Near > 127;
+  uint64_t Near = reservedCallBytes(MF);
+  SmallSet<int, 32> Seen;
+  for (const SmallSet<int, 16> *Set : {&C.Byte, &C.Bignum})
+    for (int FI : *Set) {
+      if (!Seen.insert(FI).second)
+        continue;
+      if (FI < 0)
+        return true;
+      Near += static_cast<uint64_t>(MFI.getObjectSize(FI));
+    }
+  return Near > 127;
 }
 
 void CPU6FrameLowering::processFunctionBeforeFrameFinalized(

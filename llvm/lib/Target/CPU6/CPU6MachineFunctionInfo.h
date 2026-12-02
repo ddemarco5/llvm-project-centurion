@@ -14,14 +14,15 @@
 #define LLVM_LIB_TARGET_CPU6_CPU6MACHINEFUNCTIONINFO_H
 
 #include "llvm/CodeGen/MachineFunction.h"
+#include <optional>
 
 namespace llvm {
 
 class CPU6FunctionInfo : public MachineFunctionInfo {
-  // Fixed object covering the first variadic word. Fixed objects are
-  // negative indices, so -1 is a real slot and cannot mean "unset".
-  int VarArgsFrameIndex = 0;
-  bool HasVarArgsFrameIndex = false;
+  // Fixed object covering the first variadic word, set in a variadic
+  // function. Fixed objects are negative indices, so no index can mean
+  // "unset".
+  std::optional<int> VarArgsFrameIndex;
   // Ordinary spill objects, ordered with the far frame objects. -1 if this
   // function's indexed bignum slots all fit in a signed byte.
   int BignumScratchSlot[2] = {-1, -1};
@@ -36,12 +37,9 @@ public:
     return DestMF.cloneInfo<CPU6FunctionInfo>(*this);
   }
 
-  void setVarArgsFrameIndex(int FI) {
-    VarArgsFrameIndex = FI;
-    HasVarArgsFrameIndex = true;
-  }
-  int getVarArgsFrameIndex() const { return VarArgsFrameIndex; }
-  bool hasVarArgsFrameIndex() const { return HasVarArgsFrameIndex; }
+  void setVarArgsFrameIndex(int FI) { VarArgsFrameIndex = FI; }
+  int getVarArgsFrameIndex() const { return *VarArgsFrameIndex; }
+  bool hasVarArgsFrameIndex() const { return VarArgsFrameIndex.has_value(); }
 
   void setBignumScratchSlots(int A, int B) {
     BignumScratchSlot[0] = A;

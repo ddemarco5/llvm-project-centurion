@@ -10,6 +10,7 @@
 #include "CPU6FrameLowering.h"
 #include "CPU6InstrInfo.h"
 #include "CPU6MachineFunctionInfo.h"
+#include "CPU6Subtarget.h"
 #include "MCTargetDesc/CPU6InstPrinter.h"
 #include "MCTargetDesc/CPU6MCTargetDesc.h"
 #include "llvm/ADT/STLExtras.h"
@@ -81,8 +82,8 @@ bool CPU6RegisterInfo::requiresRegisterScavenging(
   // Indexed bignum displacements are a signed byte. The scavenger is how an
   // operand past that becomes ADD plus a register. Functions whose slots fit
   // do not walk the scavenger and do not grow a scratch area.
-  return static_cast<const CPU6FrameLowering *>(
-             MF.getSubtarget().getFrameLowering())
+  return MF.getSubtarget<CPU6Subtarget>()
+      .getFrameLowering()
       ->bignumIndexedFrameMayOverflow(MF);
 }
 
