@@ -174,11 +174,11 @@ def : Pat<(udiv GPR:$src, (i16 imm:$imm)), (DIVimmLo GPR:$src, imm:$imm)>;
 // Variable shifts
 //===----------------------------------------------------------------------===//
 
-// A variable count cannot use the count nibble of SLR/SRR. EmitShift replaces
-// the pseudo with a one-bit loop. The count is i16 for a byte shift as well:
-// that is getShiftAmountTy on this target. A constant count is an immediate,
-// so it matches the SLR/SRR patterns (CPU6InstrALU.td) and not these. The
-// loop's shifts, TST and DCR write all four flags.
+// A variable count cannot use the count nibble of SLR/SRR. EmitOneBitLoop
+// replaces the pseudo with a one-bit loop. The count is i16 for a byte shift
+// as well: that is getShiftAmountTy on this target. A constant count is an
+// immediate, so it matches the SLR/SRR patterns (CPU6InstrALU.td) and not
+// these. The loop's shifts, TST and DCR write all four flags.
 class VarShift<string name, SDNode node> {
   string Name = name;
   SDNode Node = node;

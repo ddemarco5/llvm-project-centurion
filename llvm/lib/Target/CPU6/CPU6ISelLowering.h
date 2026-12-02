@@ -112,7 +112,7 @@ private:
   SDValue combineCarryStep(SDNode *N, SelectionDAG &DAG) const;
   // Folds a shift by zero, and one by the whole width or more. Any other
   // constant is left for the SLR/SRR patterns, and a variable count for the
-  // one-bit loop in EmitShift.
+  // one-bit loop in EmitOneBitLoop.
   SDValue LowerShift(SDValue Op, SelectionDAG &DAG) const;
 
   // N-word variable shift. The same inserter serves every width.
@@ -129,10 +129,9 @@ private:
 
   MachineBasicBlock *EmitSelect(MachineInstr &MI, MachineBasicBlock *BB) const;
   MachineBasicBlock *EmitStepCC(MachineInstr &MI, MachineBasicBlock *BB) const;
-  MachineBasicBlock *EmitShift(MachineInstr &MI, MachineBasicBlock *BB) const;
-  // Variable rotl/rotr. Each step plants the bit that should wrap into
-  // Link, then rotates through that Link. RL plus RRR would shift in a zero.
-  MachineBasicBlock *EmitRotate(MachineInstr &MI, MachineBasicBlock *BB) const;
+  // Variable shifts and rotates, one bit per pass of a loop.
+  MachineBasicBlock *EmitOneBitLoop(MachineInstr &MI,
+                                    MachineBasicBlock *BB) const;
   MachineBasicBlock *EmitMulhu(MachineInstr &MI, MachineBasicBlock *BB) const;
   MachineBasicBlock *EmitMulLow(MachineInstr &MI, MachineBasicBlock *BB) const;
   MachineBasicBlock *EmitDiv(MachineInstr &MI, MachineBasicBlock *BB) const;

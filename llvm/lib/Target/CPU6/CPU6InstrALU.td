@@ -567,7 +567,7 @@ def : Pat<(sub (i16 imm:$imm), GPR:$src), (SUBimm GPR:$src, imm:$imm)>;
 // IVR ignores its count nibble. SLR r,n shifts left by n + 1, and SRR r,n
 // shifts right arithmetically by n + 1. There is no logical right shift: a
 // constant one is SRR plus a mask (below), and a variable one is the one-bit
-// loop in EmitShift.
+// loop in EmitOneBitLoop.
 let AddedComplexity = 1 in {
 def : Pat<(not GPR:$r), (IVR GPR:$r, 0)>;
 def : Pat<(shl GPR:$r, shamt16_1to15:$n), (SLR GPR:$r, (count_minus1 $n))>;

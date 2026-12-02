@@ -1925,13 +1925,19 @@ CPU6TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   case CPU6::WSHIFT4:
   case CPU6::WSHIFT8:
     return EmitWideShift(MI, BB);
+  case CPU6::SHLrr:
+  case CPU6::SRArr:
+  case CPU6::SRLrr:
+  case CPU6::SHLbr:
+  case CPU6::SRAbr:
+  case CPU6::SRLbr:
   case CPU6::ROTLrr:
   case CPU6::ROTRrr:
   case CPU6::ROTLbr:
   case CPU6::ROTRbr:
-    return EmitRotate(MI, BB);
+    return EmitOneBitLoop(MI, BB);
   default:
-    return EmitShift(MI, BB);
+    llvm_unreachable("unexpected instr type to insert");
   }
 }
 
@@ -2521,12 +2527,48 @@ CPU6TargetLowering::EmitWideShift(MachineInstr &MI,
   return Exit;
 }
 
-// A variable rotate. RLR and RRR rotate through Link, so a bare rotate is not
-// rotl or rotr. Each step first shifts a copy: SLR plants the high bit in
-// Link, SRR the low bit. The following one-bit RLR or RRR then wraps that
-// bit to the other end. RL would clear Link and turn the rotate into a shift.
-MachineBasicBlock *CPU6TargetLowering::EmitRotate(MachineInstr &MI,
-                                                  MachineBasicBlock *BB) const {
+// A variable shift or rotate. The count is a nibble in the instruction, so
+// SLR, SRR, RLR and RRR cannot take a register, and the pseudo becomes a
+// one-bit loop. A constant count never reaches here: it is one SLR or SRR,
+// or, for a logical right shift, one SRR plus a mask. A count nibble of 0 is
+// a shift of one.
+//
+// RLR and RRR move a bit through Link, so some steps set Link up first:
+// - A logical right shift clears it with RL, so RRR shifts a zero in. A
+//   longer RRR rotates the shifted-out bits back through Link, so only a
+//   one-bit rotate with Link clear is logical.
+// - A rotate plants the bit that wraps: SLR copies the high bit into Link,
+//   SRR the low bit, and the RLR or RRR that follows wraps it to the other
+//   end. RL there would turn the rotate into a shift.
+// The setup has to sit right in front of the step: DCR replaces Link, and a
+// copy writes only Minus and Value, so one can land between them without
+// changing the bit the step shifts in.
+namespace {
+struct OneBitStep {
+  unsigned Pseudo;
+  unsigned Step;
+  unsigned Plant; // 0: none.
+  bool ClearLink;
+  bool Byte;
+};
+} // namespace
+
+static const OneBitStep OneBitSteps[] = {
+    {CPU6::SHLrr, CPU6::SLR, 0, false, false},
+    {CPU6::SRArr, CPU6::SRR, 0, false, false},
+    {CPU6::SRLrr, CPU6::RRR, 0, true, false},
+    {CPU6::SHLbr, CPU6::SLRB, 0, false, true},
+    {CPU6::SRAbr, CPU6::SRRB, 0, false, true},
+    {CPU6::SRLbr, CPU6::RRRB, 0, true, true},
+    {CPU6::ROTLrr, CPU6::RLR, CPU6::SLR, false, false},
+    {CPU6::ROTRrr, CPU6::RRR, CPU6::SRR, false, false},
+    {CPU6::ROTLbr, CPU6::RLRB, CPU6::SLRB, false, true},
+    {CPU6::ROTRbr, CPU6::RRRB, CPU6::SRRB, false, true},
+};
+
+MachineBasicBlock *
+CPU6TargetLowering::EmitOneBitLoop(MachineInstr &MI,
+                                   MachineBasicBlock *BB) const {
   MachineFunction *MF = BB->getParent();
   MachineRegisterInfo &MRI = MF->getRegInfo();
   const TargetInstrInfo &TII = *MF->getSubtarget().getInstrInfo();
@@ -2535,114 +2577,13 @@ MachineBasicBlock *CPU6TargetLowering::EmitRotate(MachineInstr &MI,
   Register Src = MI.getOperand(1).getReg();
   Register Cnt = MI.getOperand(2).getReg();
 
-  bool Byte = false;
-  unsigned PlantOpc = 0;
-  unsigned RotOpc = 0;
-  switch (MI.getOpcode()) {
-  case CPU6::ROTLrr:
-    PlantOpc = CPU6::SLR;
-    RotOpc = CPU6::RLR;
-    break;
-  case CPU6::ROTRrr:
-    PlantOpc = CPU6::SRR;
-    RotOpc = CPU6::RRR;
-    break;
-  case CPU6::ROTLbr:
-    PlantOpc = CPU6::SLRB;
-    RotOpc = CPU6::RLRB;
-    Byte = true;
-    break;
-  case CPU6::ROTRbr:
-    PlantOpc = CPU6::SRRB;
-    RotOpc = CPU6::RRRB;
-    Byte = true;
-    break;
-  default:
-    llvm_unreachable("not a CPU6 rotate pseudo");
-  }
+  const OneBitStep *Op = llvm::find_if(OneBitSteps, [&](const OneBitStep &S) {
+    return S.Pseudo == MI.getOpcode();
+  });
+  assert(Op != std::end(OneBitSteps) && "not a CPU6 shift or rotate pseudo");
 
   const TargetRegisterClass *ValRC =
-      Byte ? &CPU6::GPRBRegClass : &CPU6::GPRRegClass;
-  Register ValPhi = MRI.createVirtualRegister(ValRC);
-  Register CntPhi = MRI.createVirtualRegister(&CPU6::GPRRegClass);
-  Register CntDec = MRI.createVirtualRegister(&CPU6::GPRRegClass);
-  Register ValNext = MRI.createVirtualRegister(ValRC);
-  Register Planted = MRI.createVirtualRegister(ValRC);
-
-  MachineBasicBlock *Rem = splitBlockAfter(MI, BB);
-  MachineBasicBlock *Loop = newBlockBefore(Rem);
-  BB->addSuccessor(Loop);
-  BB->addSuccessor(Rem);
-  Loop->addSuccessor(Loop);
-  Loop->addSuccessor(Rem);
-
-  emitBranchIfZero(BB, Cnt, Rem, DL);
-
-  buildPhi2(Loop, DL, ValPhi, Src, BB, ValNext, Loop);
-  buildPhi2(Loop, DL, CntPhi, Cnt, BB, CntDec, Loop);
-
-  // Plant Link from the bit that wraps, then rotate that Link in. DCR
-  // replaces Link, so it stays after the rotate.
-  BuildMI(Loop, DL, TII.get(PlantOpc), Planted).addReg(ValPhi).addImm(0);
-  BuildMI(Loop, DL, TII.get(RotOpc), ValNext).addReg(ValPhi).addImm(0);
-
-  emitCountDown(Loop, CntDec, CntPhi, Loop, DL);
-
-  buildPhi2(Rem, DL, Dst, Src, BB, ValNext, Loop);
-  MI.eraseFromParent();
-  return Rem;
-}
-
-// A variable shift. The count is a nibble in the instruction, so SLR, SRR,
-// and RRR cannot take a register, and the pseudo becomes a one-bit loop. A
-// constant count never reaches here: it is one SLR or SRR, or, for a logical
-// right shift, one SRR plus a mask. A longer RRR rotates the shifted-out bits
-// back through Link, so only a one-bit rotate with Link clear is logical.
-MachineBasicBlock *CPU6TargetLowering::EmitShift(MachineInstr &MI,
-                                                 MachineBasicBlock *BB) const {
-  MachineFunction *MF = BB->getParent();
-  MachineRegisterInfo &MRI = MF->getRegInfo();
-  const TargetInstrInfo &TII = *MF->getSubtarget().getInstrInfo();
-  const DebugLoc &DL = MI.getDebugLoc();
-  Register Dst = MI.getOperand(0).getReg();
-  Register Src = MI.getOperand(1).getReg();
-  Register Cnt = MI.getOperand(2).getReg();
-
-  // A count nibble of 0 is a shift of one. A logical step is RRR or RRRB:
-  // with Link clear, that shifts a zero in.
-  bool Byte = false;
-  bool Logical = false;
-  unsigned ShiftOpc = 0;
-  switch (MI.getOpcode()) {
-  case CPU6::SHLrr:
-    ShiftOpc = CPU6::SLR;
-    break;
-  case CPU6::SRArr:
-    ShiftOpc = CPU6::SRR;
-    break;
-  case CPU6::SRLrr:
-    ShiftOpc = CPU6::RRR;
-    Logical = true;
-    break;
-  case CPU6::SHLbr:
-    ShiftOpc = CPU6::SLRB;
-    Byte = true;
-    break;
-  case CPU6::SRAbr:
-    ShiftOpc = CPU6::SRRB;
-    Byte = true;
-    break;
-  case CPU6::SRLbr:
-    ShiftOpc = CPU6::RRRB;
-    Byte = true;
-    Logical = true;
-    break;
-  default:
-    llvm_unreachable("not a CPU6 shift pseudo");
-  }
-
-  const TargetRegisterClass *ValRC =
-      Byte ? &CPU6::GPRBRegClass : &CPU6::GPRRegClass;
+      Op->Byte ? &CPU6::GPRBRegClass : &CPU6::GPRRegClass;
   Register ValPhi = MRI.createVirtualRegister(ValRC);
   Register CntPhi = MRI.createVirtualRegister(&CPU6::GPRRegClass);
   Register CntDec = MRI.createVirtualRegister(&CPU6::GPRRegClass);
@@ -2663,14 +2604,15 @@ MachineBasicBlock *CPU6TargetLowering::EmitShift(MachineInstr &MI,
   buildPhi2(Loop, DL, ValPhi, Src, BB, ValNext, Loop);
   buildPhi2(Loop, DL, CntPhi, Cnt, BB, CntDec, Loop);
 
-  // RL clears Link so the rotate shifts in a zero. It has to sit in front of
-  // RRR: DCR replaces Link, and a copy writes only Minus and Value, so one
-  // can land between them without setting the bit the rotate shifts in.
-  if (Logical)
+  if (Op->ClearLink)
     BuildMI(Loop, DL, TII.get(CPU6::RL));
-  BuildMI(Loop, DL, TII.get(ShiftOpc), ValNext).addReg(ValPhi).addImm(0);
+  if (Op->Plant)
+    BuildMI(Loop, DL, TII.get(Op->Plant), MRI.createVirtualRegister(ValRC))
+        .addReg(ValPhi)
+        .addImm(0);
+  BuildMI(Loop, DL, TII.get(Op->Step), ValNext).addReg(ValPhi).addImm(0);
 
-  // The shift replaced the flags, so the loop test is a TST of the new count.
+  // The step replaced the flags, so the loop test is a TST of the new count.
   emitCountDown(Loop, CntDec, CntPhi, Loop, DL);
 
   // A count of zero skips the loop, so the result is the original value.
