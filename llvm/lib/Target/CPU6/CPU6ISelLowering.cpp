@@ -55,7 +55,7 @@ static SDValue extendToLoc(SelectionDAG &DAG, const SDLoc &DL, SDValue Val,
   case CCValAssign::AExt:
     return DAG.getNode(ISD::ANY_EXTEND, DL, VA.getLocVT(), Val);
   default:
-    llvm_unreachable("unexpected argument promotion");
+    llvm_unreachable("unexpected argument or return value promotion");
   }
 }
 
@@ -1131,10 +1131,10 @@ SDValue CPU6TargetLowering::LowerFormalArguments(
         reportFatalUsageError("CPU6 byval arguments are not supported");
       // webCenREE f_jsr does stackw(X) before setting X to the return PC, so
       // incoming S points at that saved word. The caller's stack offset is
-      // two bytes above it.
-      int FI =
-          MFI.CreateFixedObject(VA.getLocVT().getStoreSize(),
-                                VA.getLocMemOffset() + 2, /*IsImmutable=*/true);
+      // CPU6IncomingArgBias bytes above it.
+      int FI = MFI.CreateFixedObject(VA.getLocVT().getStoreSize(),
+                                     VA.getLocMemOffset() + CPU6IncomingArgBias,
+                                     /*IsImmutable=*/true);
       SDValue FIN = DAG.getFrameIndex(FI, MVT::i16);
       SDValue Load = DAG.getLoad(VA.getLocVT(), DL, Chain, FIN,
                                  MachinePointerInfo::getFixedStack(MF, FI));
@@ -1248,22 +1248,7 @@ CPU6TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
     // changes nothing.
     DAG.getMachineFunction().getRegInfo().disableCalleeSavedRegister(
         VA.getLocReg());
-    SDValue Val = OutVals[I];
-    switch (VA.getLocInfo()) {
-    case CCValAssign::Full:
-      break;
-    case CCValAssign::SExt:
-      Val = DAG.getNode(ISD::SIGN_EXTEND, DL, VA.getLocVT(), Val);
-      break;
-    case CCValAssign::ZExt:
-      Val = DAG.getNode(ISD::ZERO_EXTEND, DL, VA.getLocVT(), Val);
-      break;
-    case CCValAssign::AExt:
-      Val = DAG.getNode(ISD::ANY_EXTEND, DL, VA.getLocVT(), Val);
-      break;
-    default:
-      llvm_unreachable("unexpected return value promotion");
-    }
+    SDValue Val = extendToLoc(DAG, DL, OutVals[I], VA);
     Chain = DAG.getCopyToReg(Chain, DL, VA.getLocReg(), Val, Glue);
     Glue = Chain.getValue(1);
     RetOps.push_back(DAG.getRegister(VA.getLocReg(), VA.getLocVT()));
@@ -1275,16 +1260,10 @@ CPU6TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
 }
 
 SDValue CPU6TargetLowering::LowerCallResult(
-    SDValue Chain, SDValue InGlue, CallingConv::ID CallConv, bool IsVarArg,
-    const SmallVectorImpl<ISD::InputArg> &Ins, const SDLoc &DL,
-    SelectionDAG &DAG, SmallVectorImpl<SDValue> &InVals) const {
-  SmallVector<CCValAssign, 4> RVLocs;
-  CCState CCInfo(CallConv, IsVarArg, DAG.getMachineFunction(), RVLocs,
-                 *DAG.getContext());
-  CCInfo.AnalyzeCallResult(Ins, RetCC_CPU6);
-
-  for (unsigned I = 0, E = RVLocs.size(); I != E; ++I) {
-    CCValAssign &VA = RVLocs[I];
+    SDValue Chain, SDValue InGlue, ArrayRef<CCValAssign> RVLocs,
+    const SDLoc &DL, SelectionDAG &DAG,
+    SmallVectorImpl<SDValue> &InVals) const {
+  for (const CCValAssign &VA : RVLocs) {
     assert(VA.isRegLoc() && "return value needs a register in RetCC_CPU6");
     SDValue Ret =
         DAG.getCopyFromReg(Chain, DL, VA.getLocReg(), VA.getLocVT(), InGlue);
@@ -1300,16 +1279,11 @@ SDValue CPU6TargetLowering::LowerCallResult(
 // has to clobber it, or the caller keeps the value it held before the call
 // and reads that as the result. The static mask stays as it is for a return
 // of two words or fewer. A, B, and C are already clear in that mask.
-static const uint32_t *
-callPreservedMask(SelectionDAG &DAG, CallingConv::ID CallConv, bool IsVarArg,
-                  const SmallVectorImpl<ISD::InputArg> &Ins) {
-  MachineFunction &MF = DAG.getMachineFunction();
+static const uint32_t *callPreservedMask(MachineFunction &MF,
+                                         CallingConv::ID CallConv,
+                                         ArrayRef<CCValAssign> RVLocs) {
   const TargetRegisterInfo *TRI = MF.getSubtarget().getRegisterInfo();
   const uint32_t *Mask = TRI->getCallPreservedMask(MF, CallConv);
-
-  SmallVector<CCValAssign, 4> RVLocs;
-  CCState CCInfo(CallConv, IsVarArg, MF, RVLocs, *DAG.getContext());
-  CCInfo.AnalyzeCallResult(Ins, RetCC_CPU6);
 
   bool ClobbersSaved = false;
   for (const CCValAssign &VA : RVLocs) {
@@ -1371,8 +1345,8 @@ SDValue CPU6TargetLowering::LowerCall(CallLoweringInfo &CLI,
   SelectionDAG &DAG = CLI.DAG;
   SDLoc DL = CLI.DL;
   SmallVector<CCValAssign, 16> ArgLocs;
-  CCState CCInfo(CLI.CallConv, CLI.IsVarArg, DAG.getMachineFunction(), ArgLocs,
-                 *DAG.getContext());
+  MachineFunction &MF = DAG.getMachineFunction();
+  CCState CCInfo(CLI.CallConv, CLI.IsVarArg, MF, ArgLocs, *DAG.getContext());
   // Same 8-byte home LowerFormalArguments reserves. A call with no stack
   // argument still reserves it: the callee spills B, Y, and Z there when
   // only A is named.
@@ -1410,13 +1384,15 @@ SDValue CPU6TargetLowering::LowerCall(CallLoweringInfo &CLI,
       reportFatalUsageError("CPU6 stack argument offset does not fit");
     // STR src,(S),disp. The displacement is the caller's offset, so the word
     // lands where the callee's incoming S + offset + 2 load reads it.
+    // The node is built by hand so S stays the instruction's base register.
+    // A DAG.getStore to (add (CopyFromReg S), offset) copies S into another
+    // register first (XFR S,B; STR A,(B),0), and at -O0 that costs spills.
     // The chain is the last operand: EmitMachineNode looks for it there.
     SDValue Ops[] = {Arg, DAG.getRegister(CPU6::rS, MVT::i16),
                      DAG.getTargetConstant(VA.getLocMemOffset(), DL, MVT::i16),
                      Chain};
     MachineSDNode *Store =
         DAG.getMachineNode(CPU6::STRidx, DL, MVT::Other, Ops);
-    MachineFunction &MF = DAG.getMachineFunction();
     MachineMemOperand *MMO = MF.getMachineMemOperand(
         MachinePointerInfo::getStack(MF, VA.getLocMemOffset()),
         MachineMemOperand::MOStore, VA.getLocVT().getStoreSize(), Align(1));
@@ -1452,8 +1428,13 @@ SDValue CPU6TargetLowering::LowerCall(CallLoweringInfo &CLI,
       Ops.push_back(Glue);
     return DAG.getNode(CPU6ISD::TC_RETURN, DL, MVT::Other, Ops);
   }
-  Ops.push_back(DAG.getRegisterMask(
-      callPreservedMask(DAG, CLI.CallConv, CLI.IsVarArg, CLI.Ins)));
+  // The return registers, which both the register mask and the result copies
+  // need.
+  SmallVector<CCValAssign, 4> RVLocs;
+  CCState RetInfo(CLI.CallConv, CLI.IsVarArg, MF, RVLocs, *DAG.getContext());
+  RetInfo.AnalyzeCallResult(CLI.Ins, RetCC_CPU6);
+  Ops.push_back(
+      DAG.getRegisterMask(callPreservedMask(MF, CLI.CallConv, RVLocs)));
   if (Glue)
     Ops.push_back(Glue);
 
@@ -1462,8 +1443,7 @@ SDValue CPU6TargetLowering::LowerCall(CallLoweringInfo &CLI,
   Glue = Chain.getValue(1);
   Chain = DAG.getCALLSEQ_END(Chain, NumBytes, 0, Glue, DL);
   Glue = Chain.getValue(1);
-  return LowerCallResult(Chain, Glue, CLI.CallConv, CLI.IsVarArg, CLI.Ins, DL,
-                         DAG, InVals);
+  return LowerCallResult(Chain, Glue, RVLocs, DL, DAG, InVals);
 }
 
 // Emits the compare for LHS CC RHS and returns its glue. Opc is the branch

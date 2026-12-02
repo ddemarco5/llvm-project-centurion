@@ -144,9 +144,8 @@ private:
                                     MachineBasicBlock *BB) const;
 
   SDValue LowerCallResult(SDValue Chain, SDValue InGlue,
-                          CallingConv::ID CallConv, bool IsVarArg,
-                          const SmallVectorImpl<ISD::InputArg> &Ins,
-                          const SDLoc &DL, SelectionDAG &DAG,
+                          ArrayRef<CCValAssign> RVLocs, const SDLoc &DL,
+                          SelectionDAG &DAG,
                           SmallVectorImpl<SDValue> &InVals) const;
 
   // Store the address of the first variadic word into the va_list.
