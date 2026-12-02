@@ -325,16 +325,20 @@ class SingleReg16H_B<bits<8> opcode, string opstr>
       : SingleArg16H<opcode, (outs GPRB:$arghnibble), (ins GPRB:$src),
                      opstr, "$arghnibble"> { }
 
+// A count op on a word register (0x3n) and its byte twin (0x2n).
+multiclass CountOp<bits<4> lo, string name> {
+  def NAME : SingleReg16<{0b0011, lo}, name>;
+  def NAME # "B" : SingleReg16_B<{0b0010, lo}, name # "B">;
+}
+
 // CenREE microcode (word forms): INR and DCR set Fault, Minus and Value as
 // ADD does and leave Link unchanged, matching the ArithFMV label in
 // webCenREE's table (its ISA handler replaces all four bits instead). Defs
 // still lists rL: claiming the write is safe, and nothing relies on Link
 // surviving.
 let Defs = FLMV in {
-def INR : SingleReg16<0x30, "INR">;      // Increment Register
-def INRB: SingleReg16_B<0x20, "INRB">;   // Increment Register (Byte mode)
-def DCR : SingleReg16<0x31, "DCR">;      // Decrement Register
-def DCRB: SingleReg16_B<0x21, "DCRB">;   // Decrement Register (Byte mode)
+defm INR : CountOp<0x0, "INR">;          // Increment Register
+defm DCR : CountOp<0x1, "DCR">;          // Decrement Register
 }
 // The low nibble is the value, not forced to 0. load7 `32 01` is
 // clr A, #1 and `32 02` is clr A, #2. f1 `22 32` is clr BL, #2.
@@ -353,10 +357,8 @@ def IVRB: SingleReg16H_B<0x23, "IVRB">;  // Invert Register (Byte mode)
 // They do not read the old flags. SLR shifts left and SRR shifts right
 // arithmetically; the count nibble n means a shift of n + 1.
 let Defs = FLMV in {
-def SRR : SingleReg16<0x34, "SRR">;      // Shift Register Right
-def SRRB: SingleReg16_B<0x24, "SRRB">;   // Shift Register Right (Byte mode)
-def SLR : SingleReg16<0x35, "SLR">;      // Shift Register Left
-def SLRB: SingleReg16_B<0x25, "SLRB">;   // Shift Register Left (Byte mode)
+defm SRR : CountOp<0x4, "SRR">;          // Shift Register Right
+defm SLR : CountOp<0x5, "SLR">;          // Shift Register Left
 }
 // Rotate through Link, count nibble n meaning n + 1 bits. The bit shifted
 // out of the register becomes the new Link, and the old Link is shifted in,
@@ -367,10 +369,8 @@ def SLRB: SingleReg16_B<0x25, "SLRB">;   // Shift Register Left (Byte mode)
 // one-bit case; the dead 0x26 loop refills from the original Link and does
 // not match that diag.
 let Uses = [rL], Defs = FLMV in {
-def RRR : SingleReg16<0x36, "RRR">;      // Rotate Register Right
-def RRRB: SingleReg16_B<0x26, "RRRB">;   // Rotate Register Right (Byte mode)
-def RLR : SingleReg16<0x37, "RLR">;      // Rotate Register Left
-def RLRB: SingleReg16_B<0x27, "RLRB">;   // Rotate Register Left (Byte mode)
+defm RRR : CountOp<0x6, "RRR">;          // Rotate Register Right
+defm RLR : CountOp<0x7, "RLR">;          // Rotate Register Left
 }
 
 // Odd high nibble: the operation is on memory. Wiki OpC_30-3F and load7.
@@ -433,33 +433,49 @@ def SRRidx : CountIdx32<0x34, "SRR">;
 // SLAB a shift left by 1. They are one byte shorter than the explicit
 // INRB AL,0 family, which selection uses because it takes any byte register.
 // The word forms do the same to A, and INX/DCX to X.
-let Uses = [rA], Defs = [rA, rF, rL, rM, rV], hasSideEffects = 0 in
-def INA : OneByteOp<0x38, "INA">;        // Increment Accumulator by 1
-let Uses = [rAL], Defs = [rAL, rF, rL, rM, rV], hasSideEffects = 0 in
-def INAB: OneByteOp<0x28, "INAB">;       // Increment Accumulator by 1 (Byte mode)
-let Uses = [rA], Defs = [rA, rF, rL, rM, rV], hasSideEffects = 0 in
-def DCA : OneByteOp<0x39, "DCA">;        // Decrement Accumulator by 1
-let Uses = [rAL], Defs = [rAL, rF, rL, rM, rV], hasSideEffects = 0 in
-def DCAB: OneByteOp<0x29, "DCAB">;       // Decrement Accumulator by 1 (Byte mode)
-let Defs = [rA, rF, rL, rM, rV], hasSideEffects = 0 in
-def CLA : OneByteOp<0x3A, "CLA">;        // Clear Accumulator
-let Defs = [rAL, rF, rL, rM, rV], hasSideEffects = 0 in
-def CLAB: OneByteOp<0x2A, "CLAB">;       // Clear Accumulator (Byte mode)
+//
+// The AsmPrinter swaps one of these in (compressInst) once registers are
+// known: the count op on A or AL with a count of 0 has the same result and
+// the same webCenREE flag set, so nothing that reads the flags can tell them
+// apart. ADD A,A,1 is not INA: one adds a literal, the other adds 1.
+// Hand-written assembly is emitted as written.
+multiclass AccUnary<bits<4> lo, string name, Instruction wordOp,
+                    Instruction byteOp, list<Register> flags, bit reads = 1,
+                    bit compress = 1> {
+  let Uses = !if(reads, [rA], []<Register>), Defs = !listconcat([rA], flags),
+      hasSideEffects = 0 in
+  def NAME : OneByteOp<{0b0011, lo}, name>;
+  let Uses = !if(reads, [rAL], []<Register>), Defs = !listconcat([rAL], flags),
+      hasSideEffects = 0 in
+  def NAME # "B" : OneByteOp<{0b0010, lo}, name # "B">;
+  if compress then
+    let isCompressOnly = true in {
+      def : CompressPat<(wordOp rA, 0), (!cast<Instruction>(NAME))>;
+      def : CompressPat<(byteOp rAL, 0), (!cast<Instruction>(NAME # "B"))>;
+    }
+}
+defm INA : AccUnary<0x8, "INA", INR, INRB, FLMV>;  // Increment Accumulator by 1
+defm DCA : AccUnary<0x9, "DCA", DCR, DCRB, FLMV>;  // Decrement Accumulator by 1
+defm CLA : AccUnary<0xA, "CLA", CLR, CLRB, FLMV, /*reads=*/0>; // Clear Accumulator
+// IVRB has no count field.
 let Uses = [rA], Defs = [rA, rM, rV], hasSideEffects = 0 in
 def IVA : OneByteOp<0x3B, "IVA">;        // Invert Accumulator
 let Uses = [rAL], Defs = [rAL, rM, rV], hasSideEffects = 0 in
 def IVAB: OneByteOp<0x2B, "IVAB">;       // Invert Accumulator (Byte mode)
-let Uses = [rA], Defs = [rA, rF, rL, rM, rV], hasSideEffects = 0 in
-def SRA : OneByteOp<0x3C, "SRA">;        // Shift Accumulator Right
-let Uses = [rAL], Defs = [rAL, rF, rL, rM, rV], hasSideEffects = 0 in
-def SRAB: OneByteOp<0x2C, "SRAB">;       // Shift Accumulator Right (Byte mode)
-let Uses = [rA], Defs = [rA, rF, rL, rM, rV], hasSideEffects = 0 in
-def SLA : OneByteOp<0x3D, "SLA">;        // Shift Accumulator Left
-let Uses = [rAL], Defs = [rAL, rF, rL, rM, rV], hasSideEffects = 0 in
-def SLAB: OneByteOp<0x2D, "SLAB">;       // Shift Accumulator Left (Byte mode)
+let isCompressOnly = true in {
+def : CompressPat<(IVR rA, 0), (IVA)>;
+def : CompressPat<(IVRB rAL), (IVAB)>;
+}
+// Shift Accumulator Right. Not a compression of SRR A,0 / SRRB AL,0.
+defm SRA : AccUnary<0xC, "SRA", SRR, SRRB, FLMV, 1, /*compress=*/0>;
+defm SLA : AccUnary<0xD, "SLA", SLR, SLRB, FLMV>;  // Shift Accumulator Left
 let Uses = [rX], Defs = [rX, rF, rL, rM, rV], hasSideEffects = 0 in {
 def INX : OneByteOp<0x3E, "INX">;        // Increment X Register
 def DCX : OneByteOp<0x3F, "DCX">;        // Decrement X Register
+}
+let isCompressOnly = true in {
+def : CompressPat<(INR rX, 0), (INX)>;
+def : CompressPat<(DCR rX, 0), (DCX)>;
 }
 
 //===----------------------------------------------------------------------===//
@@ -504,26 +520,26 @@ class DoubleReg16_BRMW<bits<8> opcode, string opstr>
                       (ins GPRB:$arghnibble, GPRB:$base),
                       opstr, "$arghnibble,$arglnibble"> { }
 
+// A word ALU op (0x5n) and its byte twin (0x4n).
+multiclass AluOp<bits<4> lo, string name> {
+  def NAME : DoubleReg16RMW<{0b0101, lo}, name>;
+  def NAME # "B" : DoubleReg16_BRMW<{0b0100, lo}, name # "B">;
+}
+
 // The two-address pass may swap source and destination of all but SUB to
 // leave the result where it is wanted.
 // ADD and SUB replace all four flags (flags_a*vmfl). AND, OR and XOR do
 // too: flags_n*vmfl clears Link and sets Fault from a sign change, even
 // though the fl label on those opcodes says MV.
-let Defs = FLMV, isCommutable = 1 in {
-def ADD : DoubleReg16RMW<0x50, "ADD">;     // Add
-def ADDB: DoubleReg16_BRMW<0x40, "ADDB">;  // Add (Byte mode)
-}
 let Defs = FLMV in {
-def SUB : DoubleReg16RMW<0x51, "SUB">;     // Subtract
-def SUBB: DoubleReg16_BRMW<0x41, "SUBB">;  // Subtract (Byte mode)
+let isCommutable = 1 in
+defm ADD : AluOp<0x0, "ADD">;            // Add
+defm SUB : AluOp<0x1, "SUB">;            // Subtract
+let isCommutable = 1 in {
+defm AND : AluOp<0x2, "AND">;            // AND
+defm ORI : AluOp<0x3, "ORI">;            // OR Inclusive
+defm ORE : AluOp<0x4, "ORE">;            // OR Exclusive
 }
-let Defs = FLMV, isCommutable = 1 in {
-def AND : DoubleReg16RMW<0x52, "AND">;     // AND
-def ANDB: DoubleReg16_BRMW<0x42, "ANDB">;  // AND (Byte mode)
-def ORI : DoubleReg16RMW<0x53, "ORI">;     // OR Inclusive
-def ORIB: DoubleReg16_BRMW<0x43, "ORIB">;  // OR Inclusive (Byte mode)
-def ORE : DoubleReg16RMW<0x54, "ORE">;     // OR Exclusive
-def OREB: DoubleReg16_BRMW<0x44, "OREB">;  // OR Exclusive (Byte mode)
 }
 
 // 5x extended form. The low bit of each nibble is a mode, not a register.
@@ -722,79 +738,30 @@ def DIVidx : RRW32<0x78, (outs), (ins GPR:$src, GPR:$dst, i16imm:$disp),
 // webCenREE sr: REG.A, dr: the named register; the byte forms use the low
 // bytes. AAB is B = A + B, SAB is B = A - B (same src - dst order as SUB),
 // NAB is B = A & B, and XAx copies A into x. XAS/XASB write the stack
-// pointer (or its low byte).
-let Uses = [rA, rB], Defs = [rB, rF, rL, rM, rV], hasSideEffects = 0 in
-def AAB : OneByteOp<0x58, "AAB">;     // Add A Register and B Register
-let Uses = [rAL, rBL], Defs = [rBL, rF, rL, rM, rV], hasSideEffects = 0 in
-def AABB: OneByteOp<0x48, "AABB">;    // Add A Register and B Register (Byte mode)
-let Uses = [rA, rB], Defs = [rB, rF, rL, rM, rV], hasSideEffects = 0 in
-def SAB : OneByteOp<0x59, "SAB">;     // Subtract A Register and B Register
-let Uses = [rAL, rBL], Defs = [rBL, rF, rL, rM, rV], hasSideEffects = 0 in
-def SABB: OneByteOp<0x49, "SABB">;    // Subtract A Register and B Register (Byte mode)
-let Uses = [rA, rB], Defs = [rB, rF, rL, rM, rV], hasSideEffects = 0 in
-def NAB : OneByteOp<0x5A, "NAB">;     // AND A Register and B Register
-let Uses = [rAL, rBL], Defs = [rBL, rF, rL, rM, rV], hasSideEffects = 0 in
-def NABB: OneByteOp<0x4A, "NABB">;    // AND A Register and B Register (Byte mode)
-let Uses = [rA], Defs = [rX, rM, rV], hasSideEffects = 0 in
-def XAX : OneByteOp<0x5B, "XAX">;     // Transfer A Register to X Register
-let Uses = [rAL], Defs = [rXL, rM, rV], hasSideEffects = 0 in
-def XAXB: OneByteOp<0x4B, "XAXB">;    // Transfer A Register to X Register (Byte mode)
-let Uses = [rA], Defs = [rY, rM, rV], hasSideEffects = 0 in
-def XAY : OneByteOp<0x5C, "XAY">;     // Transfer A Register to Y Register
-let Uses = [rAL], Defs = [rYL, rM, rV], hasSideEffects = 0 in
-def XAYB: OneByteOp<0x4C, "XAYB">;    // Transfer A Register to Y Register (Byte mode)
-let Uses = [rA], Defs = [rB, rM, rV], hasSideEffects = 0 in
-def XAB : OneByteOp<0x5D, "XAB">;     // Transfer A Register to B Register
-let Uses = [rAL], Defs = [rBL, rM, rV], hasSideEffects = 0 in
-def XABB: OneByteOp<0x4D, "XABB">;    // Transfer A Register to B Register (Byte mode)
-let Uses = [rA], Defs = [rZ, rM, rV], hasSideEffects = 0 in
-def XAZ : OneByteOp<0x5E, "XAZ">;     // Transfer A Register to Z Register
-let Uses = [rAL], Defs = [rZL, rM, rV], hasSideEffects = 0 in
-def XAZB: OneByteOp<0x4E, "XAZB">;    // Transfer A Register to Z Register (Byte mode)
-let Uses = [rA], Defs = [rS, rM, rV], hasSideEffects = 0 in
-def XAS : OneByteOp<0x5F, "XAS">;     // Transfer A Register to S Register
-let Uses = [rAL], Defs = [rSL, rM, rV], hasSideEffects = 0 in
-def XASB: OneByteOp<0x4F, "XASB">;    // Transfer A Register to S Register (Byte mode)
-
-//===----------------------------------------------------------------------===//
-// Compression
-//===----------------------------------------------------------------------===//
-
-// The AsmPrinter swaps in the one-byte implicit form once registers are
-// known (compressInst). Each pair has the same result and the same webCenREE
-// flag set, so nothing that reads the flags can tell them apart. ADD A,A,1
-// is not INA: one adds a literal, the other adds 1. Hand-written assembly is
-// emitted as written.
-let isCompressOnly = true in {
-def : CompressPat<(INRB rAL, 0), (INAB)>;
-def : CompressPat<(DCRB rAL, 0), (DCAB)>;
-def : CompressPat<(CLRB rAL, 0), (CLAB)>;
-def : CompressPat<(IVRB rAL), (IVAB)>;
-def : CompressPat<(SLRB rAL, 0), (SLAB)>;
-def : CompressPat<(ADDB rBL, rAL), (AABB)>;
-def : CompressPat<(SUBB rBL, rAL), (SABB)>;
-def : CompressPat<(ANDB rBL, rAL), (NABB)>;
-def : CompressPat<(INR rA, 0), (INA)>;
-def : CompressPat<(DCR rA, 0), (DCA)>;
-def : CompressPat<(CLR rA, 0), (CLA)>;
-def : CompressPat<(IVR rA, 0), (IVA)>;
-def : CompressPat<(SLR rA, 0), (SLA)>;
-def : CompressPat<(INR rX, 0), (INX)>;
-def : CompressPat<(DCR rX, 0), (DCX)>;
-def : CompressPat<(ADD rB, rA), (AAB)>;
-def : CompressPat<(SUB rB, rA), (SAB)>;
-def : CompressPat<(AND rB, rA), (NAB)>;
-def : CompressPat<(XFRB rXL, rAL), (XAXB)>;
-def : CompressPat<(XFRB rYL, rAL), (XAYB)>;
-def : CompressPat<(XFRB rBL, rAL), (XABB)>;
-def : CompressPat<(XFRB rZL, rAL), (XAZB)>;
-def : CompressPat<(XFRB rSL, rAL), (XASB)>;
-def : CompressPat<(XFR rX, rA), (XAX)>;
-def : CompressPat<(XFR rY, rA), (XAY)>;
-def : CompressPat<(XFR rB, rA), (XAB)>;
-def : CompressPat<(XFR rZ, rA), (XAZ)>;
-def : CompressPat<(XFR rS, rA), (XAS)>;
+// pointer (or its low byte). Each is the two-register op from A into that
+// register, which the AsmPrinter swaps for it (see AccUnary).
+multiclass RegPairOp<bits<4> lo, string name, Register dst, Register dstL,
+                     list<Register> flags, bit readsDst, Instruction wordOp,
+                     Instruction byteOp> {
+  let Uses = !if(readsDst, [rA, dst], [rA]), Defs = !listconcat([dst], flags),
+      hasSideEffects = 0 in
+  def NAME : OneByteOp<{0b0101, lo}, name>;
+  let Uses = !if(readsDst, [rAL, dstL], [rAL]),
+      Defs = !listconcat([dstL], flags), hasSideEffects = 0 in
+  def NAME # "B" : OneByteOp<{0b0100, lo}, name # "B">;
+  let isCompressOnly = true in {
+    def : CompressPat<(wordOp dst, rA), (!cast<Instruction>(NAME))>;
+    def : CompressPat<(byteOp dstL, rAL), (!cast<Instruction>(NAME # "B"))>;
+  }
 }
+defm AAB : RegPairOp<0x8, "AAB", rB, rBL, FLMV, 1, ADD, ADDB>; // Add A to B
+defm SAB : RegPairOp<0x9, "SAB", rB, rBL, FLMV, 1, SUB, SUBB>; // Subtract
+defm NAB : RegPairOp<0xA, "NAB", rB, rBL, FLMV, 1, AND, ANDB>; // AND A and B
+defm XAX : RegPairOp<0xB, "XAX", rX, rXL, MV, 0, XFR, XFRB>;   // A to X
+defm XAY : RegPairOp<0xC, "XAY", rY, rYL, MV, 0, XFR, XFRB>;   // A to Y
+defm XAB : RegPairOp<0xD, "XAB", rB, rBL, MV, 0, XFR, XFRB>;   // A to B
+defm XAZ : RegPairOp<0xE, "XAZ", rZ, rZL, MV, 0, XFR, XFRB>;   // A to Z
+defm XAS : RegPairOp<0xF, "XAS", rS, rSL, MV, 0, XFR, XFRB>;   // A to S
 
 //===----------------------------------------------------------------------===//
 // Stack
