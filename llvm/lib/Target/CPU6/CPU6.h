@@ -27,6 +27,7 @@ public:
 FunctionPass *createCPU6ISelDag(CPU6TargetMachine &TM,
                                 CodeGenOptLevel OptLevel);
 
+void initializeCPU6AsmPrinterPass(PassRegistry &);
 void initializeCPU6DAGToDAGISelLegacyPass(PassRegistry &);
 
 } // namespace llvm

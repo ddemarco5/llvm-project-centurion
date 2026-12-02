@@ -11,6 +11,7 @@
 // emitInstruction is the per-opcode hook, and it forwards to CPU6MCInstLower.
 
 #include "CPU6AsmPrinter.h"
+#include "CPU6.h"
 #include "CPU6InstrInfo.h"
 #include "CPU6MCInstLower.h"
 #include "CPU6RegisterInfo.h"
@@ -32,11 +33,13 @@ class CPU6AsmPrinter : public AsmPrinter {
   // In-place AND r,r,255 clears the high byte. CLRB of that byte is two
   // bytes. A different destination stays the four-byte AND, which already
   // writes the result without a copy. CLRB's flags describe the 0 it wrote.
-  bool emitClearHigh(const MachineInstr *MI);
+  bool lowerClearHigh(const MachineInstr *MI, MCInst &Clr);
 
 public:
+  static char ID;
+
   CPU6AsmPrinter(TargetMachine &TM, std::unique_ptr<MCStreamer> Streamer)
-      : AsmPrinter(TM, std::move(Streamer)) {}
+      : AsmPrinter(TM, std::move(Streamer), ID) {}
 
   StringRef getPassName() const override { return "CPU6 Assembly Printer"; }
 
@@ -170,7 +173,7 @@ static bool flagsDead(const MachineInstr &MI) {
   return SawFlag;
 }
 
-bool CPU6AsmPrinter::emitClearHigh(const MachineInstr *MI) {
+bool CPU6AsmPrinter::lowerClearHigh(const MachineInstr *MI, MCInst &Clr) {
   if (MI->getOpcode() != CPU6::ANDimm || !MI->getOperand(2).isImm() ||
       MI->getOperand(2).getImm() != 255)
     return false;
@@ -183,33 +186,35 @@ bool CPU6AsmPrinter::emitClearHigh(const MachineInstr *MI) {
   Register Hi = TRI.getSubReg(Dst, CPU6::sub_hi);
   if (!Hi)
     return false;
-  MCInst Clr;
   Clr.setOpcode(CPU6::CLRB);
   Clr.addOperand(MCOperand::createReg(Hi));
   Clr.addOperand(MCOperand::createImm(0));
-  MCInst Folded;
-  if (compressInst(Folded, Clr, getSubtargetInfo()))
-    Clr = Folded;
-  OutStreamer->emitInstruction(Clr, getSubtargetInfo());
   return true;
 }
 
+// The lowered instruction, shortened where a peephole or a CompressPat
+// applies, then emitted.
 void CPU6AsmPrinter::emitInstruction(const MachineInstr *MI) {
-  if (emitClearHigh(MI))
-    return;
   MCInst TmpInst;
-  if (!lowerPseudoInstExpansion(MI, TmpInst))
-    CPU6MCInstLower(OutContext, *this).lowerInstruction(MI, TmpInst);
-  MCInst Shrunk;
-  bool LinkDead = !CPU6InstrInfo::isFlagLiveAt(
-      *MI->getParent(), std::next(MI->getIterator()), CPU6::rL);
-  if (shrinkAddImm(Shrunk, TmpInst, LinkDead))
-    TmpInst = Shrunk;
+  if (!lowerClearHigh(MI, TmpInst)) {
+    if (!lowerPseudoInstExpansion(MI, TmpInst))
+      CPU6MCInstLower(OutContext, *this).lowerInstruction(MI, TmpInst);
+    MCInst Shrunk;
+    bool LinkDead = !CPU6InstrInfo::isFlagLiveAt(
+        *MI->getParent(), std::next(MI->getIterator()), CPU6::rL);
+    if (shrinkAddImm(Shrunk, TmpInst, LinkDead))
+      TmpInst = Shrunk;
+  }
   MCInst CInst;
   if (compressInst(CInst, TmpInst, getSubtargetInfo()))
     TmpInst = CInst;
   OutStreamer->emitInstruction(TmpInst, getSubtargetInfo());
 }
+
+char CPU6AsmPrinter::ID = 0;
+
+INITIALIZE_PASS(CPU6AsmPrinter, "cpu6-asm-printer", "CPU6 Assembly Printer",
+                false, false)
 
 extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeCPU6AsmPrinter() {
   RegisterAsmPrinter<CPU6AsmPrinter> X(getTheCPU6Target());

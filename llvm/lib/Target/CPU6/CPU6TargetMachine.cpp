@@ -87,5 +87,6 @@ bool CPU6PassConfig::addInstSelector() {
 extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeCPU6Target() {
   RegisterTargetMachine<CPU6TargetMachine> X(getTheCPU6Target());
   PassRegistry &PR = *PassRegistry::getPassRegistry();
+  initializeCPU6AsmPrinterPass(PR);
   initializeCPU6DAGToDAGISelLegacyPass(PR);
 }
