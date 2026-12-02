@@ -681,19 +681,20 @@ def frameaddr : ComplexPattern<i16, 2, "SelectFrameAddr", [frameindex, add, or],
 // the mnemonic already means A. These are the same encodings with the
 // register named, so selection can use them. isCodeGenOnly: the assembler
 // keeps parsing `LDA (X),21`.
-multiclass AccMemory<bits<4> ldOpc, bits<4> stOpc, RegisterClass RC> {
+// ldBase and stBase are the opcode bytes with M = 0.
+multiclass AccMemory<int ldBase, int stBase, RegisterClass RC> {
   let isCodeGenOnly = 1, hasSideEffects = 0, Defs = MV in {
     let mayLoad = 1, mayStore = 0 in {
-      def "LD"#NAME#"fi" : Memory24Index<ldOpc, 0x8, (outs RC:$dst),
+      def "LD"#NAME#"fi" : MemIdx24<!add(ldBase, 5), 0x8, (outs RC:$dst),
                                (ins GPR:$r, i16imm:$arg), "LD"#NAME, "(${r}),$arg">;
-      def "LD"#NAME#"abs" : Memory24<ldOpc, 0x1, (outs RC:$dst), (ins abs16:$arg),
-                                     "LD"#NAME, "(${arg})">;
+      def "LD"#NAME#"abs" : MemOp24<!add(ldBase, 1), (outs RC:$dst),
+                                    (ins abs16:$arg), "LD"#NAME, "(${arg})">;
     }
     let mayLoad = 0, mayStore = 1 in {
-      def "ST"#NAME#"fi" : Memory24Index<stOpc, 0x8, (outs),
+      def "ST"#NAME#"fi" : MemIdx24<!add(stBase, 5), 0x8, (outs),
                                (ins RC:$src, GPR:$r, i16imm:$arg), "ST"#NAME, "(${r}),$arg">;
-      def "ST"#NAME#"abs" : Memory24<stOpc, 0x1, (outs), (ins RC:$src, abs16:$arg),
-                                     "ST"#NAME, "(${arg})">;
+      def "ST"#NAME#"abs" : MemOp24<!add(stBase, 1), (outs),
+                                    (ins RC:$src, abs16:$arg), "ST"#NAME, "(${arg})">;
     }
   }
 }
@@ -701,13 +702,13 @@ multiclass AccMemory<bits<4> ldOpc, bits<4> stOpc, RegisterClass RC> {
 // patterns are not these. LDA writes only A, so two absolute loads cannot
 // both be live. XFRabs is rrfetchw mode 1 and writes any word register.
 // STRmem is the matching store.
-defm A : AccMemory<0x9, 0xB, Acc>;
+defm A : AccMemory<0x90, 0xB0, Acc>;
 // LDABfi, STABfi, LDABabs, STABabs: opcode rows 0x8 and 0xA. LDBBfi and
 // LDBBabs are rows 0xC and 0xE. webCenREE's rrfetchb has no memory mode, so
 // a byte load cannot name an arbitrary register the way XFR does. These are
 // what expandPostRAPseudo emits for LDBYTEfi and LDBYTEabs.
-defm AB : AccMemory<0x8, 0xA, AccB>;
-defm BB : AccMemory<0xC, 0xE, AccBL>;
+defm AB : AccMemory<0x80, 0xA0, AccB>;
+defm BB : AccMemory<0xC0, 0xE0, AccBL>;
 // A selected byte load. The destination is any byte register, so two loads
 // can be live at a CMPB. expandPostRAPseudo turns it into LDAB or LDBB.
 // Operands match LDABfi, so eliminateFrameIndex treats a frame index alike.

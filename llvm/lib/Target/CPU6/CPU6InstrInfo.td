@@ -932,10 +932,14 @@ def POP : SingleArg16HL<0x7F, (outs GPR:$arghnibble),
 //         9 "(r+disp), inc" - Add displacement byte and use as direct address, then increment register
 //         A "(r-dec+disp)" - Decrement register, add displacement byte, and use as direct address
 //         B - Not used
-//         C "(r+disp)" - Add displacement to register, and use as direct address
+//         C "((r+disp))" - Add displacement byte to register, and use as indirect address
 //         D "((r+disp)), inc" - Add displacement to register, and use as indirect address, the increment register after
 //         E "((r-dec+disp))" - Decrement register, add displacement byte, and use as indirect address
 //         F - Not used
+//     webCenREE lea_mod: bit 3 of m' adds the displacement byte, bit 2 reads
+//     the address from memory (a word), and the low two bits step the
+//     register (1 increment after, 2 decrement before). CenREE: mode C on X
+//     loaded through the word at X+disp and left X unchanged.
 //     !!IMPORTANT!! - Inc/decrementing will be by 1 or 2, depending on if instruction
 //                     is used in byte or word mode
 // 
@@ -951,35 +955,61 @@ def POP : SingleArg16HL<0x7F, (outs GPR:$arghnibble),
 //                              F - P Register
 //  
 //------------------------------------//
-// Byte flavor of opcode
-class MemRef8<bits<4> opcode, bits<4> M, string opstr>
-      : Memory8<opcode, M, (outs), (ins), opstr> { }
-// Word flavor of opcode
-// Passing in an DAGOperand will let us specify the dag arg type nicely in the opcode definition line
-class MemRef16<bits<4> opcode, bits<4> M, DAGOperand optype, string opstr, string argstr="$arg">
-      : Memory16<opcode, M, (outs), (ins optype: $arg), opstr, argstr> { }
-// For our strange instructions
-class MemRef16Strange<bits<5> opcode, bits<3> M, DAGOperand optype, string opstr, string argstr="$arg">
-      : Memory16Strange<opcode, M, (outs), (ins optype: $arg), opstr, argstr> { }
-// Two byte m prime flavor of opcode. The index register is a word register in
-// byte mode too: webCenREE lea_mod reads it with get_rw, and its disassembler
-// prints an odd nibble as <invalid>. LDAB (X),21 loads one byte at X+21.
-class MemRef16Index<bits<4> opcode, bits<4> m_prime, DAGOperand optype, string opstr, string argstr="$arg">
-      : Memory16Index<opcode, m_prime, (outs), (ins optype: $arg), opstr, argstr> { }
-class MemRef16IndexStrange<bits<5> opcode, bits<4> m_prime, DAGOperand optype, string opstr, string argstr="$arg">
-      : Memory16IndexStrange<opcode, m_prime, (outs), (ins optype: $arg), opstr, argstr> { }
-// Three byte flavor of opcode
-class MemRef24<bits<4> opcode, bits<4> M, DAGOperand optype, string opstr, string argstr="$arg">
-      : Memory24<opcode, M, (outs), (ins optype: $arg), opstr, argstr> { }
-class MemRef24Strange<bits<5> opcode, bits<3> M, DAGOperand optype, string opstr, string argstr="$arg">
-      : Memory24Strange<opcode, M, (outs), (ins optype: $arg), opstr, argstr> { }
-// Three byte m_rime flavor of opcode, its M is always 5 so we don't bother passing that in
-class MemRef24Index<bits<4> opcode, bits<4> m_prime, DAGOperand optype, string opstr, string argstr="$r,$arg">
-      : Memory24Index<opcode, m_prime, (outs), (ins optype: $r, i8imm: $arg),
-                      opstr, argstr> { }
-class MemRef24IndexStrange<bits<5> opcode, bits<4> m_prime, DAGOperand optype, string opstr, string argstr="$r,$arg">
-      : Memory24IndexStrange<opcode, m_prime, (outs), (ins optype: $r, i8imm: $arg),
-                      opstr, argstr> { }
+// The direct and indexed modes of one opcode: M 1-5 and every m'. Base is
+// the opcode byte with M = 0. A direct mode reads or writes the operand as
+// the instruction does (isLoad, isStore); an indirect one (M 2 and 4, m' 4-6
+// and C-E) also reads the pointer first. indBr marks the forms whose target
+// comes from a register or memory as indirect branches, for JMP.
+// A post-increment or pre-decrement m' (the _I and _D forms) also writes the
+// register back, as $wb tied to it.
+multiclass MemModes<int base, string name, bit isLoad, bit isStore,
+                    bit indBr = 0> {
+  defvar M5 = !add(base, 5);
+  let mayLoad = isLoad, mayStore = isStore in {
+    def _1 : MemOp24<!add(base, 1), (outs), (ins abs16:$arg), name,
+                     "(${arg})">;
+    def _3 : MemOp16<!add(base, 3), (outs), (ins pcoff8:$arg), name,
+                     "(PC),$arg">;
+    let isIndirectBranch = indBr in {
+      def _5_0 : MemIdx16<M5, 0x0, (outs), (ins GPR:$arg), name, "(${arg})">;
+      let Constraints = "$wb = $arg" in {
+        def _5_1 : MemIdx16<M5, 0x1, (outs GPR:$wb), (ins GPR:$arg),
+                            name # "_I", "(${arg})">;
+        def _5_2 : MemIdx16<M5, 0x2, (outs GPR:$wb), (ins GPR:$arg),
+                            name # "_D", "(${arg})">;
+      }
+      def _5_8 : MemIdx24<M5, 0x8, (outs), (ins GPR:$r, i8imm:$arg), name,
+                          "(${r}),$arg">;
+      let Constraints = "$wb = $r" in {
+        def _5_9 : MemIdx24<M5, 0x9, (outs GPR:$wb), (ins GPR:$r, i8imm:$arg),
+                            name # "_I", "(${r}),$arg">;
+        def _5_A : MemIdx24<M5, 0xA, (outs GPR:$wb), (ins GPR:$r, i8imm:$arg),
+                            name # "_D", "(${r}),$arg">;
+      }
+    }
+  }
+  let mayLoad = 1, mayStore = isStore, isIndirectBranch = indBr in {
+    def _2 : MemOp24<!add(base, 2), (outs), (ins abs16:$arg), name,
+                     "((${arg}))">;
+    def _4 : MemOp16<!add(base, 4), (outs), (ins pcoff8:$arg), name,
+                     "((PC),${arg})">;
+    def _5_4 : MemIdx16<M5, 0x4, (outs), (ins GPR:$arg), name, "((${arg}))">;
+    let Constraints = "$wb = $arg" in {
+      def _5_5 : MemIdx16<M5, 0x5, (outs GPR:$wb), (ins GPR:$arg),
+                          name # "_I", "((${arg}))">;
+      def _5_6 : MemIdx16<M5, 0x6, (outs GPR:$wb), (ins GPR:$arg),
+                          name # "_D", "((${arg}))">;
+    }
+    def _5_C : MemIdx24<M5, 0xC, (outs), (ins GPR:$r, i8imm:$arg), name,
+                        "((${r})),$arg">;
+    let Constraints = "$wb = $r" in {
+      def _5_D : MemIdx24<M5, 0xD, (outs GPR:$wb), (ins GPR:$r, i8imm:$arg),
+                          name # "_I", "((${r})),$arg">;
+      def _5_E : MemIdx24<M5, 0xE, (outs GPR:$wb), (ins GPR:$r, i8imm:$arg),
+                          name # "_D", "((${r})),$arg">;
+    }
+  }
+}
 
 // Loads and stores through A and B. Byte: LDAB 0x8x and STAB 0xAx move AL,
 // LDBB 0xCx and STBB 0xEx move BL. Word: LDA 0x9x, STA 0xBx, LDB 0xDx and
@@ -996,21 +1026,13 @@ class MemRef24IndexStrange<bits<5> opcode, bits<4> m_prime, DAGOperand optype, s
 // is a word), so it is also an output tied to the index. Modes with bit 2
 // set (4, 5, 6, C, D, E) and the ((ptr)) forms read a pointer first, so a
 // store through them loads as well.
+// Opcode is the opcode byte with M = 0.
 class DataMemop<string name, int opc, Register reg, bit isload, bit isword> {
     string Name = name;
     int Opcode = opc;
     Register Reg = reg;
     bit IsLoad = isload;
     bit IsWord = isword;
-}
-class MemRef16IndexWB<bits<4> opcode, bits<4> m_prime, string opstr, string argstr>
-      : Memory16Index<opcode, m_prime, (outs GPR:$wb), (ins GPR:$arg), opstr, argstr> {
-    let Constraints = "$wb = $arg";
-}
-class MemRef24IndexWB<bits<4> opcode, bits<4> m_prime, string opstr, string argstr>
-      : Memory24Index<opcode, m_prime, (outs GPR:$wb), (ins GPR:$r, i8imm:$arg),
-                      opstr, argstr> {
-    let Constraints = "$wb = $r";
 }
 // 0x88-0x8F style: the address is the named word register.
 class RegDirect<string sfx, Register reg, bits<4> m> {
@@ -1020,14 +1042,14 @@ class RegDirect<string sfx, Register reg, bits<4> m> {
 }
 
 foreach OP = [
-            DataMemop<"LDAB", 0x8, rAL, 1, 0>,
-            DataMemop<"LDA",  0x9, rA,  1, 1>,
-            DataMemop<"STAB", 0xA, rAL, 0, 0>,
-            DataMemop<"STA",  0xB, rA,  0, 1>,
-            DataMemop<"LDBB", 0xC, rBL, 1, 0>,
-            DataMemop<"LDB",  0xD, rB,  1, 1>,
-            DataMemop<"STBB", 0xE, rBL, 0, 0>,
-            DataMemop<"STB",  0xF, rB,  0, 1>
+            DataMemop<"LDAB", 0x80, rAL, 1, 0>,
+            DataMemop<"LDA",  0x90, rA,  1, 1>,
+            DataMemop<"STAB", 0xA0, rAL, 0, 0>,
+            DataMemop<"STA",  0xB0, rA,  0, 1>,
+            DataMemop<"LDBB", 0xC0, rBL, 1, 0>,
+            DataMemop<"LDB",  0xD0, rB,  1, 1>,
+            DataMemop<"STBB", 0xE0, rBL, 0, 0>,
+            DataMemop<"STB",  0xF0, rB,  0, 1>
         ] in {
   defvar DataDefs = !if(OP.IsLoad, [OP.Reg], []<Register>);
   defvar DataUses = !if(OP.IsLoad, []<Register>, [OP.Reg]);
@@ -1036,32 +1058,13 @@ foreach OP = [
   let Defs = !listconcat(DataDefs, MV), Uses = DataUses, hasSideEffects = 0 in {
     let mayLoad = 0, mayStore = IsStore in {
       if OP.IsWord then
-        def OP.Name#_0 : MemRef24<OP.Opcode, 0x0, abs16, OP.Name>;                   //literal
+        def OP.Name#_0 : MemOp24<OP.Opcode, (outs), (ins abs16:$arg), OP.Name,
+                                 "$arg">;
       else
-        def OP.Name#_0 : MemRef16<OP.Opcode, 0x0, i8imm, OP.Name>;                   //literal
+        def OP.Name#_0 : MemOp16<OP.Opcode, (outs), (ins i8imm:$arg), OP.Name,
+                                 "$arg">;
     }
-
-    let mayLoad = OP.IsLoad, mayStore = IsStore in {
-      def OP.Name#_1 : MemRef24<OP.Opcode, 0x1, abs16, OP.Name, "(${arg})">;         //(ptr)
-      def OP.Name#_3 : MemRef16<OP.Opcode, 0x3, pcoff8, OP.Name, "(PC),$arg">;       //(offset)
-      def OP.Name#_5_0: MemRef16Index<OP.Opcode, 0x0, GPR, OP.Name, "(${arg})">;     //(r)
-      def OP.Name#_5_1: MemRef16IndexWB<OP.Opcode, 0x1, OP.Name#"_I", "(${arg})">;   //I (r)
-      def OP.Name#_5_2: MemRef16IndexWB<OP.Opcode, 0x2, OP.Name#"_D", "(${arg})">;   //D (r)
-      def OP.Name#_5_8: MemRef24Index<OP.Opcode, 0x8, GPR, OP.Name, "(${r}),$arg">;  //(r),disp
-      def OP.Name#_5_9: MemRef24IndexWB<OP.Opcode, 0x9, OP.Name#"_I", "(${r}),$arg">; //I (r),disp
-      def OP.Name#_5_A: MemRef24IndexWB<OP.Opcode, 0xA, OP.Name#"_D", "(${r}),$arg">; //D (r),disp
-    }
-
-    let mayLoad = 1, mayStore = IsStore in {
-      def OP.Name#_2 : MemRef24<OP.Opcode, 0x2, abs16, OP.Name, "((${arg}))">;       //((ptr))
-      def OP.Name#_4 : MemRef16<OP.Opcode, 0x4, pcoff8, OP.Name, "((PC),${arg})">;   //((offset))
-      def OP.Name#_5_4: MemRef16Index<OP.Opcode, 0x4, GPR, OP.Name, "((${arg}))">;   //((r))
-      def OP.Name#_5_5: MemRef16IndexWB<OP.Opcode, 0x5, OP.Name#"_I", "((${arg}))">; //I ((r))
-      def OP.Name#_5_6: MemRef16IndexWB<OP.Opcode, 0x6, OP.Name#"_D", "((${arg}))">; //D ((r))
-      def OP.Name#_5_C: MemRef24Index<OP.Opcode, 0xC, GPR, OP.Name#"_?", "(${r}),$arg">; //((r)),disp
-      def OP.Name#_5_D: MemRef24IndexWB<OP.Opcode, 0xD, OP.Name#"_I", "((${r})),$arg">; //I ((r)),disp
-      def OP.Name#_5_E: MemRef24IndexWB<OP.Opcode, 0xE, OP.Name#"_D", "((${r})),$arg">; //D ((r)),disp
-    }
+    defm OP.Name : MemModes<OP.Opcode, OP.Name, OP.IsLoad, IsStore>;
   }
 
   foreach R = [RegDirect<"A", rA, 0x8>, RegDirect<"B", rB, 0x9>,
@@ -1070,50 +1073,23 @@ foreach OP = [
                RegDirect<"C", rC, 0xE>, RegDirect<"P", rP, 0xF>] in
     let Defs = !listconcat(DataDefs, MV), Uses = !listconcat(DataUses, [R.Reg]),
         hasSideEffects = 0, mayLoad = OP.IsLoad, mayStore = IsStore in
-    def OP.Name#_#R.Sfx : MemRef8<OP.Opcode, R.M, OP.Name#"_"#R.Sfx>;
+    def OP.Name#_#R.Sfx : OneByteOp<!add(OP.Opcode, R.M), OP.Name#"_"#R.Sfx>;
 }
 
 // LDX 0x6x and STX 0x6x+8 move X (webCenREE dr/sr: REG.X) with the same
 // modes and operand rules as LDA/STA, minus register-direct: 0x66 is SVC and
 // 0x67 is the MEM. group.
-class MemRef16IndexStrangeWB<bits<5> opcode, bits<4> m_prime, string opstr, string argstr>
-      : Memory16IndexStrange<opcode, m_prime, (outs GPR:$wb), (ins GPR:$arg), opstr, argstr> {
-    let Constraints = "$wb = $arg";
-}
-class MemRef24IndexStrangeWB<bits<5> opcode, bits<4> m_prime, string opstr, string argstr>
-      : Memory24IndexStrange<opcode, m_prime, (outs GPR:$wb), (ins GPR:$r, i8imm:$arg),
-                             opstr, argstr> {
-    let Constraints = "$wb = $r";
-}
 foreach OP = [
-            DataMemop<"LDX", 0b01100, rX, 1, 1>,
-            DataMemop<"STX", 0b01101, rX, 0, 1>
+            DataMemop<"LDX", 0x60, rX, 1, 1>,
+            DataMemop<"STX", 0x68, rX, 0, 1>
         ] in {
   defvar IsStore = !not(OP.IsLoad);
   let Defs = !listconcat(!if(OP.IsLoad, [OP.Reg], []<Register>), MV),
       Uses = !if(OP.IsLoad, []<Register>, [OP.Reg]), hasSideEffects = 0 in {
     let mayLoad = 0, mayStore = IsStore in
-    def OP.Name#_0 : MemRef24Strange<OP.Opcode, 0b000, abs16, OP.Name>;
-    let mayLoad = OP.IsLoad, mayStore = IsStore in {
-      def OP.Name#_1 : MemRef24Strange<OP.Opcode, 0b001, abs16, OP.Name, "(${arg})">;
-      def OP.Name#_3 : MemRef16Strange<OP.Opcode, 0b011, pcoff8, OP.Name, "(PC),$arg">;
-      def OP.Name#_5_0: MemRef16IndexStrange<OP.Opcode, 0x0, GPR, OP.Name, "(${arg})">;
-      def OP.Name#_5_1: MemRef16IndexStrangeWB<OP.Opcode, 0x1, OP.Name#"_I", "(${arg})">;
-      def OP.Name#_5_2: MemRef16IndexStrangeWB<OP.Opcode, 0x2, OP.Name#"_D", "(${arg})">;
-      def OP.Name#_5_8: MemRef24IndexStrange<OP.Opcode, 0x8, GPR, OP.Name, "(${r}),$arg">;
-      def OP.Name#_5_9: MemRef24IndexStrangeWB<OP.Opcode, 0x9, OP.Name#"_I", "(${r}),$arg">;
-      def OP.Name#_5_A: MemRef24IndexStrangeWB<OP.Opcode, 0xA, OP.Name#"_D", "(${r}),$arg">;
-    }
-    let mayLoad = 1, mayStore = IsStore in {
-      def OP.Name#_2 : MemRef24Strange<OP.Opcode, 0b010, abs16, OP.Name, "((${arg}))">;
-      def OP.Name#_4 : MemRef16Strange<OP.Opcode, 0b100, pcoff8, OP.Name, "((PC),${arg})">;
-      def OP.Name#_5_4: MemRef16IndexStrange<OP.Opcode, 0x4, GPR, OP.Name, "((${arg}))">;
-      def OP.Name#_5_5: MemRef16IndexStrangeWB<OP.Opcode, 0x5, OP.Name#"_I", "((${arg}))">;
-      def OP.Name#_5_6: MemRef16IndexStrangeWB<OP.Opcode, 0x6, OP.Name#"_D", "((${arg}))">;
-      def OP.Name#_5_C: MemRef24IndexStrange<OP.Opcode, 0xC, GPR, OP.Name#"_?", "(${r}),${arg}">;
-      def OP.Name#_5_D: MemRef24IndexStrangeWB<OP.Opcode, 0xD, OP.Name#"_I", "((${r})),$arg">;
-      def OP.Name#_5_E: MemRef24IndexStrangeWB<OP.Opcode, 0xE, OP.Name#"_D", "((${r})),$arg">;
-    }
+    def OP.Name#_0 : MemOp24<OP.Opcode, (outs), (ins abs16:$arg), OP.Name,
+                             "$arg">;
+    defm OP.Name : MemModes<OP.Opcode, OP.Name, OP.IsLoad, IsStore>;
   }
 }
 
@@ -1205,57 +1181,15 @@ def STRLit : STRLit32;
 // demand a defined X even in a function that never touches it. S is a use
 // because the push reads it. The call's register mask says which other
 // registers the callee gives back.
-// Ind marks the forms whose target is read from a register or memory.
-// The target is in the instruction, read from memory (the double
-// parentheses), or the register; an _I or _D form also steps that register,
-// which is not an operand here, so it counts as a side effect. JSR also
-// pushes X, which is not marked as a store: isCall already orders it, and the
-// call node its patterns match does not store.
-multiclass DirJump<bits<5> opcode, bit Ind = 0> {
-  let mayStore = 0 in {
-  let hasSideEffects = 0, mayLoad = 0 in {
-  def _1 : MemRef24Strange<opcode, 0b001, abs16, NAME, "(${arg})">;
-  def _3 : MemRef16Strange<opcode, 0b011, pcoff8, NAME, "(PC),$arg">;
-  }
-  let isIndirectBranch = Ind in {
-  let hasSideEffects = 0, mayLoad = 1 in {
-  def _2 : MemRef24Strange<opcode, 0b010, abs16, NAME, "((${arg}))">;
-  def _4 : MemRef16Strange<opcode, 0b100, pcoff8, NAME, "((PC),${arg})">;
-  }
-  let hasSideEffects = 0, mayLoad = 0 in
-  def _5_0: MemRef16IndexStrange<opcode, 0x0, GPR, NAME, "(${arg})">;
-  let hasSideEffects = 1, mayLoad = 0 in {
-  def _5_1: MemRef16IndexStrange<opcode, 0x1, GPR, NAME#"_I", "(${arg})">;
-  def _5_2: MemRef16IndexStrange<opcode, 0x2, GPR, NAME#"_D", "(${arg})">;
-  }
-  // 3 is not used
-  let hasSideEffects = 0, mayLoad = 1 in
-  def _5_4: MemRef16IndexStrange<opcode, 0x4, GPR, NAME, "((${arg}))">;
-  let hasSideEffects = 1, mayLoad = 1 in {
-  def _5_5: MemRef16IndexStrange<opcode, 0x5, GPR, NAME#"_I", "((${arg}))">;
-  def _5_6: MemRef16IndexStrange<opcode, 0x6, GPR, NAME#"_D", "((${arg}))">;
-  }
-  // 7 is not used
-  let hasSideEffects = 0, mayLoad = 0 in
-  def _5_8: MemRef24IndexStrange<opcode, 0x8, GPR, NAME, "(${r}),$arg">;
-  let hasSideEffects = 1, mayLoad = 0 in {
-  def _5_9: MemRef24IndexStrange<opcode, 0x9, GPR, NAME#"_I", "(${r}),$arg">;
-  def _5_A: MemRef24IndexStrange<opcode, 0xA, GPR, NAME#"_D", "(${r}),$arg">;
-  }
-  // B is not used
-  let hasSideEffects = 0, mayLoad = 1 in
-  def _5_C: MemRef24IndexStrange<opcode, 0xC, GPR, NAME#"_?", "(${r}),${arg}">;
-  let hasSideEffects = 1, mayLoad = 1 in {
-  def _5_D: MemRef24IndexStrange<opcode, 0xD, GPR, NAME#"_I", "((${r})),$arg">;
-  def _5_E: MemRef24IndexStrange<opcode, 0xE, GPR, NAME#"_D", "((${r})),$arg">;
-  }
-  }
-  }
-}
+// JMP and JSR use LDX's modes: the target is in the instruction, read from
+// memory (the double parentheses), or a register, which an _I or _D form
+// steps. JSR also pushes X, which is not marked as a store: isCall already
+// orders it, and the call node its patterns match does not store.
+//
 // JMP (PC),b is the selected jump; JMP (addr) is its long form after branch
 // relaxation.
-let isBranch = 1, isTerminator = 1, isBarrier = 1 in
-defm JMP : DirJump<0b01110, 1>;
+let isBranch = 1, isTerminator = 1, isBarrier = 1, hasSideEffects = 0 in
+defm JMP : MemModes<0x70, "JMP", 0, 0, /*indBr=*/1>;
 
 // Tail call. Same transfer as JMP (addr): X is left holding this function's
 // return address, and the callee's RSR returns to our caller. isReturn puts
@@ -1269,7 +1203,7 @@ let isReturn = 1, isTerminator = 1, isBarrier = 1, isCodeGenOnly = 1,
 def TAILJMP : CenturionInst<(outs), (ins abs16:$dst), "JMP", "(${dst})">,
               PseudoInstExpansion<(JMP_1 abs16:$dst)>;
 let isCall = 1, hasSideEffects = 1, Uses = [rS] in
-defm JSR : DirJump<0b01111>;
+defm JSR : MemModes<0x78, "JSR", 0, 0>;
 
 // CALLSEQ_START/END. The outgoing area is reserved in the prologue, so
 // CPU6FrameLowering::eliminateCallFramePseudoInstr deletes these.

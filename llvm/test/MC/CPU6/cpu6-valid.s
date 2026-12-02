@@ -367,12 +367,12 @@ LDA_D (X),21
 # CHECK-ASM: encoding: [0x85,0x4a,0x15]
 LDAB_D (X),21
 
-# CHECK-ASM-AND-OBJ: LDA_? (X),21
+# CHECK-ASM-AND-OBJ: LDA ((X)),21
 # CHECK-ASM: encoding: [0x95,0x4c,0x15]
-LDA_? (X),21
-# CHECK-ASM-AND-OBJ: LDAB_? (X),21
+LDA ((X)),21
+# CHECK-ASM-AND-OBJ: LDAB ((X)),21
 # CHECK-ASM: encoding: [0x85,0x4c,0x15]
-LDAB_? (X),21
+LDAB ((X)),21
 # CHECK-ASM-AND-OBJ: LDA_I ((X)),21
 # CHECK-ASM: encoding: [0x95,0x4d,0x15]
 LDA_I ((X)),21
@@ -474,9 +474,9 @@ LDX_I (X),10
 # CHECK-ASM-AND-OBJ: LDX_D (X),10
 # CHECK-ASM: encoding: [0x65,0x4a,0x0a]
 LDX_D (X),10
-# CHECK-ASM-AND-OBJ: LDX_? (X),10
+# CHECK-ASM-AND-OBJ: LDX ((X)),10
 # CHECK-ASM: encoding: [0x65,0x4c,0x0a]
-LDX_? (X),10
+LDX ((X)),10
 # CHECK-ASM-AND-OBJ: LDX_I ((X)),10
 # CHECK-ASM: encoding: [0x65,0x4d,0x0a]
 LDX_I ((X)),10
@@ -584,12 +584,12 @@ STA_D (X),21
 # CHECK-ASM: encoding: [0xa5,0x4a,0x15]
 STAB_D (X),21
 
-# CHECK-ASM-AND-OBJ: STA_? (X),21
+# CHECK-ASM-AND-OBJ: STA ((X)),21
 # CHECK-ASM: encoding: [0xb5,0x4c,0x15]
-STA_? (X),21
-# CHECK-ASM-AND-OBJ: STAB_? (X),21
+STA ((X)),21
+# CHECK-ASM-AND-OBJ: STAB ((X)),21
 # CHECK-ASM: encoding: [0xa5,0x4c,0x15]
-STAB_? (X),21
+STAB ((X)),21
 # CHECK-ASM-AND-OBJ: STA_I ((X)),21
 # CHECK-ASM: encoding: [0xb5,0x4d,0x15]
 STA_I ((X)),21
@@ -741,12 +741,12 @@ LDB_D (X),21
 # CHECK-ASM: encoding: [0xc5,0x4a,0x15]
 LDBB_D (X),21
 
-# CHECK-ASM-AND-OBJ: LDB_? (X),21
+# CHECK-ASM-AND-OBJ: LDB ((X)),21
 # CHECK-ASM: encoding: [0xd5,0x4c,0x15]
-LDB_? (X),21
-# CHECK-ASM-AND-OBJ: LDBB_? (X),21
+LDB ((X)),21
+# CHECK-ASM-AND-OBJ: LDBB ((X)),21
 # CHECK-ASM: encoding: [0xc5,0x4c,0x15]
-LDBB_? (X),21
+LDBB ((X)),21
 # CHECK-ASM-AND-OBJ: LDB_I ((X)),21
 # CHECK-ASM: encoding: [0xd5,0x4d,0x15]
 LDB_I ((X)),21
@@ -898,12 +898,12 @@ STB_D (X),21
 # CHECK-ASM: encoding: [0xe5,0x4a,0x15]
 STBB_D (X),21
 
-# CHECK-ASM-AND-OBJ: STB_? (X),21
+# CHECK-ASM-AND-OBJ: STB ((X)),21
 # CHECK-ASM: encoding: [0xf5,0x4c,0x15]
-STB_? (X),21
-# CHECK-ASM-AND-OBJ: STBB_? (X),21
+STB ((X)),21
+# CHECK-ASM-AND-OBJ: STBB ((X)),21
 # CHECK-ASM: encoding: [0xe5,0x4c,0x15]
-STBB_? (X),21
+STBB ((X)),21
 # CHECK-ASM-AND-OBJ: STB_I ((X)),21
 # CHECK-ASM: encoding: [0xf5,0x4d,0x15]
 STB_I ((X)),21
@@ -1012,9 +1012,9 @@ STX_I (X),10
 # CHECK-ASM-AND-OBJ: STX_D (X),10
 # CHECK-ASM: encoding: [0x6d,0x4a,0x0a]
 STX_D (X),10
-# CHECK-ASM-AND-OBJ: STX_? (X),10
+# CHECK-ASM-AND-OBJ: STX ((X)),10
 # CHECK-ASM: encoding: [0x6d,0x4c,0x0a]
-STX_? (X),10
+STX ((X)),10
 # CHECK-ASM-AND-OBJ: STX_I ((X)),10
 # CHECK-ASM: encoding: [0x6d,0x4d,0x0a]
 STX_I ((X)),10
@@ -1061,9 +1061,9 @@ JMP_I (X),10
 # CHECK-ASM-AND-OBJ: JMP_D (X),10
 # CHECK-ASM: encoding: [0x75,0x4a,0x0a]
 JMP_D (X),10
-# CHECK-ASM-AND-OBJ: JMP_? (X),10
+# CHECK-ASM-AND-OBJ: JMP ((X)),10
 # CHECK-ASM: encoding: [0x75,0x4c,0x0a]
-JMP_? (X),10
+JMP ((X)),10
 # CHECK-ASM-AND-OBJ: JMP_I ((X)),10
 # CHECK-ASM: encoding: [0x75,0x4d,0x0a]
 JMP_I ((X)),10
@@ -1110,9 +1110,9 @@ JSR_I (X),10
 # CHECK-ASM-AND-OBJ: JSR_D (X),10
 # CHECK-ASM: encoding: [0x7d,0x4a,0x0a]
 JSR_D (X),10
-# CHECK-ASM-AND-OBJ: JSR_? (X),10
+# CHECK-ASM-AND-OBJ: JSR ((X)),10
 # CHECK-ASM: encoding: [0x7d,0x4c,0x0a]
-JSR_? (X),10
+JSR ((X)),10
 # CHECK-ASM-AND-OBJ: JSR_I ((X)),10
 # CHECK-ASM: encoding: [0x7d,0x4d,0x0a]
 JSR_I ((X)),10
