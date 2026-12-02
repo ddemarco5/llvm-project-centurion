@@ -1285,9 +1285,9 @@ def ADJCALLSTACKUP   : CenturionInst<(outs), (ins i16imm:$amt1, i16imm:$amt2),
 // Block move
 //===----------------------------------------------------------------------===//
 
-// Opcode families 0x47 (immediate count-1) and 0x67 (count in AL). The
-// Mem47*/Mem67*/Fil47*/Fil67* classes below cover the addressing-mode
-// matrix (4- through 7-byte encodings). WIPL / load7 reference forms:
+// Opcode families 0x47 (immediate count-1) and 0x67 (count in AL), built on
+// the extended-mode operands below (4- through 7-byte encodings). WIPL /
+// load7 reference forms:
 //   `47 4c 00 ff 02 65`  MVF (1)=0xFF, /0x0265   (mode 0xC, lit + abs)
 //   `47 9c 09 a0 03 65`  FIL (10)=0xA0, /0x0365
 //   `67 4a 86`           MVFR -Z,-Y              (mode 0xA, two regs)
@@ -1306,940 +1306,359 @@ def ADJCALLSTACKUP   : CenturionInst<(outs), (ins i16imm:$amt1, i16imm:$amt2),
 // MVF and MVFR set Minus and Value from the bytes copied. FIL left both
 // flags as they were. Each costs about 60 microcycles plus 8 per byte copied
 // or 5 per byte filled.
-class BlockLit48<bits<4> sel, string name>
-      : CenturionInst48<(outs),
-          (ins uimm8:$count, i8imm:$byte, abs16:$addr),
-          name, "$count,$byte,(${addr})"> {
-  bits<8> count;
-  bits<8> byte;
-  bits<16> addr;
-  let Inst{47-40} = 0x47;
-  let Inst{39-36} = sel;
-  let Inst{35-32} = 0xC;
-  let Inst{31-24} = count;
-  let Inst{23-16} = byte;
-  let Inst{15-0} = addr;
-}
-// MVF clears Minus and Value, then sets them from the bytes it copied.
-// Fault and Link are left alone. FIL does not touch the flags. The absolute
-// FIL is the memset of a global; MVF's literal form is assembler-only.
-let Defs = MV, hasSideEffects = 0, mayLoad = 1, mayStore = 1 in
-def MVF : BlockLit48<4, "MVF">;
-let mayStore = 1, mayLoad = 0, hasSideEffects = 0 in
-def FIL : BlockLit48<9, "FIL">;
-
-class MVFR24
-      : CenturionInst24<(outs), (ins GPR:$src, GPR:$dst),
-                        "MVFR", "$src,$dst"> {
-  bits<4> src;
-  bits<4> dst;
-  let Inst{23-16} = 0x67;
-  let Inst{15-12} = 4;
-  let Inst{11-8} = 0xA;
-  let Inst{7-4} = src;
-  let Inst{3-0} = dst;
-}
-let Uses = [rAL], Defs = MV, mayLoad = 1, mayStore = 1,
-    hasSideEffects = 0 in
-def MVFR : MVFR24;
-
-// webCenREE (Meisaka) operand widths.
-// ex_decode / decode_exmode: mode 0 is a big-endian word,
-// mode 1 is an index byte plus a displacement, mode 2 is one
-// register byte, mode 3 is an inline literal. The index byte's
-// low bit selects an 8-bit or 16-bit displacement. Its low
-// nibble is 0 here; webCenREE also allows a second even register there.
-// A register byte that is only a source keeps the register in
-// the high nibble. A register byte that is only a destination
-// keeps it in the low nibble. Both modes 2 share one byte.
-// Flags is the condition bits this selector writes. Empty means none.
+// A selector of one of the extended-mode groups below. Flags is the condition
+// bits this selector writes. Empty means none.
 class OpSel<string name, bits<4> sel, list<Register> flags = []> {
   string Name = name;
   bits<4> Sel = sel;
   list<Register> Flags = flags;
 }
 
-class Mem47RR<bits<4> sel, string name>
-      : CenturionInst32<(outs), (ins uimm8:$count, GPR:$src, GPR:$dst),
-        name, "$count,$src,$dst"> {
+//===----------------------------------------------------------------------===//
+// Extended-mode operands (0x2E, 0x46 literal, 0x47, 0x67)
+//===----------------------------------------------------------------------===//
+
+// These groups share one layout: the opcode, a selector nibble, a mode nibble
+// (source mode times 4 plus destination mode), then the source tail and the
+// destination tail. 0x47 puts count-1 between the mode byte and the tails;
+// 0x46 puts its lengths before the selector. webCenREE ex_decode /
+// decode_exmode:
+//   mode 0  A    a big-endian 16-bit address.
+//   mode 1  X    an index byte and a displacement. The index byte is the
+//                register in bits 7-5 and, in bit 4, 0 for a signed byte
+//                displacement (X8) or 1 for a word (X16). Its low nibble is 0
+//                here; webCenREE also allows a second even register there.
+//   mode 2  R    a register byte. A source keeps the register in the high
+//                nibble and a destination in the low one; two register sides
+//                share one byte (ExtRR).
+//   mode 3  L    an inline literal byte. Source only.
+// The mixins give each side its fields, tail, operands and assembly text; each
+// def joins them after its group's head. An address source's relocation sits
+// ahead of the destination tail, so its operand is the abs16 with that tail's
+// length.
+class ExtSrcA<DAGOperand op> {
+  bits<2> SMode = 0;
+  bits<16> sa;
+  bits<16> STail = sa;
+  dag SIns = (ins op:$sa);
+  string SAsm = "(${sa})";
+}
+class ExtSrcX8 {
+  bits<2> SMode = 1;
+  bits<4> sbase;
+  bits<8> sdisp;
+  bits<16> STail = {sbase{3-1}, 0b0, 0b0000, sdisp};
+  dag SIns = (ins GPR:$sbase, simm8:$sdisp);
+  string SAsm = "(${sbase}),$sdisp";
+}
+class ExtSrcX16 {
+  bits<2> SMode = 1;
+  bits<4> sbase;
+  bits<16> swdisp;
+  bits<24> STail = {sbase{3-1}, 0b1, 0b0000, swdisp};
+  dag SIns = (ins GPR:$sbase, simm16:$swdisp);
+  string SAsm = "(${sbase}),(${swdisp})";
+}
+class ExtSrcR {
+  bits<2> SMode = 2;
+  bits<4> sreg;
+  bits<8> STail = {sreg, 0b0000};
+  dag SIns = (ins GPR:$sreg);
+  string SAsm = "$sreg";
+}
+class ExtSrcL<DAGOperand op> {
+  bits<2> SMode = 3;
+  bits<8> slit;
+  bits<8> STail = slit;
+  dag SIns = (ins op:$slit);
+  string SAsm = "$slit";
+}
+class ExtDstA {
+  bits<2> DMode = 0;
+  bits<16> da;
+  bits<16> DTail = da;
+  dag DIns = (ins abs16:$da);
+  string DAsm = "(${da})";
+}
+class ExtDstX8 {
+  bits<2> DMode = 1;
+  bits<4> dbase;
+  bits<8> ddisp;
+  bits<16> DTail = {dbase{3-1}, 0b0, 0b0000, ddisp};
+  dag DIns = (ins GPR:$dbase, simm8:$ddisp);
+  string DAsm = "(${dbase}),$ddisp";
+}
+class ExtDstX16 {
+  bits<2> DMode = 1;
+  bits<4> dbase;
+  bits<16> dwdisp;
+  bits<24> DTail = {dbase{3-1}, 0b1, 0b0000, dwdisp};
+  dag DIns = (ins GPR:$dbase, simm16:$dwdisp);
+  string DAsm = "(${dbase}),(${dwdisp})";
+}
+class ExtDstR {
+  bits<2> DMode = 2;
+  bits<4> dreg;
+  bits<8> DTail = {0b0000, dreg};
+  dag DIns = (ins GPR:$dreg);
+  string DAsm = "$dreg";
+}
+
+// Two registers in one byte, for the groups with no count or length.
+class ExtRR<bits<8> op, bits<4> sel, string name>
+      : CenturionInst24<(outs), (ins GPR:$sreg, GPR:$dreg), name,
+                        "$sreg,$dreg"> {
+  bits<4> sreg;
+  bits<4> dreg;
+  let Inst = {op, sel, 0b10, 0b10, sreg, dreg};
+}
+
+// 0x2E and 0x67: the opcode, the selector and modes, then the tails. Every
+// pair of the A, X8, X16 and R sides except register-register (ExtRR) and
+// X16 on both sides.
+multiclass ExtMem<bits<8> op, bits<4> sel, string name> {
+  def _RD : CenturionInst40<(outs), (ins), name, "">, ExtSrcR, ExtDstA {
+    let Inst = {op, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(SIns, DIns);
+    let AsmString = name # "\t" # SAsm # "," # DAsm;
+  }
+  def _DR : CenturionInst40<(outs), (ins), name, "">, ExtSrcA<abs16_t1>,
+            ExtDstR {
+    let Inst = {op, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(SIns, DIns);
+    let AsmString = name # "\t" # SAsm # "," # DAsm;
+  }
+  def _DD : CenturionInst48<(outs), (ins), name, "">, ExtSrcA<abs16_t2>,
+            ExtDstA {
+    let Inst = {op, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(SIns, DIns);
+    let AsmString = name # "\t" # SAsm # "," # DAsm;
+  }
+  def _I8R : CenturionInst40<(outs), (ins), name, "">, ExtSrcX8, ExtDstR {
+    let Inst = {op, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(SIns, DIns);
+    let AsmString = name # "\t" # SAsm # "," # DAsm;
+  }
+  def _RI8 : CenturionInst40<(outs), (ins), name, "">, ExtSrcR, ExtDstX8 {
+    let Inst = {op, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(SIns, DIns);
+    let AsmString = name # "\t" # SAsm # "," # DAsm;
+  }
+  def _I8D : CenturionInst48<(outs), (ins), name, "">, ExtSrcX8, ExtDstA {
+    let Inst = {op, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(SIns, DIns);
+    let AsmString = name # "\t" # SAsm # "," # DAsm;
+  }
+  def _DI8 : CenturionInst48<(outs), (ins), name, "">, ExtSrcA<abs16_t2>,
+             ExtDstX8 {
+    let Inst = {op, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(SIns, DIns);
+    let AsmString = name # "\t" # SAsm # "," # DAsm;
+  }
+  def _I8I8 : CenturionInst48<(outs), (ins), name, "">, ExtSrcX8, ExtDstX8 {
+    let Inst = {op, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(SIns, DIns);
+    let AsmString = name # "\t" # SAsm # "," # DAsm;
+  }
+  def _I16R : CenturionInst48<(outs), (ins), name, "">, ExtSrcX16, ExtDstR {
+    let Inst = {op, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(SIns, DIns);
+    let AsmString = name # "\t" # SAsm # "," # DAsm;
+  }
+  def _RI16 : CenturionInst48<(outs), (ins), name, "">, ExtSrcR, ExtDstX16 {
+    let Inst = {op, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(SIns, DIns);
+    let AsmString = name # "\t" # SAsm # "," # DAsm;
+  }
+  def _I16D : CenturionInst56<(outs), (ins), name, "">, ExtSrcX16, ExtDstA {
+    let Inst = {op, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(SIns, DIns);
+    let AsmString = name # "\t" # SAsm # "," # DAsm;
+  }
+  def _DI16 : CenturionInst56<(outs), (ins), name, "">, ExtSrcA<abs16_t3>,
+              ExtDstX16 {
+    let Inst = {op, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(SIns, DIns);
+    let AsmString = name # "\t" # SAsm # "," # DAsm;
+  }
+  def _I8I16 : CenturionInst56<(outs), (ins), name, "">, ExtSrcX8,
+               ExtDstX16 {
+    let Inst = {op, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(SIns, DIns);
+    let AsmString = name # "\t" # SAsm # "," # DAsm;
+  }
+  def _I16I8 : CenturionInst56<(outs), (ins), name, "">, ExtSrcX16,
+               ExtDstX8 {
+    let Inst = {op, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(SIns, DIns);
+    let AsmString = name # "\t" # SAsm # "," # DAsm;
+  }
+}
+
+// A literal source byte into each destination side, for 0x2E and 0x67. The
+// defs are NAME followed by D, R, I8 or I16.
+multiclass ExtLit<bits<8> op, bits<4> sel, string name, DAGOperand lit> {
+  def NAME # "D" : CenturionInst40<(outs), (ins), name, "">, ExtSrcL<lit>,
+                   ExtDstA {
+    let Inst = {op, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(SIns, DIns);
+    let AsmString = name # "\t" # SAsm # "," # DAsm;
+  }
+  def NAME # "R" : CenturionInst32<(outs), (ins), name, "">, ExtSrcL<lit>,
+                   ExtDstR {
+    let Inst = {op, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(SIns, DIns);
+    let AsmString = name # "\t" # SAsm # "," # DAsm;
+  }
+  def NAME # "I8" : CenturionInst40<(outs), (ins), name, "">, ExtSrcL<lit>,
+                    ExtDstX8 {
+    let Inst = {op, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(SIns, DIns);
+    let AsmString = name # "\t" # SAsm # "," # DAsm;
+  }
+  def NAME # "I16" : CenturionInst48<(outs), (ins), name, "">, ExtSrcL<lit>,
+                     ExtDstX16 {
+    let Inst = {op, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(SIns, DIns);
+    let AsmString = name # "\t" # SAsm # "," # DAsm;
+  }
+}
+
+// 0x47: the opcode, the selector and modes, count-1, then the tails.
+class Blk47Count {
+  bits<8> Op = 0x47;
   bits<8> count;
-  bits<4> src;
-  bits<4> dst;
-  let Inst{31-24} = 71;
-  let Inst{23-20} = sel;
-  let Inst{19-16} = 10;
-  let Inst{15-8} = count;
-  let Inst{7-4} = src;
-  let Inst{3-0} = dst;
+  dag CountIns = (ins uimm8:$count);
+}
+multiclass Blk47Mem<bits<4> sel, string name> {
+  def _RR : CenturionInst32<(outs), (ins uimm8:$count, GPR:$sreg, GPR:$dreg),
+                            name, "$count,$sreg,$dreg">, Blk47Count {
+    bits<4> sreg;
+    bits<4> dreg;
+    let Inst = {Op, sel, 0b10, 0b10, count, sreg, dreg};
+  }
+  def _RD : CenturionInst48<(outs), (ins), name, "">, Blk47Count, ExtSrcR,
+            ExtDstA {
+    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
+    let InOperandList = !con(CountIns, SIns, DIns);
+    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
+  }
+  def _DR : CenturionInst48<(outs), (ins), name, "">, Blk47Count,
+            ExtSrcA<abs16_t1>, ExtDstR {
+    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
+    let InOperandList = !con(CountIns, SIns, DIns);
+    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
+  }
+  def _DD : CenturionInst56<(outs), (ins), name, "">, Blk47Count,
+            ExtSrcA<abs16_t2>, ExtDstA {
+    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
+    let InOperandList = !con(CountIns, SIns, DIns);
+    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
+  }
+  def _I8D : CenturionInst56<(outs), (ins), name, "">, Blk47Count, ExtSrcX8,
+             ExtDstA {
+    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
+    let InOperandList = !con(CountIns, SIns, DIns);
+    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
+  }
+  def _DI8 : CenturionInst56<(outs), (ins), name, "">, Blk47Count,
+             ExtSrcA<abs16_t2>, ExtDstX8 {
+    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
+    let InOperandList = !con(CountIns, SIns, DIns);
+    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
+  }
+  def _I8I8 : CenturionInst56<(outs), (ins), name, "">, Blk47Count, ExtSrcX8,
+              ExtDstX8 {
+    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
+    let InOperandList = !con(CountIns, SIns, DIns);
+    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
+  }
+  def _I8R : CenturionInst48<(outs), (ins), name, "">, Blk47Count, ExtSrcX8,
+             ExtDstR {
+    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
+    let InOperandList = !con(CountIns, SIns, DIns);
+    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
+  }
+  def _RI8 : CenturionInst48<(outs), (ins), name, "">, Blk47Count, ExtSrcR,
+             ExtDstX8 {
+    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
+    let InOperandList = !con(CountIns, SIns, DIns);
+    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
+  }
+  def _I16R : CenturionInst56<(outs), (ins), name, "">, Blk47Count,
+              ExtSrcX16, ExtDstR {
+    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
+    let InOperandList = !con(CountIns, SIns, DIns);
+    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
+  }
+  def _RI16 : CenturionInst56<(outs), (ins), name, "">, Blk47Count, ExtSrcR,
+              ExtDstX16 {
+    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
+    let InOperandList = !con(CountIns, SIns, DIns);
+    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
+  }
 }
 
-class Mem47RD<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins uimm8:$count, GPR:$src, abs16:$addr),
-        name, "$count,$src,(${addr})"> {
-  bits<8> count;
-  bits<4> src;
-  bits<16> addr;
-  let Inst{47-40} = 71;
-  let Inst{39-36} = sel;
-  let Inst{35-32} = 8;
-  let Inst{31-24} = count;
-  let Inst{23-20} = src;
-  let Inst{19-16} = 0;
-  let Inst{15-0} = addr;
+// A literal byte (FIL's fill byte) into a register or an indexed destination.
+// The address destination is FIL itself, below.
+multiclass Blk47Lit<bits<4> sel, string name> {
+  def _R : CenturionInst40<(outs), (ins), name, "">, Blk47Count,
+           ExtSrcL<i8imm>, ExtDstR {
+    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
+    let InOperandList = !con(CountIns, SIns, DIns);
+    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
+  }
+  def _I8 : CenturionInst48<(outs), (ins), name, "">, Blk47Count,
+            ExtSrcL<i8imm>, ExtDstX8 {
+    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
+    let InOperandList = !con(CountIns, SIns, DIns);
+    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
+  }
+  def _I16 : CenturionInst56<(outs), (ins), name, "">, Blk47Count,
+             ExtSrcL<i8imm>, ExtDstX16 {
+    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
+    let InOperandList = !con(CountIns, SIns, DIns);
+    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
+  }
 }
 
-class Mem47DR<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins uimm8:$count, abs16_t1:$addr, GPR:$dst),
-        name, "$count,(${addr}),$dst"> {
-  bits<8> count;
-  bits<16> addr;
-  bits<4> dst;
-  let Inst{47-40} = 71;
-  let Inst{39-36} = sel;
-  let Inst{35-32} = 2;
-  let Inst{31-24} = count;
-  let Inst{23-8} = addr;
-  let Inst{7-4} = 0;
-  let Inst{3-0} = dst;
+// A literal byte into an address, with count-1: MVF and FIL.
+class Blk47LitD<bits<4> sel, string name>
+      : CenturionInst48<(outs), (ins), name, "">, Blk47Count, ExtSrcL<i8imm>,
+        ExtDstA {
+  let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
+  let InOperandList = !con(CountIns, SIns, DIns);
+  let AsmString = name # "\t$count," # SAsm # "," # DAsm;
 }
 
-class Mem47DD<bits<4> sel, string name>
-      : CenturionInst56<(outs), (ins uimm8:$count, abs16_t2:$addr, abs16:$addr2),
-        name, "$count,(${addr}),(${addr2})"> {
-  bits<8> count;
-  bits<16> addr;
-  bits<16> addr2;
-  let Inst{55-48} = 71;
-  let Inst{47-44} = sel;
-  let Inst{43-40} = 0;
-  let Inst{39-32} = count;
-  let Inst{31-16} = addr;
-  let Inst{15-0} = addr2;
-}
+// MVF clears Minus and Value, then sets them from the bytes it copied.
+// Fault and Link are left alone. FIL does not touch the flags. The absolute
+// FIL is the memset of a global; MVF's literal form is assembler-only.
+let Defs = MV, hasSideEffects = 0, mayLoad = 1, mayStore = 1 in
+def MVF : Blk47LitD<4, "MVF">;
+let mayStore = 1, mayLoad = 0, hasSideEffects = 0 in
+def FIL : Blk47LitD<9, "FIL">;
 
-class Mem47I8D<bits<4> sel, string name>
-      : CenturionInst56<(outs), (ins uimm8:$count, GPR:$base, simm8:$disp, abs16:$addr),
-        name, "$count,(${base}),$disp,(${addr})"> {
-  bits<8> count;
-  bits<4> base;
-  bits<8> disp;
-  bits<16> addr;
-  let Inst{55-48} = 71;
-  let Inst{47-44} = sel;
-  let Inst{43-40} = 4;
-  let Inst{39-32} = count;
-  let Inst{31} = base{3};
-  let Inst{30} = base{2};
-  let Inst{29} = base{1};
-  let Inst{28} = 0;
-  let Inst{27-24} = 0;
-  let Inst{23-16} = disp;
-  let Inst{15-0} = addr;
-}
-
-class Mem47DI8<bits<4> sel, string name>
-      : CenturionInst56<(outs), (ins uimm8:$count, abs16_t2:$addr, GPR:$base, simm8:$disp),
-        name, "$count,(${addr}),(${base}),$disp"> {
-  bits<8> count;
-  bits<16> addr;
-  bits<4> base;
-  bits<8> disp;
-  let Inst{55-48} = 71;
-  let Inst{47-44} = sel;
-  let Inst{43-40} = 1;
-  let Inst{39-32} = count;
-  let Inst{31-16} = addr;
-  let Inst{15} = base{3};
-  let Inst{14} = base{2};
-  let Inst{13} = base{1};
-  let Inst{12} = 0;
-  let Inst{11-8} = 0;
-  let Inst{7-0} = disp;
-}
-
-class Mem47I8I8<bits<4> sel, string name>
-      : CenturionInst56<(outs), (ins uimm8:$count, GPR:$base, simm8:$disp, GPR:$base2, simm8:$disp2),
-        name, "$count,(${base}),$disp,(${base2}),$disp2"> {
-  bits<8> count;
-  bits<4> base;
-  bits<8> disp;
-  bits<4> base2;
-  bits<8> disp2;
-  let Inst{55-48} = 71;
-  let Inst{47-44} = sel;
-  let Inst{43-40} = 5;
-  let Inst{39-32} = count;
-  let Inst{31} = base{3};
-  let Inst{30} = base{2};
-  let Inst{29} = base{1};
-  let Inst{28} = 0;
-  let Inst{27-24} = 0;
-  let Inst{23-16} = disp;
-  let Inst{15} = base2{3};
-  let Inst{14} = base2{2};
-  let Inst{13} = base2{1};
-  let Inst{12} = 0;
-  let Inst{11-8} = 0;
-  let Inst{7-0} = disp2;
-}
-
-class Mem47I8R<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins uimm8:$count, GPR:$base, simm8:$disp, GPR:$dst),
-        name, "$count,(${base}),$disp,$dst"> {
-  bits<8> count;
-  bits<4> base;
-  bits<8> disp;
-  bits<4> dst;
-  let Inst{47-40} = 71;
-  let Inst{39-36} = sel;
-  let Inst{35-32} = 6;
-  let Inst{31-24} = count;
-  let Inst{23} = base{3};
-  let Inst{22} = base{2};
-  let Inst{21} = base{1};
-  let Inst{20} = 0;
-  let Inst{19-16} = 0;
-  let Inst{15-8} = disp;
-  let Inst{7-4} = 0;
-  let Inst{3-0} = dst;
-}
-
-class Mem47RI8<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins uimm8:$count, GPR:$src, GPR:$base, simm8:$disp),
-        name, "$count,$src,(${base}),$disp"> {
-  bits<8> count;
-  bits<4> src;
-  bits<4> base;
-  bits<8> disp;
-  let Inst{47-40} = 71;
-  let Inst{39-36} = sel;
-  let Inst{35-32} = 9;
-  let Inst{31-24} = count;
-  let Inst{23-20} = src;
-  let Inst{19-16} = 0;
-  let Inst{15} = base{3};
-  let Inst{14} = base{2};
-  let Inst{13} = base{1};
-  let Inst{12} = 0;
-  let Inst{11-8} = 0;
-  let Inst{7-0} = disp;
-}
-
-class Mem47I16R<bits<4> sel, string name>
-      : CenturionInst56<(outs), (ins uimm8:$count, GPR:$base, simm16:$wdisp, GPR:$dst),
-        name, "$count,(${base}),(${wdisp}),$dst"> {
-  bits<8> count;
-  bits<4> base;
-  bits<16> wdisp;
-  bits<4> dst;
-  let Inst{55-48} = 71;
-  let Inst{47-44} = sel;
-  let Inst{43-40} = 6;
-  let Inst{39-32} = count;
-  let Inst{31} = base{3};
-  let Inst{30} = base{2};
-  let Inst{29} = base{1};
-  let Inst{28} = 1;
-  let Inst{27-24} = 0;
-  let Inst{23-8} = wdisp;
-  let Inst{7-4} = 0;
-  let Inst{3-0} = dst;
-}
-
-class Mem47RI16<bits<4> sel, string name>
-      : CenturionInst56<(outs), (ins uimm8:$count, GPR:$src, GPR:$base, simm16:$wdisp),
-        name, "$count,$src,(${base}),(${wdisp})"> {
-  bits<8> count;
-  bits<4> src;
-  bits<4> base;
-  bits<16> wdisp;
-  let Inst{55-48} = 71;
-  let Inst{47-44} = sel;
-  let Inst{43-40} = 9;
-  let Inst{39-32} = count;
-  let Inst{31-28} = src;
-  let Inst{27-24} = 0;
-  let Inst{23} = base{3};
-  let Inst{22} = base{2};
-  let Inst{21} = base{1};
-  let Inst{20} = 1;
-  let Inst{19-16} = 0;
-  let Inst{15-0} = wdisp;
-}
-
-class Fil47R<bits<4> sel, string name>
-      : CenturionInst40<(outs), (ins uimm8:$count, i8imm:$lit, GPR:$dst),
-        name, "$count,$lit,$dst"> {
-  bits<8> count;
-  bits<8> lit;
-  bits<4> dst;
-  let Inst{39-32} = 71;
-  let Inst{31-28} = sel;
-  let Inst{27-24} = 14;
-  let Inst{23-16} = count;
-  let Inst{15-8} = lit;
-  let Inst{7-4} = 0;
-  let Inst{3-0} = dst;
-}
-
-class Fil47I8<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins uimm8:$count, i8imm:$lit, GPR:$base, simm8:$disp),
-        name, "$count,$lit,(${base}),$disp"> {
-  bits<8> count;
-  bits<8> lit;
-  bits<4> base;
-  bits<8> disp;
-  let Inst{47-40} = 71;
-  let Inst{39-36} = sel;
-  let Inst{35-32} = 13;
-  let Inst{31-24} = count;
-  let Inst{23-16} = lit;
-  let Inst{15} = base{3};
-  let Inst{14} = base{2};
-  let Inst{13} = base{1};
-  let Inst{12} = 0;
-  let Inst{11-8} = 0;
-  let Inst{7-0} = disp;
-}
-
-class Fil47I16<bits<4> sel, string name>
-      : CenturionInst56<(outs), (ins uimm8:$count, i8imm:$lit, GPR:$base, simm16:$wdisp),
-        name, "$count,$lit,(${base}),(${wdisp})"> {
-  bits<8> count;
-  bits<8> lit;
-  bits<4> base;
-  bits<16> wdisp;
-  let Inst{55-48} = 71;
-  let Inst{47-44} = sel;
-  let Inst{43-40} = 13;
-  let Inst{39-32} = count;
-  let Inst{31-24} = lit;
-  let Inst{23} = base{3};
-  let Inst{22} = base{2};
-  let Inst{21} = base{1};
-  let Inst{20} = 1;
-  let Inst{19-16} = 0;
-  let Inst{15-0} = wdisp;
-}
-
-class Mem67RR<bits<4> sel, string name>
-      : CenturionInst24<(outs), (ins GPR:$src, GPR:$dst),
-        name, "$src,$dst"> {
-  bits<4> src;
-  bits<4> dst;
-  let Inst{23-16} = 103;
-  let Inst{15-12} = sel;
-  let Inst{11-8} = 10;
-  let Inst{7-4} = src;
-  let Inst{3-0} = dst;
-}
-
-class Mem67RD<bits<4> sel, string name>
-      : CenturionInst40<(outs), (ins GPR:$src, abs16:$addr),
-        name, "$src,(${addr})"> {
-  bits<4> src;
-  bits<16> addr;
-  let Inst{39-32} = 103;
-  let Inst{31-28} = sel;
-  let Inst{27-24} = 8;
-  let Inst{23-20} = src;
-  let Inst{19-16} = 0;
-  let Inst{15-0} = addr;
-}
-
-class Mem67DR<bits<4> sel, string name>
-      : CenturionInst40<(outs), (ins abs16_t1:$addr, GPR:$dst),
-        name, "(${addr}),$dst"> {
-  bits<16> addr;
-  bits<4> dst;
-  let Inst{39-32} = 103;
-  let Inst{31-28} = sel;
-  let Inst{27-24} = 2;
-  let Inst{23-8} = addr;
-  let Inst{7-4} = 0;
-  let Inst{3-0} = dst;
-}
-
-class Mem67DD<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins abs16_t2:$addr, abs16:$addr2),
-        name, "(${addr}),(${addr2})"> {
-  bits<16> addr;
-  bits<16> addr2;
-  let Inst{47-40} = 103;
-  let Inst{39-36} = sel;
-  let Inst{35-32} = 0;
-  let Inst{31-16} = addr;
-  let Inst{15-0} = addr2;
-}
-
-class Mem67I8R<bits<4> sel, string name>
-      : CenturionInst40<(outs), (ins GPR:$base, simm8:$disp, GPR:$dst),
-        name, "(${base}),$disp,$dst"> {
-  bits<4> base;
-  bits<8> disp;
-  bits<4> dst;
-  let Inst{39-32} = 103;
-  let Inst{31-28} = sel;
-  let Inst{27-24} = 6;
-  let Inst{23} = base{3};
-  let Inst{22} = base{2};
-  let Inst{21} = base{1};
-  let Inst{20} = 0;
-  let Inst{19-16} = 0;
-  let Inst{15-8} = disp;
-  let Inst{7-4} = 0;
-  let Inst{3-0} = dst;
-}
-
-class Mem67RI8<bits<4> sel, string name>
-      : CenturionInst40<(outs), (ins GPR:$src, GPR:$base, simm8:$disp),
-        name, "$src,(${base}),$disp"> {
-  bits<4> src;
-  bits<4> base;
-  bits<8> disp;
-  let Inst{39-32} = 103;
-  let Inst{31-28} = sel;
-  let Inst{27-24} = 9;
-  let Inst{23-20} = src;
-  let Inst{19-16} = 0;
-  let Inst{15} = base{3};
-  let Inst{14} = base{2};
-  let Inst{13} = base{1};
-  let Inst{12} = 0;
-  let Inst{11-8} = 0;
-  let Inst{7-0} = disp;
-}
-
-class Mem67I8D<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins GPR:$base, simm8:$disp, abs16:$addr),
-        name, "(${base}),$disp,(${addr})"> {
-  bits<4> base;
-  bits<8> disp;
-  bits<16> addr;
-  let Inst{47-40} = 103;
-  let Inst{39-36} = sel;
-  let Inst{35-32} = 4;
-  let Inst{31} = base{3};
-  let Inst{30} = base{2};
-  let Inst{29} = base{1};
-  let Inst{28} = 0;
-  let Inst{27-24} = 0;
-  let Inst{23-16} = disp;
-  let Inst{15-0} = addr;
-}
-
-class Mem67DI8<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins abs16_t2:$addr, GPR:$base, simm8:$disp),
-        name, "(${addr}),(${base}),$disp"> {
-  bits<16> addr;
-  bits<4> base;
-  bits<8> disp;
-  let Inst{47-40} = 103;
-  let Inst{39-36} = sel;
-  let Inst{35-32} = 1;
-  let Inst{31-16} = addr;
-  let Inst{15} = base{3};
-  let Inst{14} = base{2};
-  let Inst{13} = base{1};
-  let Inst{12} = 0;
-  let Inst{11-8} = 0;
-  let Inst{7-0} = disp;
-}
-
-class Mem67I8I8<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins GPR:$base, simm8:$disp, GPR:$base2, simm8:$disp2),
-        name, "(${base}),$disp,(${base2}),$disp2"> {
-  bits<4> base;
-  bits<8> disp;
-  bits<4> base2;
-  bits<8> disp2;
-  let Inst{47-40} = 103;
-  let Inst{39-36} = sel;
-  let Inst{35-32} = 5;
-  let Inst{31} = base{3};
-  let Inst{30} = base{2};
-  let Inst{29} = base{1};
-  let Inst{28} = 0;
-  let Inst{27-24} = 0;
-  let Inst{23-16} = disp;
-  let Inst{15} = base2{3};
-  let Inst{14} = base2{2};
-  let Inst{13} = base2{1};
-  let Inst{12} = 0;
-  let Inst{11-8} = 0;
-  let Inst{7-0} = disp2;
-}
-
-class Mem67I16R<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins GPR:$base, simm16:$wdisp, GPR:$dst),
-        name, "(${base}),(${wdisp}),$dst"> {
-  bits<4> base;
-  bits<16> wdisp;
-  bits<4> dst;
-  let Inst{47-40} = 103;
-  let Inst{39-36} = sel;
-  let Inst{35-32} = 6;
-  let Inst{31} = base{3};
-  let Inst{30} = base{2};
-  let Inst{29} = base{1};
-  let Inst{28} = 1;
-  let Inst{27-24} = 0;
-  let Inst{23-8} = wdisp;
-  let Inst{7-4} = 0;
-  let Inst{3-0} = dst;
-}
-
-class Mem67RI16<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins GPR:$src, GPR:$base, simm16:$wdisp),
-        name, "$src,(${base}),(${wdisp})"> {
-  bits<4> src;
-  bits<4> base;
-  bits<16> wdisp;
-  let Inst{47-40} = 103;
-  let Inst{39-36} = sel;
-  let Inst{35-32} = 9;
-  let Inst{31-28} = src;
-  let Inst{27-24} = 0;
-  let Inst{23} = base{3};
-  let Inst{22} = base{2};
-  let Inst{21} = base{1};
-  let Inst{20} = 1;
-  let Inst{19-16} = 0;
-  let Inst{15-0} = wdisp;
-}
-
-class Mem67I16D<bits<4> sel, string name>
-      : CenturionInst56<(outs), (ins GPR:$base, simm16:$wdisp, abs16:$addr),
-        name, "(${base}),(${wdisp}),(${addr})"> {
-  bits<4> base;
-  bits<16> wdisp;
-  bits<16> addr;
-  let Inst{55-48} = 103;
-  let Inst{47-44} = sel;
-  let Inst{43-40} = 4;
-  let Inst{39} = base{3};
-  let Inst{38} = base{2};
-  let Inst{37} = base{1};
-  let Inst{36} = 1;
-  let Inst{35-32} = 0;
-  let Inst{31-16} = wdisp;
-  let Inst{15-0} = addr;
-}
-
-class Mem67DI16<bits<4> sel, string name>
-      : CenturionInst56<(outs), (ins abs16_t3:$addr, GPR:$base, simm16:$wdisp),
-        name, "(${addr}),(${base}),(${wdisp})"> {
-  bits<16> addr;
-  bits<4> base;
-  bits<16> wdisp;
-  let Inst{55-48} = 103;
-  let Inst{47-44} = sel;
-  let Inst{43-40} = 1;
-  let Inst{39-24} = addr;
-  let Inst{23} = base{3};
-  let Inst{22} = base{2};
-  let Inst{21} = base{1};
-  let Inst{20} = 1;
-  let Inst{19-16} = 0;
-  let Inst{15-0} = wdisp;
-}
-
-class Mem67I8I16<bits<4> sel, string name>
-      : CenturionInst56<(outs), (ins GPR:$base, simm8:$disp, GPR:$base2, simm16:$wdisp2),
-        name, "(${base}),$disp,(${base2}),(${wdisp2})"> {
-  bits<4> base;
-  bits<8> disp;
-  bits<4> base2;
-  bits<16> wdisp2;
-  let Inst{55-48} = 103;
-  let Inst{47-44} = sel;
-  let Inst{43-40} = 5;
-  let Inst{39} = base{3};
-  let Inst{38} = base{2};
-  let Inst{37} = base{1};
-  let Inst{36} = 0;
-  let Inst{35-32} = 0;
-  let Inst{31-24} = disp;
-  let Inst{23} = base2{3};
-  let Inst{22} = base2{2};
-  let Inst{21} = base2{1};
-  let Inst{20} = 1;
-  let Inst{19-16} = 0;
-  let Inst{15-0} = wdisp2;
-}
-
-class Mem67I16I8<bits<4> sel, string name>
-      : CenturionInst56<(outs), (ins GPR:$base, simm16:$wdisp, GPR:$base2, simm8:$disp2),
-        name, "(${base}),(${wdisp}),(${base2}),$disp2"> {
-  bits<4> base;
-  bits<16> wdisp;
-  bits<4> base2;
-  bits<8> disp2;
-  let Inst{55-48} = 103;
-  let Inst{47-44} = sel;
-  let Inst{43-40} = 5;
-  let Inst{39} = base{3};
-  let Inst{38} = base{2};
-  let Inst{37} = base{1};
-  let Inst{36} = 1;
-  let Inst{35-32} = 0;
-  let Inst{31-16} = wdisp;
-  let Inst{15} = base2{3};
-  let Inst{14} = base2{2};
-  let Inst{13} = base2{1};
-  let Inst{12} = 0;
-  let Inst{11-8} = 0;
-  let Inst{7-0} = disp2;
-}
-
-class Fil67R<bits<4> sel, string name>
-      : CenturionInst32<(outs), (ins i8imm:$lit, GPR:$dst),
-        name, "$lit,$dst"> {
-  bits<8> lit;
-  bits<4> dst;
-  let Inst{31-24} = 103;
-  let Inst{23-20} = sel;
-  let Inst{19-16} = 14;
-  let Inst{15-8} = lit;
-  let Inst{7-4} = 0;
-  let Inst{3-0} = dst;
-}
-
-class Fil67D<bits<4> sel, string name>
-      : CenturionInst40<(outs), (ins i8imm:$lit, abs16:$addr),
-        name, "$lit,(${addr})"> {
-  bits<8> lit;
-  bits<16> addr;
-  let Inst{39-32} = 103;
-  let Inst{31-28} = sel;
-  let Inst{27-24} = 12;
-  let Inst{23-16} = lit;
-  let Inst{15-0} = addr;
-}
-
-class Fil67I8<bits<4> sel, string name>
-      : CenturionInst40<(outs), (ins i8imm:$lit, GPR:$base, simm8:$disp),
-        name, "$lit,(${base}),$disp"> {
-  bits<8> lit;
-  bits<4> base;
-  bits<8> disp;
-  let Inst{39-32} = 103;
-  let Inst{31-28} = sel;
-  let Inst{27-24} = 13;
-  let Inst{23-16} = lit;
-  let Inst{15} = base{3};
-  let Inst{14} = base{2};
-  let Inst{13} = base{1};
-  let Inst{12} = 0;
-  let Inst{11-8} = 0;
-  let Inst{7-0} = disp;
-}
-
-class Fil67I16<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins i8imm:$lit, GPR:$base, simm16:$wdisp),
-        name, "$lit,(${base}),(${wdisp})"> {
-  bits<8> lit;
-  bits<4> base;
-  bits<16> wdisp;
-  let Inst{47-40} = 103;
-  let Inst{39-36} = sel;
-  let Inst{35-32} = 13;
-  let Inst{31-24} = lit;
-  let Inst{23} = base{3};
-  let Inst{22} = base{2};
-  let Inst{21} = base{1};
-  let Inst{20} = 1;
-  let Inst{19-16} = 0;
-  let Inst{15-0} = wdisp;
-}
-
-foreach OP = [
-    OpSel<"MVF", 4, MV>,
-    OpSel<"CPF", 8, FLMV>
-] in {
+// MVF copies and CPF compares, count-1 bytes at a time. CPF only reads.
+foreach OP = [OpSel<"MVF", 4, MV>, OpSel<"CPF", 8, FLMV>] in
   let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
       hasSideEffects = 0 in
-  def OP.Name#_RR : Mem47RR<OP.Sel, OP.Name>;
-}
+  defm OP.Name : Blk47Mem<OP.Sel, OP.Name>;
+let mayLoad = 0, mayStore = 1, hasSideEffects = 0 in
+defm FIL : Blk47Lit<9, "FIL">;
 
-foreach OP = [
-    OpSel<"MVF", 4, MV>,
-    OpSel<"CPF", 8, FLMV>
-] in {
-  let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
-      hasSideEffects = 0 in
-  def OP.Name#_RD : Mem47RD<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVF", 4, MV>,
-    OpSel<"CPF", 8, FLMV>
-] in {
-  let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
-      hasSideEffects = 0 in
-  def OP.Name#_DR : Mem47DR<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVF", 4, MV>,
-    OpSel<"CPF", 8, FLMV>
-] in {
-  let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
-      hasSideEffects = 0 in
-  def OP.Name#_DD : Mem47DD<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVF", 4, MV>,
-    OpSel<"CPF", 8, FLMV>
-] in {
-  let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
-      hasSideEffects = 0 in
-  def OP.Name#_I8D : Mem47I8D<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVF", 4, MV>,
-    OpSel<"CPF", 8, FLMV>
-] in {
-  let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
-      hasSideEffects = 0 in
-  def OP.Name#_DI8 : Mem47DI8<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVF", 4, MV>,
-    OpSel<"CPF", 8, FLMV>
-] in {
-  let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
-      hasSideEffects = 0 in
-  def OP.Name#_I8I8 : Mem47I8I8<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVF", 4, MV>,
-    OpSel<"CPF", 8, FLMV>
-] in {
-  let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
-      hasSideEffects = 0 in
-  def OP.Name#_I8R : Mem47I8R<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVF", 4, MV>,
-    OpSel<"CPF", 8, FLMV>
-] in {
-  let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
-      hasSideEffects = 0 in
-  def OP.Name#_RI8 : Mem47RI8<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVF", 4, MV>,
-    OpSel<"CPF", 8, FLMV>
-] in {
-  let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
-      hasSideEffects = 0 in
-  def OP.Name#_I16R : Mem47I16R<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVF", 4, MV>,
-    OpSel<"CPF", 8, FLMV>
-] in {
-  let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
-      hasSideEffects = 0 in
-  def OP.Name#_RI16 : Mem47RI16<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"FIL", 9>
-] in {
-  let Defs = OP.Flags, mayLoad = 0, mayStore = 1, hasSideEffects = 0 in
-  def OP.Name#_R : Fil47R<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"FIL", 9>
-] in {
-  let Defs = OP.Flags, mayLoad = 0, mayStore = 1, hasSideEffects = 0 in
-  def OP.Name#_I8 : Fil47I8<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"FIL", 9>
-] in {
-  let Defs = OP.Flags, mayLoad = 0, mayStore = 1, hasSideEffects = 0 in
-  def OP.Name#_I16 : Fil47I16<OP.Sel, OP.Name>;
-}
-
-// CenREE: AL is count-1, AU is ignored, and the flags match CPF (V equal,
-// Minus if dst's first differing byte is unsigned-less than src).
-foreach OP = [
-    OpSel<"CPFR", 8, FLMV>
-] in {
-  let Uses = [rAL], Defs = OP.Flags, mayLoad = 1, mayStore = 0,
-      hasSideEffects = 0 in
-  def OP.Name#_RR : Mem67RR<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVFR", 4>,
-    OpSel<"CPFR", 8>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
-      mayStore = !ne(OP.Name, "CPFR") in
-  def OP.Name#_RD : Mem67RD<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVFR", 4>,
-    OpSel<"CPFR", 8>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
-      mayStore = !ne(OP.Name, "CPFR") in
-  def OP.Name#_DR : Mem67DR<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVFR", 4>,
-    OpSel<"CPFR", 8>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
-      mayStore = !ne(OP.Name, "CPFR") in
-  def OP.Name#_DD : Mem67DD<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVFR", 4>,
-    OpSel<"CPFR", 8>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
-      mayStore = !ne(OP.Name, "CPFR") in
-  def OP.Name#_I8R : Mem67I8R<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVFR", 4>,
-    OpSel<"CPFR", 8>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
-      mayStore = !ne(OP.Name, "CPFR") in
-  def OP.Name#_RI8 : Mem67RI8<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVFR", 4>,
-    OpSel<"CPFR", 8>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
-      mayStore = !ne(OP.Name, "CPFR") in
-  def OP.Name#_I8D : Mem67I8D<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVFR", 4>,
-    OpSel<"CPFR", 8>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
-      mayStore = !ne(OP.Name, "CPFR") in
-  def OP.Name#_DI8 : Mem67DI8<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVFR", 4>,
-    OpSel<"CPFR", 8>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
-      mayStore = !ne(OP.Name, "CPFR") in
-  def OP.Name#_I8I8 : Mem67I8I8<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVFR", 4>,
-    OpSel<"CPFR", 8>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
-      mayStore = !ne(OP.Name, "CPFR") in
-  def OP.Name#_I16R : Mem67I16R<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVFR", 4>,
-    OpSel<"CPFR", 8>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
-      mayStore = !ne(OP.Name, "CPFR") in
-  def OP.Name#_RI16 : Mem67RI16<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVFR", 4>,
-    OpSel<"CPFR", 8>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
-      mayStore = !ne(OP.Name, "CPFR") in
-  def OP.Name#_I16D : Mem67I16D<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVFR", 4>,
-    OpSel<"CPFR", 8>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
-      mayStore = !ne(OP.Name, "CPFR") in
-  def OP.Name#_DI16 : Mem67DI16<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVFR", 4>,
-    OpSel<"CPFR", 8>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
-      mayStore = !ne(OP.Name, "CPFR") in
-  def OP.Name#_I8I16 : Mem67I8I16<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"MVFR", 4>,
-    OpSel<"CPFR", 8>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
-      mayStore = !ne(OP.Name, "CPFR") in
-  def OP.Name#_I16I8 : Mem67I16I8<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"FILR", 9>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
-      mayStore = !ne(OP.Name, "CPFR") in
-  def OP.Name#_R : Fil67R<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"FILR", 9>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
-      mayStore = !ne(OP.Name, "CPFR") in
-  def OP.Name#_D : Fil67D<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"FILR", 9>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
-      mayStore = !ne(OP.Name, "CPFR") in
-  def OP.Name#_I8 : Fil67I8<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"FILR", 9>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 0, mayLoad = !ne(OP.Name, "FILR"),
-      mayStore = !ne(OP.Name, "CPFR") in
-  def OP.Name#_I16 : Fil67I16<OP.Sel, OP.Name>;
-}
+// 0x67 takes the length in AL. MVFR copies, CPFR compares (reading only),
+// and FILR fills.
+let Uses = [rAL], Defs = MV, mayLoad = 1, mayStore = 1, hasSideEffects = 0 in
+def MVFR : ExtRR<0x67, 4, "MVFR">;
+let Uses = [rAL], Defs = FLMV, mayLoad = 1, mayStore = 0,
+    hasSideEffects = 0 in
+def CPFR_RR : ExtRR<0x67, 8, "CPFR">;
+foreach OP = [OpSel<"MVFR", 4>, OpSel<"CPFR", 8>] in
+  let hasSideEffects = 0, mayLoad = 1, mayStore = !ne(OP.Name, "CPFR") in
+  defm OP.Name : ExtMem<0x67, OP.Sel, OP.Name>;
+let hasSideEffects = 0, mayLoad = 0, mayStore = 1 in
+defm FILR_ : ExtLit<0x67, 9, "FILR", i8imm>;
 
 //===----------------------------------------------------------------------===//
 // Bignum
@@ -2260,7 +1679,7 @@ foreach OP = [
 //                 2 register  one byte, source in the high nibble and
 //                             destination in the low one. Two register
 //                             operands share that byte.                    (R)
-//                 3 literal   inline bytes, source only. See BN6Lit*.
+//                 3 literal   inline bytes, source only. See BNLit.
 //   The tails follow the prefix, source first. Selectors 0-8 compute
 //   Dest := Dest op Src. CFB (9) swaps the operand order.
 //
@@ -2556,671 +1975,68 @@ def getCPU6BignumEntryBySelMode : SearchIndex {
   let Key = ["Sel", "Mode"];
 }
 
-class BN6LitD<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins uimm4:$k, i8imm:$lit, abs16:$addr),
-        name, "$k,$lit,(${addr})"> {
-  bits<4> k;
-  bits<8> lit;
-  bits<16> addr;
-  let Inst{47-40} = 70;
-  let Inst{39-36} = 0;
-  let Inst{35-32} = k;
-  let Inst{31-28} = sel;
-  let Inst{27-24} = 12;
-  let Inst{23-16} = lit;
-  let Inst{15-0} = addr;
-}
-
-class BN6LitI8<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins uimm4:$k, i8imm:$lit, GPR:$base, simm8:$disp),
-        name, "$k,$lit,(${base}),$disp"> {
-  bits<4> k;
-  bits<8> lit;
-  bits<4> base;
-  bits<8> disp;
-  let Inst{47-40} = 70;
-  let Inst{39-36} = 0;
-  let Inst{35-32} = k;
-  let Inst{31-28} = sel;
-  let Inst{27-24} = 13;
-  let Inst{23-16} = lit;
-  let Inst{15} = base{3};
-  let Inst{14} = base{2};
-  let Inst{13} = base{1};
-  let Inst{12} = 0;
-  let Inst{11-8} = 0;
-  let Inst{7-0} = disp;
-}
-
-class BN6LitR<bits<4> sel, string name>
-      : CenturionInst40<(outs), (ins uimm4:$k, i8imm:$lit, GPR:$dst),
-        name, "$k,$lit,$dst"> {
-  bits<4> k;
-  bits<8> lit;
-  bits<4> dst;
-  let Inst{39-32} = 70;
-  let Inst{31-28} = 0;
-  let Inst{27-24} = k;
-  let Inst{23-20} = sel;
-  let Inst{19-16} = 14;
-  let Inst{15-8} = lit;
-  let Inst{7-4} = 0;
-  let Inst{3-0} = dst;
-}
-
-class BN6LitI16<bits<4> sel, string name>
-      : CenturionInst56<(outs), (ins uimm4:$k, i8imm:$lit, GPR:$base, simm16:$wdisp),
-        name, "$k,$lit,(${base}),(${wdisp})"> {
-  bits<4> k;
-  bits<8> lit;
-  bits<4> base;
-  bits<16> wdisp;
-  let Inst{55-48} = 70;
-  let Inst{47-44} = 0;
-  let Inst{43-40} = k;
-  let Inst{39-36} = sel;
-  let Inst{35-32} = 13;
-  let Inst{31-24} = lit;
-  let Inst{23} = base{3};
-  let Inst{22} = base{2};
-  let Inst{21} = base{1};
-  let Inst{20} = 1;
-  let Inst{19-16} = 0;
-  let Inst{15-0} = wdisp;
-}
-
 // Literal source (mode 3, one inline byte) into each destination mode.
 // CenREE sign-extends that byte and adds it at the low byte: 0xFF into a
 // zero i32 is -1, and 0x000000FF + 1 carries to 0x100. The address word is
 // the last two bytes, so its relocation is abs16 (tail 0). A number still
 // assembles: BNA 1,255,(613).
-foreach OP = BigOps in {
-  let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "BNC"),
-      hasSideEffects = 0,
-      Uses = !if(!eq(OP.Name, "DRM"), [rA], []<Register>) in {
-    def OP.Name#_LitD : BN6LitD<OP.Sel, OP.Name>;
-    def OP.Name#_LitI8 : BN6LitI8<OP.Sel, OP.Name>;
-    def OP.Name#_LitR : BN6LitR<OP.Sel, OP.Name>;
-    def OP.Name#_LitI16 : BN6LitI16<OP.Sel, OP.Name>;
+class BNLitLen {
+  bits<8> Op = 0x46;
+  bits<4> k;
+  dag KIns = (ins uimm4:$k);
+}
+// The lengths byte (source length 0, destination k), the selector and modes,
+// the literal, then the destination.
+multiclass BNLit<bits<4> sel, string name> {
+  def _LitD : CenturionInst48<(outs), (ins), name, "">, BNLitLen,
+              ExtSrcL<i8imm>, ExtDstA {
+    let Inst = {Op, 0b0000, k, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(KIns, SIns, DIns);
+    let AsmString = name # "\t$k," # SAsm # "," # DAsm;
+  }
+  def _LitI8 : CenturionInst48<(outs), (ins), name, "">, BNLitLen,
+               ExtSrcL<i8imm>, ExtDstX8 {
+    let Inst = {Op, 0b0000, k, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(KIns, SIns, DIns);
+    let AsmString = name # "\t$k," # SAsm # "," # DAsm;
+  }
+  def _LitR : CenturionInst40<(outs), (ins), name, "">, BNLitLen,
+              ExtSrcL<i8imm>, ExtDstR {
+    let Inst = {Op, 0b0000, k, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(KIns, SIns, DIns);
+    let AsmString = name # "\t$k," # SAsm # "," # DAsm;
+  }
+  def _LitI16 : CenturionInst56<(outs), (ins), name, "">, BNLitLen,
+                ExtSrcL<i8imm>, ExtDstX16 {
+    let Inst = {Op, 0b0000, k, sel, SMode, DMode, STail, DTail};
+    let InOperandList = !con(KIns, SIns, DIns);
+    let AsmString = name # "\t$k," # SAsm # "," # DAsm;
   }
 }
+foreach OP = BigOps in
+  let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "BNC"),
+      hasSideEffects = 0,
+      Uses = !if(!eq(OP.Name, "DRM"), [rA], []<Register>) in
+  defm OP.Name : BNLit<OP.Sel, OP.Name>;
 
 //===----------------------------------------------------------------------===//
 // Page table
 //===----------------------------------------------------------------------===//
 
-//---------- CPU6 2E instructions-----//
-// Instruction: <|  opcode   |  sel | M | N |>
-//               |  byte 1   |     byte 2   | 
-// opcode: 1 byte
-// sel: byte 2 high nibble
-// M and N: byte 2 low nibble, 2 bits each
+// 0x2E page-table ops, on the extended-mode operands (see Block move): the
+// wiki form is `2E ssssmmnn`, and load7 uses both 5-byte and 6-byte tails
+// (`2e 1c 78 80 d3`, `2e 30 a1 fc a0 fb`). They change the MMU's page map,
+// and each moves map entries to or from memory; which way FLM and MFM go is
+// not characterized, so every form is marked as both loading and storing.
+// The literal-source forms are the _M3 ones.
 
-// 0x2E page-table ops. They change the MMU's page map, and each moves map
-// entries to or from memory; which way FLM and MFM go is not characterized,
-// so every form is marked as both loading and storing.
-// The wiki form is `2E ssssmmnn`
-// and load7 uses both 5-byte and 6-byte tails (`2e 1c 78 80 d3`,
-// `2e 30 a1 fc a0 fb`). The mode bits change the tail width.
-
-class PageM3D<bits<4> sel, string name>
-      : CenturionInst40<(outs), (ins uimm8:$imm, abs16:$addr),
-        name, "$imm,(${addr})"> {
-  bits<8> imm;
-  bits<16> addr;
-  let Inst{39-32} = 46;
-  let Inst{31-28} = sel;
-  let Inst{27-24} = 12;
-  let Inst{23-16} = imm;
-  let Inst{15-0} = addr;
-}
-
-class PageM3R<bits<4> sel, string name>
-      : CenturionInst32<(outs), (ins uimm8:$imm, GPR:$dst),
-        name, "$imm,$dst"> {
-  bits<8> imm;
-  bits<4> dst;
-  let Inst{31-24} = 46;
-  let Inst{23-20} = sel;
-  let Inst{19-16} = 14;
-  let Inst{15-8} = imm;
-  let Inst{7-4} = 0;
-  let Inst{3-0} = dst;
-}
-
-class PageM3I8<bits<4> sel, string name>
-      : CenturionInst40<(outs), (ins uimm8:$imm, GPR:$base, simm8:$disp),
-        name, "$imm,(${base}),$disp"> {
-  bits<8> imm;
-  bits<4> base;
-  bits<8> disp;
-  let Inst{39-32} = 46;
-  let Inst{31-28} = sel;
-  let Inst{27-24} = 13;
-  let Inst{23-16} = imm;
-  let Inst{15} = base{3};
-  let Inst{14} = base{2};
-  let Inst{13} = base{1};
-  let Inst{12} = 0;
-  let Inst{11-8} = 0;
-  let Inst{7-0} = disp;
-}
-
-class PageM3I16<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins uimm8:$imm, GPR:$base, simm16:$wdisp),
-        name, "$imm,(${base}),(${wdisp})"> {
-  bits<8> imm;
-  bits<4> base;
-  bits<16> wdisp;
-  let Inst{47-40} = 46;
-  let Inst{39-36} = sel;
-  let Inst{35-32} = 13;
-  let Inst{31-24} = imm;
-  let Inst{23} = base{3};
-  let Inst{22} = base{2};
-  let Inst{21} = base{1};
-  let Inst{20} = 1;
-  let Inst{19-16} = 0;
-  let Inst{15-0} = wdisp;
-}
-
-class PageDD<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins abs16_t2:$addr, abs16:$addr2),
-        name, "(${addr}),(${addr2})"> {
-  bits<16> addr;
-  bits<16> addr2;
-  let Inst{47-40} = 46;
-  let Inst{39-36} = sel;
-  let Inst{35-32} = 0;
-  let Inst{31-16} = addr;
-  let Inst{15-0} = addr2;
-}
-
-class PageDR<bits<4> sel, string name>
-      : CenturionInst40<(outs), (ins abs16_t1:$addr, GPR:$dst),
-        name, "(${addr}),$dst"> {
-  bits<16> addr;
-  bits<4> dst;
-  let Inst{39-32} = 46;
-  let Inst{31-28} = sel;
-  let Inst{27-24} = 2;
-  let Inst{23-8} = addr;
-  let Inst{7-4} = 0;
-  let Inst{3-0} = dst;
-}
-
-class PageDI8<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins abs16_t2:$addr, GPR:$base, simm8:$disp),
-        name, "(${addr}),(${base}),$disp"> {
-  bits<16> addr;
-  bits<4> base;
-  bits<8> disp;
-  let Inst{47-40} = 46;
-  let Inst{39-36} = sel;
-  let Inst{35-32} = 1;
-  let Inst{31-16} = addr;
-  let Inst{15} = base{3};
-  let Inst{14} = base{2};
-  let Inst{13} = base{1};
-  let Inst{12} = 0;
-  let Inst{11-8} = 0;
-  let Inst{7-0} = disp;
-}
-
-class PageDI16<bits<4> sel, string name>
-      : CenturionInst56<(outs), (ins abs16_t3:$addr, GPR:$base, simm16:$wdisp),
-        name, "(${addr}),(${base}),(${wdisp})"> {
-  bits<16> addr;
-  bits<4> base;
-  bits<16> wdisp;
-  let Inst{55-48} = 46;
-  let Inst{47-44} = sel;
-  let Inst{43-40} = 1;
-  let Inst{39-24} = addr;
-  let Inst{23} = base{3};
-  let Inst{22} = base{2};
-  let Inst{21} = base{1};
-  let Inst{20} = 1;
-  let Inst{19-16} = 0;
-  let Inst{15-0} = wdisp;
-}
-
-class PageRD<bits<4> sel, string name>
-      : CenturionInst40<(outs), (ins GPR:$src, abs16:$addr),
-        name, "$src,(${addr})"> {
-  bits<4> src;
-  bits<16> addr;
-  let Inst{39-32} = 46;
-  let Inst{31-28} = sel;
-  let Inst{27-24} = 8;
-  let Inst{23-20} = src;
-  let Inst{19-16} = 0;
-  let Inst{15-0} = addr;
-}
-
-class PageRR<bits<4> sel, string name>
-      : CenturionInst24<(outs), (ins GPR:$src, GPR:$dst),
-        name, "$src,$dst"> {
-  bits<4> src;
-  bits<4> dst;
-  let Inst{23-16} = 46;
-  let Inst{15-12} = sel;
-  let Inst{11-8} = 10;
-  let Inst{7-4} = src;
-  let Inst{3-0} = dst;
-}
-
-class PageRI8<bits<4> sel, string name>
-      : CenturionInst40<(outs), (ins GPR:$src, GPR:$base, simm8:$disp),
-        name, "$src,(${base}),$disp"> {
-  bits<4> src;
-  bits<4> base;
-  bits<8> disp;
-  let Inst{39-32} = 46;
-  let Inst{31-28} = sel;
-  let Inst{27-24} = 9;
-  let Inst{23-20} = src;
-  let Inst{19-16} = 0;
-  let Inst{15} = base{3};
-  let Inst{14} = base{2};
-  let Inst{13} = base{1};
-  let Inst{12} = 0;
-  let Inst{11-8} = 0;
-  let Inst{7-0} = disp;
-}
-
-class PageRI16<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins GPR:$src, GPR:$base, simm16:$wdisp),
-        name, "$src,(${base}),(${wdisp})"> {
-  bits<4> src;
-  bits<4> base;
-  bits<16> wdisp;
-  let Inst{47-40} = 46;
-  let Inst{39-36} = sel;
-  let Inst{35-32} = 9;
-  let Inst{31-28} = src;
-  let Inst{27-24} = 0;
-  let Inst{23} = base{3};
-  let Inst{22} = base{2};
-  let Inst{21} = base{1};
-  let Inst{20} = 1;
-  let Inst{19-16} = 0;
-  let Inst{15-0} = wdisp;
-}
-
-class PageI8D<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins GPR:$base, simm8:$disp, abs16:$addr),
-        name, "(${base}),$disp,(${addr})"> {
-  bits<4> base;
-  bits<8> disp;
-  bits<16> addr;
-  let Inst{47-40} = 46;
-  let Inst{39-36} = sel;
-  let Inst{35-32} = 4;
-  let Inst{31} = base{3};
-  let Inst{30} = base{2};
-  let Inst{29} = base{1};
-  let Inst{28} = 0;
-  let Inst{27-24} = 0;
-  let Inst{23-16} = disp;
-  let Inst{15-0} = addr;
-}
-
-class PageI8R<bits<4> sel, string name>
-      : CenturionInst40<(outs), (ins GPR:$base, simm8:$disp, GPR:$dst),
-        name, "(${base}),$disp,$dst"> {
-  bits<4> base;
-  bits<8> disp;
-  bits<4> dst;
-  let Inst{39-32} = 46;
-  let Inst{31-28} = sel;
-  let Inst{27-24} = 6;
-  let Inst{23} = base{3};
-  let Inst{22} = base{2};
-  let Inst{21} = base{1};
-  let Inst{20} = 0;
-  let Inst{19-16} = 0;
-  let Inst{15-8} = disp;
-  let Inst{7-4} = 0;
-  let Inst{3-0} = dst;
-}
-
-class PageI8I8<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins GPR:$base, simm8:$disp, GPR:$base2, simm8:$disp2),
-        name, "(${base}),$disp,(${base2}),$disp2"> {
-  bits<4> base;
-  bits<8> disp;
-  bits<4> base2;
-  bits<8> disp2;
-  let Inst{47-40} = 46;
-  let Inst{39-36} = sel;
-  let Inst{35-32} = 5;
-  let Inst{31} = base{3};
-  let Inst{30} = base{2};
-  let Inst{29} = base{1};
-  let Inst{28} = 0;
-  let Inst{27-24} = 0;
-  let Inst{23-16} = disp;
-  let Inst{15} = base2{3};
-  let Inst{14} = base2{2};
-  let Inst{13} = base2{1};
-  let Inst{12} = 0;
-  let Inst{11-8} = 0;
-  let Inst{7-0} = disp2;
-}
-
-class PageI8I16<bits<4> sel, string name>
-      : CenturionInst56<(outs), (ins GPR:$base, simm8:$disp, GPR:$base2, simm16:$wdisp2),
-        name, "(${base}),$disp,(${base2}),(${wdisp2})"> {
-  bits<4> base;
-  bits<8> disp;
-  bits<4> base2;
-  bits<16> wdisp2;
-  let Inst{55-48} = 46;
-  let Inst{47-44} = sel;
-  let Inst{43-40} = 5;
-  let Inst{39} = base{3};
-  let Inst{38} = base{2};
-  let Inst{37} = base{1};
-  let Inst{36} = 0;
-  let Inst{35-32} = 0;
-  let Inst{31-24} = disp;
-  let Inst{23} = base2{3};
-  let Inst{22} = base2{2};
-  let Inst{21} = base2{1};
-  let Inst{20} = 1;
-  let Inst{19-16} = 0;
-  let Inst{15-0} = wdisp2;
-}
-
-class PageI16D<bits<4> sel, string name>
-      : CenturionInst56<(outs), (ins GPR:$base, simm16:$wdisp, abs16:$addr),
-        name, "(${base}),(${wdisp}),(${addr})"> {
-  bits<4> base;
-  bits<16> wdisp;
-  bits<16> addr;
-  let Inst{55-48} = 46;
-  let Inst{47-44} = sel;
-  let Inst{43-40} = 4;
-  let Inst{39} = base{3};
-  let Inst{38} = base{2};
-  let Inst{37} = base{1};
-  let Inst{36} = 1;
-  let Inst{35-32} = 0;
-  let Inst{31-16} = wdisp;
-  let Inst{15-0} = addr;
-}
-
-class PageI16R<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins GPR:$base, simm16:$wdisp, GPR:$dst),
-        name, "(${base}),(${wdisp}),$dst"> {
-  bits<4> base;
-  bits<16> wdisp;
-  bits<4> dst;
-  let Inst{47-40} = 46;
-  let Inst{39-36} = sel;
-  let Inst{35-32} = 6;
-  let Inst{31} = base{3};
-  let Inst{30} = base{2};
-  let Inst{29} = base{1};
-  let Inst{28} = 1;
-  let Inst{27-24} = 0;
-  let Inst{23-8} = wdisp;
-  let Inst{7-4} = 0;
-  let Inst{3-0} = dst;
-}
-
-class PageI16I8<bits<4> sel, string name>
-      : CenturionInst56<(outs), (ins GPR:$base, simm16:$wdisp, GPR:$base2, simm8:$disp2),
-        name, "(${base}),(${wdisp}),(${base2}),$disp2"> {
-  bits<4> base;
-  bits<16> wdisp;
-  bits<4> base2;
-  bits<8> disp2;
-  let Inst{55-48} = 46;
-  let Inst{47-44} = sel;
-  let Inst{43-40} = 5;
-  let Inst{39} = base{3};
-  let Inst{38} = base{2};
-  let Inst{37} = base{1};
-  let Inst{36} = 1;
-  let Inst{35-32} = 0;
-  let Inst{31-16} = wdisp;
-  let Inst{15} = base2{3};
-  let Inst{14} = base2{2};
-  let Inst{13} = base2{1};
-  let Inst{12} = 0;
-  let Inst{11-8} = 0;
-  let Inst{7-0} = disp2;
-}
-
-foreach OP = [
-    OpSel<"LDM", 0>,
-    OpSel<"STM", 1>,
-    OpSel<"LSM", 2>,
-    OpSel<"SSM", 3>,
-    OpSel<"FLM", 4>,
-    OpSel<"MFM", 5>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
-  def OP.Name#_M3D : PageM3D<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"LDM", 0>,
-    OpSel<"STM", 1>,
-    OpSel<"LSM", 2>,
-    OpSel<"SSM", 3>,
-    OpSel<"FLM", 4>,
-    OpSel<"MFM", 5>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
-  def OP.Name#_M3R : PageM3R<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"LDM", 0>,
-    OpSel<"STM", 1>,
-    OpSel<"LSM", 2>,
-    OpSel<"SSM", 3>,
-    OpSel<"FLM", 4>,
-    OpSel<"MFM", 5>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
-  def OP.Name#_M3I8 : PageM3I8<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"LDM", 0>,
-    OpSel<"STM", 1>,
-    OpSel<"LSM", 2>,
-    OpSel<"SSM", 3>,
-    OpSel<"FLM", 4>,
-    OpSel<"MFM", 5>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
-  def OP.Name#_M3I16 : PageM3I16<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"LDM", 0>,
-    OpSel<"STM", 1>,
-    OpSel<"LSM", 2>,
-    OpSel<"SSM", 3>,
-    OpSel<"FLM", 4>,
-    OpSel<"MFM", 5>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
-  def OP.Name#_DD : PageDD<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"LDM", 0>,
-    OpSel<"STM", 1>,
-    OpSel<"LSM", 2>,
-    OpSel<"SSM", 3>,
-    OpSel<"FLM", 4>,
-    OpSel<"MFM", 5>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
-  def OP.Name#_DR : PageDR<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"LDM", 0>,
-    OpSel<"STM", 1>,
-    OpSel<"LSM", 2>,
-    OpSel<"SSM", 3>,
-    OpSel<"FLM", 4>,
-    OpSel<"MFM", 5>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
-  def OP.Name#_DI8 : PageDI8<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"LDM", 0>,
-    OpSel<"STM", 1>,
-    OpSel<"LSM", 2>,
-    OpSel<"SSM", 3>,
-    OpSel<"FLM", 4>,
-    OpSel<"MFM", 5>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
-  def OP.Name#_DI16 : PageDI16<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"LDM", 0>,
-    OpSel<"STM", 1>,
-    OpSel<"LSM", 2>,
-    OpSel<"SSM", 3>,
-    OpSel<"FLM", 4>,
-    OpSel<"MFM", 5>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
-  def OP.Name#_RD : PageRD<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"LDM", 0>,
-    OpSel<"STM", 1>,
-    OpSel<"LSM", 2>,
-    OpSel<"SSM", 3>,
-    OpSel<"FLM", 4>,
-    OpSel<"MFM", 5>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
-  def OP.Name#_RR : PageRR<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"LDM", 0>,
-    OpSel<"STM", 1>,
-    OpSel<"LSM", 2>,
-    OpSel<"SSM", 3>,
-    OpSel<"FLM", 4>,
-    OpSel<"MFM", 5>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
-  def OP.Name#_RI8 : PageRI8<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"LDM", 0>,
-    OpSel<"STM", 1>,
-    OpSel<"LSM", 2>,
-    OpSel<"SSM", 3>,
-    OpSel<"FLM", 4>,
-    OpSel<"MFM", 5>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
-  def OP.Name#_RI16 : PageRI16<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"LDM", 0>,
-    OpSel<"STM", 1>,
-    OpSel<"LSM", 2>,
-    OpSel<"SSM", 3>,
-    OpSel<"FLM", 4>,
-    OpSel<"MFM", 5>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
-  def OP.Name#_I8D : PageI8D<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"LDM", 0>,
-    OpSel<"STM", 1>,
-    OpSel<"LSM", 2>,
-    OpSel<"SSM", 3>,
-    OpSel<"FLM", 4>,
-    OpSel<"MFM", 5>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
-  def OP.Name#_I8R : PageI8R<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"LDM", 0>,
-    OpSel<"STM", 1>,
-    OpSel<"LSM", 2>,
-    OpSel<"SSM", 3>,
-    OpSel<"FLM", 4>,
-    OpSel<"MFM", 5>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
-  def OP.Name#_I8I8 : PageI8I8<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"LDM", 0>,
-    OpSel<"STM", 1>,
-    OpSel<"LSM", 2>,
-    OpSel<"SSM", 3>,
-    OpSel<"FLM", 4>,
-    OpSel<"MFM", 5>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
-  def OP.Name#_I8I16 : PageI8I16<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"LDM", 0>,
-    OpSel<"STM", 1>,
-    OpSel<"LSM", 2>,
-    OpSel<"SSM", 3>,
-    OpSel<"FLM", 4>,
-    OpSel<"MFM", 5>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
-  def OP.Name#_I16D : PageI16D<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"LDM", 0>,
-    OpSel<"STM", 1>,
-    OpSel<"LSM", 2>,
-    OpSel<"SSM", 3>,
-    OpSel<"FLM", 4>,
-    OpSel<"MFM", 5>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
-  def OP.Name#_I16R : PageI16R<OP.Sel, OP.Name>;
-}
-
-foreach OP = [
-    OpSel<"LDM", 0>,
-    OpSel<"STM", 1>,
-    OpSel<"LSM", 2>,
-    OpSel<"SSM", 3>,
-    OpSel<"FLM", 4>,
-    OpSel<"MFM", 5>
-] in {
-  let Defs = OP.Flags, hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
-  def OP.Name#_I16I8 : PageI16I8<OP.Sel, OP.Name>;
-}
+foreach OP = [OpSel<"LDM", 0>, OpSel<"STM", 1>, OpSel<"LSM", 2>,
+              OpSel<"SSM", 3>, OpSel<"FLM", 4>, OpSel<"MFM", 5>] in
+  let hasSideEffects = 1, mayLoad = 1, mayStore = 1 in {
+    defm OP.Name : ExtMem<0x2E, OP.Sel, OP.Name>;
+    def OP.Name # "_RR" : ExtRR<0x2E, OP.Sel, OP.Name>;
+    defm OP.Name # "_M3" : ExtLit<0x2E, OP.Sel, OP.Name, uimm8>;
+  }
 
 //===----------------------------------------------------------------------===//
 // DMA

@@ -13,84 +13,84 @@
 # CHECK-NEXT: [[#%.8x,COUNTMEM32+2]]: R_CPU6_16 s_CountMem32
   INR (s_CountMem32),0
 
-# Mem67RD
-# CHECK:      [[#%x,MEM67RD:]]: {{.*}}MVFR
-# CHECK-NEXT: [[#%.8x,MEM67RD+3]]: R_CPU6_16 s_Mem67RD
-  MVFR B,(s_Mem67RD)
+# MVFR_RD
+# CHECK:      [[#%x,MVFR_RD:]]: {{.*}}MVFR
+# CHECK-NEXT: [[#%.8x,MVFR_RD+3]]: R_CPU6_16 s_MVFR_RD
+  MVFR B,(s_MVFR_RD)
 
-# Mem67DR
-# CHECK:      [[#%x,MEM67DR:]]: {{.*}}MVFR
-# CHECK-NEXT: [[#%.8x,MEM67DR+2]]: R_CPU6_16 s_Mem67DR
-  MVFR (s_Mem67DR),A
+# MVFR_DR
+# CHECK:      [[#%x,MVFR_DR:]]: {{.*}}MVFR
+# CHECK-NEXT: [[#%.8x,MVFR_DR+2]]: R_CPU6_16 s_MVFR_DR
+  MVFR (s_MVFR_DR),A
 
-# Mem67DD
-# CHECK:      [[#%x,MEM67DD:]]: {{.*}}MVFR
-# CHECK-NEXT: [[#%.8x,MEM67DD+2]]: R_CPU6_16 s_Mem67DD
-# CHECK-NEXT: [[#%.8x,MEM67DD+4]]: R_CPU6_16 t_Mem67DD
-  MVFR (s_Mem67DD),(t_Mem67DD)
+# MVFR_DD
+# CHECK:      [[#%x,MVFR_DD:]]: {{.*}}MVFR
+# CHECK-NEXT: [[#%.8x,MVFR_DD+2]]: R_CPU6_16 s_MVFR_DD
+# CHECK-NEXT: [[#%.8x,MVFR_DD+4]]: R_CPU6_16 t_MVFR_DD
+  MVFR (s_MVFR_DD),(t_MVFR_DD)
 
-# Mem67I8D
-# CHECK:      [[#%x,MEM67I8D:]]: {{.*}}MVFR
-# CHECK-NEXT: [[#%.8x,MEM67I8D+4]]: R_CPU6_16 s_Mem67I8D
-  MVFR (X),5,(s_Mem67I8D)
+# MVFR_I8D
+# CHECK:      [[#%x,MVFR_I8D:]]: {{.*}}MVFR
+# CHECK-NEXT: [[#%.8x,MVFR_I8D+4]]: R_CPU6_16 s_MVFR_I8D
+  MVFR (X),5,(s_MVFR_I8D)
 
-# Mem67DI8
-# CHECK:      [[#%x,MEM67DI8:]]: {{.*}}MVFR
-# CHECK-NEXT: [[#%.8x,MEM67DI8+2]]: R_CPU6_16 s_Mem67DI8
-  MVFR (s_Mem67DI8),(X),5
+# MVFR_DI8
+# CHECK:      [[#%x,MVFR_DI8:]]: {{.*}}MVFR
+# CHECK-NEXT: [[#%.8x,MVFR_DI8+2]]: R_CPU6_16 s_MVFR_DI8
+  MVFR (s_MVFR_DI8),(X),5
 
-# Mem67I16D
-# CHECK:      [[#%x,MEM67I16D:]]: {{.*}}MVFR
-# CHECK-NEXT: [[#%.8x,MEM67I16D+5]]: R_CPU6_16 s_Mem67I16D
-  MVFR (X),(28),(s_Mem67I16D)
+# MVFR_I16D
+# CHECK:      [[#%x,MVFR_I16D:]]: {{.*}}MVFR
+# CHECK-NEXT: [[#%.8x,MVFR_I16D+5]]: R_CPU6_16 s_MVFR_I16D
+  MVFR (X),(28),(s_MVFR_I16D)
 
-# Mem67DI16
-# CHECK:      [[#%x,MEM67DI16:]]: {{.*}}MVFR
-# CHECK-NEXT: [[#%.8x,MEM67DI16+2]]: R_CPU6_16 s_Mem67DI16
-  MVFR (s_Mem67DI16),(X),(28)
+# MVFR_DI16
+# CHECK:      [[#%x,MVFR_DI16:]]: {{.*}}MVFR
+# CHECK-NEXT: [[#%.8x,MVFR_DI16+2]]: R_CPU6_16 s_MVFR_DI16
+  MVFR (s_MVFR_DI16),(X),(28)
 
-# Fil67D
-# CHECK:      [[#%x,FIL67D:]]: {{.*}}FILR
-# CHECK-NEXT: [[#%.8x,FIL67D+3]]: R_CPU6_16 s_Fil67D
-  FILR 0,(s_Fil67D)
+# FILR_D
+# CHECK:      [[#%x,FILR_D:]]: {{.*}}FILR
+# CHECK-NEXT: [[#%.8x,FILR_D+3]]: R_CPU6_16 s_FILR_D
+  FILR 0,(s_FILR_D)
 
-# PageM3D
-# CHECK:      [[#%x,PAGEM3D:]]: {{.*}}LDM
-# CHECK-NEXT: [[#%.8x,PAGEM3D+3]]: R_CPU6_16 s_PageM3D
-  LDM 120,(s_PageM3D)
+# LDM_M3D
+# CHECK:      [[#%x,LDM_M3D:]]: {{.*}}LDM
+# CHECK-NEXT: [[#%.8x,LDM_M3D+3]]: R_CPU6_16 s_LDM_M3D
+  LDM 120,(s_LDM_M3D)
 
-# PageDD
-# CHECK:      [[#%x,PAGEDD:]]: {{.*}}LDM
-# CHECK-NEXT: [[#%.8x,PAGEDD+2]]: R_CPU6_16 s_PageDD
-# CHECK-NEXT: [[#%.8x,PAGEDD+4]]: R_CPU6_16 t_PageDD
-  LDM (s_PageDD),(t_PageDD)
+# LDM_DD
+# CHECK:      [[#%x,LDM_DD:]]: {{.*}}LDM
+# CHECK-NEXT: [[#%.8x,LDM_DD+2]]: R_CPU6_16 s_LDM_DD
+# CHECK-NEXT: [[#%.8x,LDM_DD+4]]: R_CPU6_16 t_LDM_DD
+  LDM (s_LDM_DD),(t_LDM_DD)
 
-# PageDR
-# CHECK:      [[#%x,PAGEDR:]]: {{.*}}LDM
-# CHECK-NEXT: [[#%.8x,PAGEDR+2]]: R_CPU6_16 s_PageDR
-  LDM (s_PageDR),A
+# LDM_DR
+# CHECK:      [[#%x,LDM_DR:]]: {{.*}}LDM
+# CHECK-NEXT: [[#%.8x,LDM_DR+2]]: R_CPU6_16 s_LDM_DR
+  LDM (s_LDM_DR),A
 
-# PageDI8
-# CHECK:      [[#%x,PAGEDI8:]]: {{.*}}LDM
-# CHECK-NEXT: [[#%.8x,PAGEDI8+2]]: R_CPU6_16 s_PageDI8
-  LDM (s_PageDI8),(X),5
+# LDM_DI8
+# CHECK:      [[#%x,LDM_DI8:]]: {{.*}}LDM
+# CHECK-NEXT: [[#%.8x,LDM_DI8+2]]: R_CPU6_16 s_LDM_DI8
+  LDM (s_LDM_DI8),(X),5
 
-# PageDI16
-# CHECK:      [[#%x,PAGEDI16:]]: {{.*}}LDM
-# CHECK-NEXT: [[#%.8x,PAGEDI16+2]]: R_CPU6_16 s_PageDI16
-  LDM (s_PageDI16),(X),(28)
+# LDM_DI16
+# CHECK:      [[#%x,LDM_DI16:]]: {{.*}}LDM
+# CHECK-NEXT: [[#%.8x,LDM_DI16+2]]: R_CPU6_16 s_LDM_DI16
+  LDM (s_LDM_DI16),(X),(28)
 
-# PageRD
-# CHECK:      [[#%x,PAGERD:]]: {{.*}}LDM
-# CHECK-NEXT: [[#%.8x,PAGERD+3]]: R_CPU6_16 s_PageRD
-  LDM B,(s_PageRD)
+# LDM_RD
+# CHECK:      [[#%x,LDM_RD:]]: {{.*}}LDM
+# CHECK-NEXT: [[#%.8x,LDM_RD+3]]: R_CPU6_16 s_LDM_RD
+  LDM B,(s_LDM_RD)
 
-# PageI8D
-# CHECK:      [[#%x,PAGEI8D:]]: {{.*}}LDM
-# CHECK-NEXT: [[#%.8x,PAGEI8D+4]]: R_CPU6_16 s_PageI8D
-  LDM (X),5,(s_PageI8D)
+# LDM_I8D
+# CHECK:      [[#%x,LDM_I8D:]]: {{.*}}LDM
+# CHECK-NEXT: [[#%.8x,LDM_I8D+4]]: R_CPU6_16 s_LDM_I8D
+  LDM (X),5,(s_LDM_I8D)
 
-# PageI16D
-# CHECK:      [[#%x,PAGEI16D:]]: {{.*}}LDM
-# CHECK-NEXT: [[#%.8x,PAGEI16D+5]]: R_CPU6_16 s_PageI16D
-  LDM (X),(28),(s_PageI16D)
+# LDM_I16D
+# CHECK:      [[#%x,LDM_I16D:]]: {{.*}}LDM
+# CHECK-NEXT: [[#%.8x,LDM_I16D+5]]: R_CPU6_16 s_LDM_I16D
+  LDM (X),(28),(s_LDM_I16D)
