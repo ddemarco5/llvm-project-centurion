@@ -202,13 +202,19 @@ def CPU6stepcc : CPU6SDNode<"STEP_CC",
 // length minus one: 3 for an i32, 7 for an i64, 15 for an i128. MVF and CPF
 // (0x47) take the same operands. See CPU6InstrBignum.td and
 // CPU6InstrBlock.td.
+//
+// These memory nodes, and the block and loop nodes below, carry no memory
+// operand: the lowering orders them by chain alone, and their instructions,
+// with no memoperands, count as touching any memory. Nothing on CPU6 would
+// use the operands: there is no MachineScheduler or post-RA scheduler, and
+// the DAGCombiner's alias walk stops at a target node either way.
 def SDT_CPU6Bignum : SDTypeProfile<0, 3,
     [SDTCisVT<0, iPTR>, SDTCisVT<1, iPTR>, SDTCisVT<2, i8>]>;
 // A bignum op that reads both operands and writes the destination.
 class CPU6BNNode<string Name, list<SDNodeProperty> Extra = []>
       : CPU6SDNode<Name, SDT_CPU6Bignum,
                  !listconcat([SDNPHasChain], Extra,
-                             [SDNPMayLoad, SDNPMayStore, SDNPMemOperand])>;
+                             [SDNPMayLoad, SDNPMayStore])>;
 def CPU6bnmov : CPU6BNNode<"BN_MOV">; // ZAD
 def CPU6bnadd : CPU6BNNode<"BN_ADD">; // BNA
 def CPU6bnsub : CPU6BNNode<"BN_SUB">; // BNS
@@ -220,22 +226,18 @@ def CPU6bndiv : CPU6BNNode<"BN_DIV">; // D, signed
 def CPU6bndrm : CPU6BNNode<"BN_DRM", [SDNPInGlue]>;
 // Compare: chain and glue out. BNC only reads memory.
 def CPU6bncmp : CPU6SDNode<"BN_CMP", SDT_CPU6Bignum,
-                           [SDNPHasChain, SDNPOutGlue, SDNPMayLoad,
-                            SDNPMemOperand]>;
+                           [SDNPHasChain, SDNPOutGlue, SDNPMayLoad]>;
 // Literal source: the sign-extended byte, the destination pointer, and the
 // destination length-1. The byte is applied at the low byte, so the constant
 // is -128..127. The source length is fixed at one byte in the encoding.
 def SDT_CPU6BignumLit : SDTypeProfile<0, 3,
     [SDTCisVT<0, i8>, SDTCisVT<1, iPTR>, SDTCisVT<2, i8>]>;
 def CPU6bnaddlit : CPU6SDNode<"BN_ADD_LIT", SDT_CPU6BignumLit,
-                              [SDNPHasChain, SDNPMayLoad, SDNPMayStore,
-                               SDNPMemOperand]>;
+                              [SDNPHasChain, SDNPMayLoad, SDNPMayStore]>;
 def CPU6bnsublit : CPU6SDNode<"BN_SUB_LIT", SDT_CPU6BignumLit,
-                              [SDNPHasChain, SDNPMayLoad, SDNPMayStore,
-                               SDNPMemOperand]>;
+                              [SDNPHasChain, SDNPMayLoad, SDNPMayStore]>;
 def CPU6bncmplit : CPU6SDNode<"BN_CMP_LIT", SDT_CPU6BignumLit,
-                              [SDNPHasChain, SDNPOutGlue, SDNPMayLoad,
-                               SDNPMemOperand]>;
+                              [SDNPHasChain, SDNPOutGlue, SDNPMayLoad]>;
 
 // Block copy and fill (0x47). CPU6SelectionDAGInfo builds these for a
 // constant-size memcpy, memmove, or memset. One node moves at most 256
