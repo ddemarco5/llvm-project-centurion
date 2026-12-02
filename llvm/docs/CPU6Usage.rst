@@ -109,3 +109,81 @@ The raw image::
 
 ``llvm-objcopy -O ihex`` can turn the ELF into Intel HEX if a loader wants
 address records. ``ld.lld`` does not write HEX.
+
+Bignum microcode
+================
+
+The 0x46 bignum instructions (BNA, BNS, BNC, ZAD, ZSU, M, D, DRM) are
+described in ``llvm/lib/Target/CPU6/CPU6InstrBignum.td``. This section
+keeps the measurements behind the rule stated there: a wrong result from
+an instruction whose selector, lengths, operand order and addresses are
+right is a microcode bug, and the backend leaves the instruction in place.
+
+People who have reverse engineered this machine report that the 0x46
+arithmetic is wrong for some values, and that the bugs show up more as
+the length grows (the hardware length goes to 16 bytes, 128 bits). CPL's
+remedy is to run the operation at a higher length and then narrow to the
+precision the program asked for. This backend does not do that.
+``combineBignumStore`` / ``combineBignumSetCC`` select the operation at
+the width of the IR value. A wrong result from an instruction whose
+selector, lengths, operand order, and addresses are right is a microcode
+bug. Leave the instruction in place. Do not drop the fold, retarget the
+operation at compiler-rt, or synthesize a wider intermediate to hide it.
+The DRM remainder placement (described in ``CPU6InstrBignum.td``) is
+different: that one is understood, and the selector keeps the remainder
+off the quotient's bytes. An uncharacterized wrong answer is not a
+selection failure.
+
+M (selector 5) is one of those, and the wrong part is Fault. Stepping
+webCenREE's microcode (``cpu.step``; ``cen.ts`` does not implement this
+selector) stored the low Dest bytes of the signed product on every
+trial, big-endian two's complement. Trials: all 65536 one-byte pairs
+with both operands in -128..127; the sign, zero, and power-of-two
+corners at 2, 4, and 8 bytes, including unequal lengths, Src and Dest at
+one address, and Fault both clear and set on entry; the same corners at
+3, 5, 6, 7, and 16 bytes, including a 1-byte operand against a 16-byte
+one. Same-address operands were part of the 1, 2, 4, and 8 byte runs.
+Operands were absolute addresses. Value was set exactly when the stored
+bytes were zero, and Minus followed their sign bit. A product of zero
+was stored as zeros with Value set, and so was a product of exactly
+-(2^(8*DestLen)), whose low Dest bytes are zero. The stored zero is the
+right truncation. Link was clear after every multiply in those sweeps. M
+also cleared an incoming Link: ADD of 0x8000 and 0x8000 leaves V, Fault,
+and Link set, and the following one-byte M ended with Link clear for
+2*3, for 0*-1, and for -128*2.
+
+Fault is computed and written. The bit on entry does not stick: RF and
+SF before the same multiply produce the same Fault, and the incoming
+Link test above had Fault set and a fitting 2*3 cleared it. Two products
+write the wrong Fault. Both show up at every Dest length tried, with the
+negative factor on either side. The width below is the Dest length. A
+1-byte Src against a 16-byte Dest, and a 16-byte Src against a 1-byte
+Dest, followed these rules.
+
+* The product is 0 and either operand is negative. Fault is set. 0*0, 0
+  times a positive, and a positive times 0 leave Fault clear. All 256
+  one-byte pairs of that shape set Fault, and no other one-byte pair
+  whose product was 0 did. The bytes are zero and Value is set; only
+  Fault is wrong. 0 is not negative, so a negative times a negative is
+  not in this set.
+
+* The product is exactly -(2^(8*DestLen)). Fault is clear. The stored
+  bytes are zero and Value is set, but the product does not fit in a
+  signed Dest, so Fault should be set. On one byte the only such pairs
+  are the twelve factorizations of -256 that fit in a signed byte:
+  2*-128, 4*-64, 8*-32, 16*-16, 32*-8, 64*-4, and each swap. Every other
+  one-byte pair set Fault exactly when the product did not fit. The
+  neighbors of this product do set Fault: +2^(8*DestLen) (the most
+  negative Dest value times -2, and 4*2^(8*DestLen-2)),
+  -(2^(8*DestLen+1)) (that value times 4, and -8*2^(8*DestLen-2)), and
+  the most negative Dest value times -1, which overflows to
+  +2^(8*DestLen-1). The most negative value itself fits (times 1, and
+  -2*2^(8*DestLen-2)) and Fault stays clear. A 16-byte most-negative
+  value times a 1-byte 2 misses Fault. A 1-byte 0 times a 16-byte -1
+  sets it.
+
+A branch on Fault after M therefore treats a negative times zero as
+overflow, and treats an overflow to exactly -(2^(8*DestLen)) as a zero
+result that fit. The stored bits and Value are still the low part of the
+signed product. Selector, lengths, operand order, and addresses are
+right. Leave M at the width of the IR value.

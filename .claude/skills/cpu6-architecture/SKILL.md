@@ -18,4 +18,4 @@ When implementing or changing the LLVM target:
 - Do not assume modern flag models (Z/N/C/V) without confirming CPU6/EE200 rules.
 - Prefer existing diag/self-test expectations over speculative cleanup of "odd" semantics.
 - If docs conflict, escalate to microcode-accurate simulation (see `cpu6-cenree-validation` / `cpu6-mmu` skills) before changing TableGen or lowering.
-- 0x46 bignum arithmetic has known microcode bugs, worse toward 128-bit lengths. CPL widens, computes, then narrows. The LLVM backend does not: it selects the operation at the IR width. A wrong result with the right selector, lengths, and operands stays a hardware bug. The note lives in the Bignum section of `CPU6InstrInfo.td`.
+- 0x46 bignum arithmetic has known microcode bugs, worse toward 128-bit lengths. CPL widens, computes, then narrows. The LLVM backend does not: it selects the operation at the IR width. A wrong result with the right selector, lengths, and operands stays a hardware bug. The rule is in `CPU6InstrBignum.td`; the measurements are under Bignum microcode in `llvm/docs/CPU6Usage.rst`.

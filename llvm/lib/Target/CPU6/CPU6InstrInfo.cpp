@@ -47,7 +47,7 @@ using llvm::CPU6FrameAccess;
 
 namespace {
 // The indexed load/store pseudos. See CPU6IndexedMemTable in
-// CPU6InstrPatterns.td.
+// CPU6InstrCompiler.td.
 struct CPU6IndexedMem {
   uint16_t Pseudo;
   uint16_t A, B, X;
@@ -60,7 +60,7 @@ struct CPU6IndexedMem {
 #include "CPU6GenSearchableTables.inc"
 
 // A flag-test branch and its inverse. See CPU6OppositeBranchTable in
-// CPU6InstrInfo.td.
+// CPU6InstrControl.td.
 struct CPU6OppositeBranch {
   uint16_t Opcode;
   uint16_t Opposite;
@@ -699,7 +699,7 @@ unsigned CPU6InstrInfo::getOppositeBranch(unsigned Opc) {
 }
 
 // Cond is the flag test's opcode. The compare before it is a terminator (see
-// CPU6InstrPatterns.td) that removeBranch keeps and insertBranch builds
+// CPU6InstrCompiler.td) that removeBranch keeps and insertBranch builds
 // after, so it stays the flags' last writer.
 bool CPU6InstrInfo::analyzeBranch(MachineBasicBlock &MBB,
                                   MachineBasicBlock *&TBB,

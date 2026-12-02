@@ -6,15 +6,28 @@
 //
 //===----------------------------------------------------------------------===//
 
-include "CPU6InstrFormats.td"
-
 //===----------------------------------------------------------------------===//
 //
-// CPU6 instructions, grouped as in CPU6InstrPatterns.td. Control, branches,
-// the register/count family, ALU, transfers, stack, memory, and calls come
-// first. Block move, bignum, the page table, DMA, interrupt and MMIO, and
-// status follow. Instructions that share a mnemonic stay in their previous
-// order.
+// The CPU6 instruction set: the operands, the CPU6ISD nodes, and the
+// predicates and transforms the patterns share, then the instructions:
+//
+//   CPU6InstrFormats.td   encoding classes and the addressing-mode multiclasses
+//   CPU6InstrControl.td   control ops, branches, jumps and calls
+//   CPU6InstrALU.td       register/count, ALU, transfers, multiply and divide
+//   CPU6InstrMemory.td    the stack, and loads and stores
+//   CPU6InstrBlock.td     block move, fill and compare (0x47, 0x67)
+//   CPU6InstrBignum.td    bignum (0x46)
+//   CPU6InstrSystem.td    page table (0x2E), DMA (0x2F), interrupt level, MMIO
+//                         and status
+//   CPU6InstrCompiler.td  pseudos and codegen-only records, and the frame
+//                         access and indexed memory tables
+//
+// Each file's selection patterns follow its instructions. CPU6DAGToDAGISel::
+// Select calls SelectCode, which TableGen generates from them; a node with no
+// pattern dies in llc as "Cannot select:". Patterns match the assembler defs
+// directly. A register the instruction always reads or writes, such as A for
+// LDA or the flags, is an implicit Uses/Defs entry rather than an operand.
+// isCodeGenOnly marks a second form the assembler must not parse.
 //
 //===----------------------------------------------------------------------===//
 
@@ -110,1825 +123,295 @@ def abs16_t1 : Abs16Operand<1>;
 def abs16_t2 : Abs16Operand<2>;
 def abs16_t3 : Abs16Operand<3>;
 
-//===----------------------------------------------------------------------===//
-// Control
-//===----------------------------------------------------------------------===//
-
-// Instruction: <|opcode|>
-// opcode = 8 bits
-//------------------------------------//
-// The whole instruction is the opcode: the control ops here, and the one-byte
-// accumulator and A-to-register forms further down. Each def states its
-// registers and whether it has side effects.
-class OneByteOp<bits<8> opcode, string opstr>
-        : CenturionInst8<(outs), (ins), opstr> {
-    let Inst{7-0} = opcode;
-    let mayLoad = 0;
-    let mayStore = 0;
-}
-
-// Most control ops change machine state no operand describes (interrupts,
-// the halt, the teletype link): HLT, EI, DI, RI, RIM, SYN, DLY, and RSV.
-
-// CenREE: after HLT the microcode reaches no further instruction boundary, so
-// the program does not continue past it. A barrier ends its block, so it is a
-// terminator as well.
-let isTerminator = 1, isBarrier = 1, hasSideEffects = 1 in
-def HLT : OneByteOp<0x00, "HLT">;     // Halt
-let hasSideEffects = 0 in
-def NOP : OneByteOp<0x01, "NOP">;     // No-op
-// SF and RF write Fault and leave the other three bits alone.
-let Defs = [rF], hasSideEffects = 0 in {
-def SF : OneByteOp<0x02, "SF">;       // Set Fault
-def RF : OneByteOp<0x03, "RF">;       // Reset Fault
-}
-let hasSideEffects = 1 in {
-def EI : OneByteOp<0x04, "EI">;       // Enable Interrupt System
-def DI : OneByteOp<0x05, "DI">;       // Disable Interrupt System
-}
-// SL and RL write Link. CL reads it as well, because it flips the bit.
-let Defs = [rL], hasSideEffects = 0 in {
-def SL : OneByteOp<0x06, "SL">;       // Set Link
-def RL : OneByteOp<0x07, "RL">;       // Reset Link
-}
-let Uses = [rL], Defs = [rL], hasSideEffects = 0 in
-def CL : OneByteOp<0x08, "CL">;       // Complement Link
-// isReturn marks the function exit. isTerminator and isBarrier tell the
-// machine verifier that control does not fall out of the block. The
-// CPU6retglue pattern in CPU6InstrPatterns.td selects this opcode. It pops
-// the X that JSR saved.
-let isReturn = 1, isTerminator = 1, isBarrier = 1, hasSideEffects = 0,
-    mayLoad = 1 in
-def RSR : OneByteOp<0x09, "RSR">;     // Return from Subroutine
-// RI is marked FLMV: returning from an interrupt restores the flags. It is not
-// a terminator. Each interrupt level keeps its own PC, so a handler's code
-// after RI runs the next time that level is entered; at level 0 (CenREE) RI
-// goes straight on to the next instruction.
-let Defs = FLMV, hasSideEffects = 1 in
-def RI : OneByteOp<0x0A, "RI">;       // Return from Interrupt
-// webCenREE's opcode table lists 0x0B as illegal. In CenREE it jumped to 0,
-// so it is neither a return nor a plain fall-through; no flags are claimed.
-let hasSideEffects = 1 in {
-def RIM : OneByteOp<0x0B, "RIM">;     // Return from Interrupt Modified
-def SYN : OneByteOp<0x0C, "SYN">;     // Enable link to teletype
-}
-// CenREE: X becomes the address of the next instruction; the flags are
-// unchanged.
-let Defs = [rX], hasSideEffects = 0 in
-def PCX : OneByteOp<0x0D, "PCX">;     // Move PC to X
-let hasSideEffects = 1 in
-def DLY : OneByteOp<0x0E, "DLY">;     // Delay
-// The return from SVC. CenREE: the PC comes off the stack, and control does
-// not fall through.
-let isReturn = 1, isTerminator = 1, isBarrier = 1, hasSideEffects = 1,
-    mayLoad = 1 in
-def RSV: OneByteOp<0x0F, "RSV">;    // Return from JSYS using stack
+// The encoding classes. They come after the operands, which the memory-mode
+// and extended-mode multiclasses name.
+include "CPU6InstrFormats.td"
 
 //===----------------------------------------------------------------------===//
-// Branches
+// Target nodes
 //===----------------------------------------------------------------------===//
 
-// The operation code byte defines the condition being tested
-// The displacement byte, b, contains an eight-bit signed value which specifies
-// a jump location relative to PC
-// Instruction: <| one |opcode|+127, -128|>
-//               |  op code   | disp (b) |
-// opcode = 8 bits (high half ones)
-// displacement = 8 bits
-//------------------------------------//
-class Branch<bits<8> opcode, string opstr>
-      : SingleArg16<opcode, (outs), (ins brtarget:$argbyte), opstr, "$argbyte"> {
-  let hasSideEffects = 0;
-  let mayLoad = 0;
-  let mayStore = 0;
-}
+// Every CPU6ISD node is defined here; -gen-sd-node-info builds the CPU6ISD
+// enum, the debug names, and the descriptions SelectionDAG verifies each node
+// against (CPU6SelectionDAGInfo). A node with no pattern is still defined, so
+// it is in the enum: BR_CC is selected by hand.
+class CPU6SDNode<string Name, SDTypeProfile Profile,
+                 list<SDNodeProperty> Props = []>
+    : SDNode<"CPU6ISD::" # Name, Profile, Props>;
 
-// webCenREE f_branch tests one bit, or Minus|Value for BGZ and BLE.
-// BGZ is taken when neither bit is set. BLE is taken when either is.
-let isBranch = 1, isTerminator = 1 in {
-let Uses = [rL] in {
-def BL : Branch<0x10, "BL">;    // Branch if Link Set
-def BNL: Branch<0x11, "BNL">;   // Branch if Link Not Set
-}
-let Uses = [rF] in {
-def BF : Branch<0x12, "BF">;    // Branch if Fault Set
-def BNF: Branch<0x13, "BNF">;    // Branch if Fault Not Set
-}
-let Uses = [rV] in {
-def BZ : Branch<0x14, "BZ">;    // Branch if Equal to Zero
-def BNZ: Branch<0x15, "BNZ">;   // Branch if Not Equal to Zero
-}
-let Uses = [rM] in {
-def BM : Branch<0x16, "BM">;    // Branch if Minus Set
-def BP : Branch<0x17, "BP">;    // Branch on Plus
-}
-let Uses = MV in {
-def BGZ: Branch<0x18, "BGZ">;   // Branch if Greater than Zero
-def BLE: Branch<0x19, "BLE">;   // Branch if Less Than or Equal to Zero
-}
-// The sense switches and the interrupt state are not registers here.
-let hasSideEffects = 1 in {
-def BS1: Branch<0x1A, "BS1">;   // Branch if Sense Switch 1 Set
-def BS2: Branch<0x1B, "BS2">;   // Branch if Sense Switch 2 Set
-def BS3: Branch<0x1C, "BS3">;   // Branch if Sense Switch 3 Set
-def BS4: Branch<0x1D, "BS4">;   // Branch if Sense Switch 4 Set
-def BI: Branch<0x1E, "BI">;   // Branch on interrupts enabled
-def BCK: Branch<0x1F, "BCK">;   // Branch on AH at interrupt level 1 bit 0 set (probably)
-}
-}
+// Return. LowerReturn builds this node; the pattern turns it into RSR.
+// Optional glue keeps the copies into the return register attached to the
+// RSR. SDNPVariadic lets the node also list the physical registers that were
+// copied into, which is how the register allocator learns they are live-out.
+def CPU6retglue : CPU6SDNode<"RET_GLUE", SDTNone,
+                             [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
 
-// Each flag test and its inverse, for branch analysis and for reversing a
-// branch. The sense-switch tests above have no inverse.
-class CPU6OppositeBranch<Instruction br, Instruction opposite> {
-  Instruction Opcode = br;
-  Instruction Opposite = opposite;
-}
-multiclass OppositeBranches<Instruction a, Instruction b> {
-  def _a : CPU6OppositeBranch<a, b>;
-  def _b : CPU6OppositeBranch<b, a>;
-}
-defm OppL : OppositeBranches<BL, BNL>;
-defm OppF : OppositeBranches<BF, BNF>;
-defm OppZ : OppositeBranches<BZ, BNZ>;
-defm OppM : OppositeBranches<BM, BP>;
-defm OppGZ : OppositeBranches<BGZ, BLE>;
-def CPU6OppositeBranchTable : GenericTable {
-  let FilterClass = "CPU6OppositeBranch";
-  let CppTypeName = "CPU6OppositeBranch";
-  let Fields = ["Opcode", "Opposite"];
-  let PrimaryKey = ["Opcode"];
-  let PrimaryKeyName = "getCPU6OppositeBranch";
-}
+// LowerCall builds CPU6ISD::CALL. The callee is an absolute address (JSR
+// direct, 0x79 plus a big-endian word) or a register (JSR (r), 0x7D). Glue
+// keeps the argument copies on the call.
+def SDT_CPU6Call : SDTypeProfile<0, -1, [SDTCisVT<0, iPTR>]>;
+def SDT_CPU6CallSeqStart : SDCallSeqStart<[SDTCisVT<0, i16>, SDTCisVT<1, i16>]>;
+def SDT_CPU6CallSeqEnd : SDCallSeqEnd<[SDTCisVT<0, i16>, SDTCisVT<1, i16>]>;
 
-// The byte is a service number, not a displacement. CenREE: SVC 9 at 0x103
-// and SVC 200 at 0x101 go to the same place.
-let hasSideEffects = 1, mayLoad = 0, mayStore = 0 in
-def SVC : SingleArg16<0x66, (outs), (ins uimm8:$argbyte), "SVC", "$argbyte">; // System call
+def CPU6call : CPU6SDNode<"CALL", SDT_CPU6Call,
+                          [SDNPHasChain, SDNPOutGlue, SDNPOptInGlue,
+                           SDNPVariadic]>;
+// Direct JMP in return position. The epilogue restores S and X first, so the
+// callee's RSR returns to this function's caller. No output glue: the jump
+// does not return into this function.
+def CPU6tcret : CPU6SDNode<"TC_RETURN", SDT_CPU6Call,
+                           [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
+def CPU6callseq_start : SDNode<"ISD::CALLSEQ_START", SDT_CPU6CallSeqStart,
+                               [SDNPHasChain, SDNPOutGlue]>;
+def CPU6callseq_end : SDNode<"ISD::CALLSEQ_END", SDT_CPU6CallSeqEnd,
+                             [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue]>;
 
-//===----------------------------------------------------------------------===//
-// Register and count
-//===----------------------------------------------------------------------===//
+// Flags from a compare, glued to the one node that reads them. CMP a,b
+// sets them from a - b and also yields that difference; TST sets Minus and
+// Value from its operand.
+def CPU6cmp : CPU6SDNode<"CMP",
+                         SDTypeProfile<1, 2, [SDTCisInt<0>, SDTCisSameAs<0, 1>,
+                                              SDTCisSameAs<0, 2>]>,
+                         [SDNPOutGlue]>;
+def CPU6tst : CPU6SDNode<"TST", SDTypeProfile<0, 1, [SDTCisInt<0>]>,
+                         [SDNPOutGlue]>;
+// The condition operand is the opcode of the branch that tests it. BR_CC
+// is (chain, block, branch opcode, glue) and has no pattern:
+// CPU6DAGToDAGISel::Select turns it into that branch.
+def CPU6brcc : CPU6SDNode<"BR_CC",
+                          SDTypeProfile<0, 2, [SDTCisVT<0, OtherVT>,
+                                               SDTCisVT<1, i16>]>,
+                          [SDNPHasChain, SDNPInGlue]>;
+def CPU6selectcc : CPU6SDNode<"SELECT_CC",
+                              SDTypeProfile<1, 3, [SDTCisSameAs<0, 1>,
+                                                   SDTCisSameAs<0, 2>,
+                                                   SDTCisVT<3, i16>]>,
+                              [SDNPInGlue]>;
+// x + delta, or x if the branch in $skip is taken. This is what the carry or
+// borrow of a wide add or subtract becomes, so the 0 and 1 of a select are
+// never made. delta is 1 or -1. See combineCarryStep.
+def CPU6stepcc : CPU6SDNode<"STEP_CC",
+                            SDTypeProfile<1, 3, [SDTCisVT<0, i16>,
+                                                 SDTCisSameAs<0, 1>,
+                                                 SDTCisVT<2, i16>,
+                                                 SDTCisVT<3, i16>]>,
+                            [SDNPInGlue]>;
 
-// There are two types of single-register operations, explicit and implicit.
-// Explicit register instructions are two-byte instructions with the source
-// register address contained in the second byte.
-// Instruction: <| 3(2) |      | sr | #  |>
-//               |   opcode    |
-// opcode = 8 bits
-// sr = 4 bits
-// # = 4 bits, a count; the word and byte flavors below give its bias per
-// opcode
-//------------------------------------//
-// Word operation flavor of opcode. webCenREE rcfetchw reads the word
-// register in the high nibble (an odd nibble is the memory form, CountMem32
-// and CountIdx32 below) and writes the result back to it. The count is the
-// low nibble plus the opcode's bias: 1 for INR, DCR, SRR, SLR, RRR, RLR.
-// IVR ignores it.
-let Constraints = "$arghnibble = $src", hasSideEffects = 0, mayLoad = 0,
-    mayStore = 0 in
-class SingleReg16<bits<8> opcode, string opstr>
-      : SingleArg16HL<opcode, (outs GPR:$arghnibble),
-                      (ins GPR:$src, uimm4:$arglnibble),
-                      opstr, "$arghnibble,$arglnibble"> { }
+// Two pointers and a byte count minus one (i8 target constant). The bignum
+// ops (0x46) take the source then the destination, and the count is the
+// length minus one: 3 for an i32, 7 for an i64, 15 for an i128. MVF and CPF
+// (0x47) take the same operands. See CPU6InstrBignum.td and
+// CPU6InstrBlock.td.
+def SDT_CPU6Bignum : SDTypeProfile<0, 3,
+    [SDTCisVT<0, iPTR>, SDTCisVT<1, iPTR>, SDTCisVT<2, i8>]>;
+// A bignum op that reads both operands and writes the destination.
+class CPU6BNNode<string Name, list<SDNodeProperty> Extra = []>
+    : CPU6SDNode<Name, SDT_CPU6Bignum,
+                 !listconcat([SDNPHasChain], Extra,
+                             [SDNPMayLoad, SDNPMayStore, SDNPMemOperand])>;
+def CPU6bnmov : CPU6BNNode<"BN_MOV">; // ZAD
+def CPU6bnadd : CPU6BNNode<"BN_ADD">; // BNA
+def CPU6bnsub : CPU6BNNode<"BN_SUB">; // BNS
+def CPU6bnneg : CPU6BNNode<"BN_NEG">; // ZSU
+def CPU6bnmul : CPU6BNNode<"BN_MUL">; // M
+def CPU6bndiv : CPU6BNNode<"BN_DIV">; // D, signed
+// Divide with remainder. The remainder's address is in A, copied there by the
+// node that creates this one, and arrives as glue.
+def CPU6bndrm : CPU6BNNode<"BN_DRM", [SDNPInGlue]>;
+// Compare: chain and glue out. BNC only reads memory.
+def CPU6bncmp : CPU6SDNode<"BN_CMP", SDT_CPU6Bignum,
+                           [SDNPHasChain, SDNPOutGlue, SDNPMayLoad,
+                            SDNPMemOperand]>;
+// Literal source: the sign-extended byte, the destination pointer, and the
+// destination length-1. The byte is applied at the low byte, so the constant
+// is -128..127. The source length is fixed at one byte in the encoding.
+def SDT_CPU6BignumLit : SDTypeProfile<0, 3,
+    [SDTCisVT<0, i8>, SDTCisVT<1, iPTR>, SDTCisVT<2, i8>]>;
+def CPU6bnaddlit : CPU6SDNode<"BN_ADD_LIT", SDT_CPU6BignumLit,
+                              [SDNPHasChain, SDNPMayLoad, SDNPMayStore,
+                               SDNPMemOperand]>;
+def CPU6bnsublit : CPU6SDNode<"BN_SUB_LIT", SDT_CPU6BignumLit,
+                              [SDNPHasChain, SDNPMayLoad, SDNPMayStore,
+                               SDNPMemOperand]>;
+def CPU6bncmplit : CPU6SDNode<"BN_CMP_LIT", SDT_CPU6BignumLit,
+                              [SDNPHasChain, SDNPOutGlue, SDNPMayLoad,
+                               SDNPMemOperand]>;
 
-// CLR has no bias: CLR r,n writes n (0-15), as CLRB does. It also writes
-// all four flags (AOP.CLR), so it cannot be rematerialized: a second copy
-// would clobber flags the first one produced.
-let hasSideEffects = 0, mayLoad = 0, mayStore = 0, isMoveImm = 1,
-    isAsCheapAsAMove = 1 in
-class SingleReg16W<bits<8> opcode, string opstr>
-      : SingleArg16HL<opcode, (outs GPR:$arghnibble), (ins uimm4:$arglnibble),
-                      opstr, "$arghnibble,$arglnibble"> { }
-
-// Byte operation flavor. webCenREE rcfetchb reads the byte register in the
-// high nibble, adds the opcode's bias to the low nibble (1 for INRB, DCRB,
-// SRRB, SLRB, RRRB, RLRB; 0 for CLRB), and writes the result back to the
-// same register. $src is the register's incoming value.
-let Constraints = "$arghnibble = $src", hasSideEffects = 0, mayLoad = 0,
-    mayStore = 0 in
-class SingleReg16_B<bits<8> opcode, string opstr>
-      : SingleArg16HL<opcode, (outs GPRB:$arghnibble),
-                      (ins GPRB:$src, uimm4:$arglnibble),
-                      opstr, "$arghnibble,$arglnibble"> { }
-
-// CLRB r,n writes n (0-15) into r without reading it: AOP.CLR stores the
-// count field. Same flag write as CLR, so not rematerializable.
-let hasSideEffects = 0, mayLoad = 0, mayStore = 0, isMoveImm = 1,
-    isAsCheapAsAMove = 1 in
-class SingleReg16W_B<bits<8> opcode, string opstr>
-      : SingleArg16HL<opcode, (outs GPRB:$arghnibble), (ins uimm4:$arglnibble),
-                      opstr, "$arghnibble,$arglnibble"> { }
-
-let Constraints = "$arghnibble = $src", hasSideEffects = 0, mayLoad = 0,
-    mayStore = 0 in
-class SingleReg16H_B<bits<8> opcode, string opstr>
-      : SingleArg16H<opcode, (outs GPRB:$arghnibble), (ins GPRB:$src),
-                     opstr, "$arghnibble"> { }
-
-// A count op on a word register (0x3n) and its byte twin (0x2n).
-multiclass CountOp<bits<4> lo, string name> {
-  def NAME : SingleReg16<{0b0011, lo}, name>;
-  def NAME # "B" : SingleReg16_B<{0b0010, lo}, name # "B">;
-}
-
-// CenREE microcode (word forms): INR and DCR set Fault, Minus and Value as
-// ADD does and leave Link unchanged, matching the ArithFMV label in
-// webCenREE's table (its ISA handler replaces all four bits instead). Defs
-// still lists rL: claiming the write is safe, and nothing relies on Link
-// surviving.
-let Defs = FLMV in {
-defm INR : CountOp<0x0, "INR">;          // Increment Register
-defm DCR : CountOp<0x1, "DCR">;          // Decrement Register
-}
-// The low nibble is the value, not forced to 0. load7 `32 01` is
-// clr A, #1 and `32 02` is clr A, #2. f1 `22 32` is clr BL, #2.
-// Phire prints that nibble as the count; the encoded nibble is the value.
-// CLR writes Fault and Link as 0 and sets Minus and Value from the result.
-let Defs = FLMV in {
-def CLR : SingleReg16W<0x32, "CLR">;     // Clear Register
-def CLRB: SingleReg16W_B<0x22, "CLRB">;  // Clear Register (Byte mode)
-}
-// NOT only updates Minus and Value (flags_*vm keeps Fault and Link).
-let Defs = MV in {
-def IVR : SingleReg16<0x33, "IVR">;      // Invert Register
-def IVRB: SingleReg16H_B<0x23, "IVRB">;  // Invert Register (Byte mode)
-}
-// Shifts compute a new Fault and Link from the data and write all four bits.
-// They do not read the old flags. SLR shifts left and SRR shifts right
-// arithmetically; the count nibble n means a shift of n + 1.
-let Defs = FLMV in {
-defm SRR : CountOp<0x4, "SRR">;          // Shift Register Right
-defm SLR : CountOp<0x5, "SLR">;          // Shift Register Left
-}
-// Rotate through Link, count nibble n meaning n + 1 bits. The bit shifted
-// out of the register becomes the new Link, and the old Link is shifted in,
-// so this is a 17-bit (or 9-bit) rotate: a longer count brings those bits
-// back. With Link clear, a count of 0 is a logical shift of one. The diag
-// ROM checks that an RR of 0xFF then leaves Minus clear, which is 0x7F.
-// CenREE's live interpreter has no handler. Its dead 0x36 path is the
-// one-bit case; the dead 0x26 loop refills from the original Link and does
-// not match that diag.
-let Uses = [rL], Defs = FLMV in {
-defm RRR : CountOp<0x6, "RRR">;          // Rotate Register Right
-defm RLR : CountOp<0x7, "RLR">;          // Rotate Register Left
-}
-
-// Odd high nibble: the operation is on memory. Wiki OpC_30-3F and load7.
-// Nibble 1 is direct and the next word is a big-endian address:
-// `30 10 8e cd` inc [0x8ecd], #1; `32 10 90 35` clr [0x9035], #0;
-// `33 11 cf 1b` not [0xcf1b], #1.
-// Any other odd nibble is indexed from that register, and the next word
-// is a big-endian displacement: `31 70 00 35` dec [Y+0x0035], #1;
-// `32 90 00 10` clr [Z+0x0010], #0; `34 97 83 00` srl [Z+0x8300], #8.
-// The low nibble is the same count field as the register form.
-// A 2-byte def only matches an even register, so it does not swallow these.
-// They read, modify and write the memory word; CLR only writes it.
-let hasSideEffects = 0, mayLoad = 1, mayStore = 1 in
-class CountMem32<bits<8> opcode, string opstr>
-      : RRW32<opcode, (outs), (ins abs16:$addr, uimm4:$count), opstr,
-              "(${addr}),$count"> {
-  bits<16> addr;
-  bits<4> count;
-  let Hi = 0b0001;
-  let Lo = count;
-  let Word = addr;
-}
-let hasSideEffects = 0, mayLoad = 1, mayStore = 1 in
-class CountIdx32<bits<8> opcode, string opstr>
-      : RRW32<opcode, (outs), (ins GPR:$base, i16imm:$disp, uimm4:$count),
-              opstr, "(${base}),$disp,$count"> {
-  bits<4> base;
-  bits<16> disp;
-  bits<4> count;
-  let Hi = {base{3-1}, 1};
-  let Lo = count;
-  let Word = disp;
-}
-let Defs = FLMV in {
-def INRmem : CountMem32<0x30, "INR">;
-def INRidx : CountIdx32<0x30, "INR">;
-def DCRmem : CountMem32<0x31, "DCR">;
-def DCRidx : CountIdx32<0x31, "DCR">;
-}
-let mayLoad = 0, Defs = FLMV in {
-def CLRmem : CountMem32<0x32, "CLR">;
-def CLRidx : CountIdx32<0x32, "CLR">;
-}
-let Defs = MV in {
-def IVRmem : CountMem32<0x33, "IVR">;
-def IVRidx : CountIdx32<0x33, "IVR">;
-}
-let Defs = FLMV in {
-def SRRmem : CountMem32<0x34, "SRR">;
-def SRRidx : CountIdx32<0x34, "SRR">;
-}
+// Block copy and fill (0x47). CPU6SelectionDAGInfo builds these for a
+// constant-size memcpy, memmove, or memset. One node moves at most 256
+// bytes. BLK_COPY is src, dst, count-1 (MVF); BLK_FILL is the byte, dst,
+// count-1 (FIL).
+def CPU6blkcopy : CPU6SDNode<"BLK_COPY", SDT_CPU6Bignum,
+                             [SDNPHasChain, SDNPMayLoad, SDNPMayStore]>;
+def CPU6blkfill : CPU6SDNode<"BLK_FILL",
+                             SDTypeProfile<0, 3, [SDTCisVT<0, i8>,
+                                                  SDTCisVT<1, iPTR>,
+                                                  SDTCisVT<2, i8>]>,
+                             [SDNPHasChain, SDNPMayStore]>;
+// CPF. Same operands as a block copy: source, destination, count-1.
+// Glue carries V and Minus to the flag reader. Nothing is stored. CenREE
+// sets V when every compared byte matches and Minus when the destination's
+// first differing byte is unsigned-less than the source. Link stays clear:
+// this is not BNC.
+def CPU6blkcmp : CPU6SDNode<"BLK_CMP", SDT_CPU6Bignum,
+                            [SDNPHasChain, SDNPOutGlue, SDNPMayLoad]>;
+// -1/0/1 from the glued compare. $less is the branch taken when the first
+// buffer is less: BNL after SUB or BNC, BM after CPF.
+def CPU6cmpres : CPU6SDNode<"CMP_RES",
+                            SDTypeProfile<1, 1, [SDTCisVT<0, i16>,
+                                                 SDTCisVT<1, i16>]>,
+                            [SDNPInGlue]>;
+// A run-time memcmp: lhs, rhs, byte count, and 0 for a 0/1 equality result
+// or 1 for -1/0/1. See EmitMemCmpLoop.
+def CPU6memcmploop : CPU6SDNode<"MEMCMP_LOOP",
+                                SDTypeProfile<1, 4, [SDTCisVT<0, i16>,
+                                                     SDTCisVT<1, iPTR>,
+                                                     SDTCisVT<2, iPTR>,
+                                                     SDTCisVT<3, i16>,
+                                                     SDTCisVT<4, i16>]>,
+                                [SDNPHasChain, SDNPMayLoad]>;
+// A copy or fill of a run-time length: the operands are src, dst, and the
+// byte count (memcpy, memmove), or dst, the byte, and the count (memset).
+// See EmitMemLoop.
+def SDT_CPU6MemLoop : SDTypeProfile<0, 3,
+    [SDTCisVT<0, iPTR>, SDTCisVT<1, iPTR>, SDTCisVT<2, i16>]>;
+def CPU6memcpyloop : CPU6SDNode<"MEMCPY_LOOP", SDT_CPU6MemLoop,
+                                [SDNPHasChain, SDNPMayLoad, SDNPMayStore]>;
+def CPU6memmoveloop : CPU6SDNode<"MEMMOVE_LOOP", SDT_CPU6MemLoop,
+                                 [SDNPHasChain, SDNPMayLoad, SDNPMayStore]>;
+def CPU6memsetloop : CPU6SDNode<"MEMSET_LOOP",
+                                SDTypeProfile<0, 3, [SDTCisVT<0, iPTR>,
+                                                     SDTCisVT<1, i8>,
+                                                     SDTCisVT<2, i16>]>,
+                                [SDNPHasChain, SDNPMayLoad, SDNPMayStore]>;
+// Variable shift of N i16 words, low word first: one result per word. The
+// operands are the N words, the count, and a target constant for the
+// direction (0 shl, 1 lshr, 2 ashr). N is 2 for an i32, 4 for an i64, and 8
+// for an i128. Every value is an i16. See EmitWideShift.
+class SDT_CPU6WShift<int N>
+    : SDTypeProfile<N, !add(N, 2),
+                    !foreach(I, !range(!add(N, N, 2)), SDTCisVT<I, i16>)>;
+def CPU6wshift2 : CPU6SDNode<"WSHIFT2", SDT_CPU6WShift<2>>;
+def CPU6wshift4 : CPU6SDNode<"WSHIFT4", SDT_CPU6WShift<4>>;
+def CPU6wshift8 : CPU6SDNode<"WSHIFT8", SDT_CPU6WShift<8>>;
 
 //===----------------------------------------------------------------------===//
-// One-byte forms
+// Predicates and transforms
 //===----------------------------------------------------------------------===//
 
-// OneByteOp, as for the control ops.
-// The byte forms work on AL (webCenREE dr: REG.AL). INAB/DCAB add or subtract
-// 1, CLAB writes 0, IVAB inverts, SRAB is an arithmetic shift right by 1 and
-// SLAB a shift left by 1. They are one byte shorter than the explicit
-// INRB AL,0 family, which selection uses because it takes any byte register.
-// The word forms do the same to A, and INX/DCX to X.
-//
-// The AsmPrinter swaps one of these in (compressInst) once registers are
-// known: the count op on A or AL with a count of 0 has the same result and
-// sets the same flags, so nothing that reads the flags can tell them apart
-// (for SRR/SRA, checked in CenREE: webCenREE's ISA table gets SRR wrong).
-// ADD A,A,1 is not INA: one adds a literal, the other adds 1.
-// Hand-written assembly is emitted as written.
-multiclass AccUnary<bits<4> lo, string name, Instruction wordOp,
-                    Instruction byteOp, list<Register> flags, bit reads = 1> {
-  let Uses = !if(reads, [rA], []<Register>), Defs = !listconcat([rA], flags),
-      hasSideEffects = 0 in
-  def NAME : OneByteOp<{0b0011, lo}, name>;
-  let Uses = !if(reads, [rAL], []<Register>), Defs = !listconcat([rAL], flags),
-      hasSideEffects = 0 in
-  def NAME # "B" : OneByteOp<{0b0010, lo}, name # "B">;
-  let isCompressOnly = true in {
-    def : CompressPat<(wordOp rA, 0), (!cast<Instruction>(NAME))>;
-    def : CompressPat<(byteOp rAL, 0), (!cast<Instruction>(NAME # "B"))>;
-  }
-}
-defm INA : AccUnary<0x8, "INA", INR, INRB, FLMV>;  // Increment Accumulator by 1
-defm DCA : AccUnary<0x9, "DCA", DCR, DCRB, FLMV>;  // Decrement Accumulator by 1
-defm CLA : AccUnary<0xA, "CLA", CLR, CLRB, FLMV, /*reads=*/0>; // Clear Accumulator
-// IVRB has no count field.
-let Uses = [rA], Defs = [rA, rM, rV], hasSideEffects = 0 in
-def IVA : OneByteOp<0x3B, "IVA">;        // Invert Accumulator
-let Uses = [rAL], Defs = [rAL, rM, rV], hasSideEffects = 0 in
-def IVAB: OneByteOp<0x2B, "IVAB">;       // Invert Accumulator (Byte mode)
-let isCompressOnly = true in {
-def : CompressPat<(IVR rA, 0), (IVA)>;
-def : CompressPat<(IVRB rAL), (IVAB)>;
-}
-defm SRA : AccUnary<0xC, "SRA", SRR, SRRB, FLMV>;  // Shift Accumulator Right
-defm SLA : AccUnary<0xD, "SLA", SLR, SLRB, FLMV>;  // Shift Accumulator Left
-let Uses = [rX], Defs = [rX, rF, rL, rM, rV], hasSideEffects = 0 in {
-def INX : OneByteOp<0x3E, "INX">;        // Increment X Register
-def DCX : OneByteOp<0x3F, "DCX">;        // Decrement X Register
-}
-let isCompressOnly = true in {
-def : CompressPat<(INR rX, 0), (INX)>;
-def : CompressPat<(DCR rX, 0), (DCX)>;
-}
+def imm16_0to15 : ImmLeaf<i16, [{ return Imm >= 0 && Imm <= 15; }]>;
+def shamt16_1to15 : ImmLeaf<i16, [{ return Imm >= 1 && Imm <= 15; }]>;
+
+// The register/count family is two bytes. The count nibble n means n + 1
+// for INR, DCR, SLR, SRR and their byte twins, and n itself for CLR and CLRB.
+def count_minus1 : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant(N->getSExtValue() - 1, SDLoc(N), MVT::i8);
+}]>;
+def neg_count_minus1 : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant(-N->getSExtValue() - 1, SDLoc(N), MVT::i8);
+}]>;
+def count_as_i8 : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant(N->getSExtValue(), SDLoc(N), MVT::i8);
+}]>;
+
+// SRR sign-fills. These are the bits that are still real data afterwards.
+def srl_mask16 : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant((1u << (16 - N->getZExtValue())) - 1,
+                                   SDLoc(N), MVT::i16);
+}]>;
+def srl_mask8 : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant((1u << (8 - N->getZExtValue())) - 1,
+                                   SDLoc(N), MVT::i16);
+}]>;
+// The other half of a rotate. A word rotate by n shifts the other way by
+// 16 - n, and that count nibble is 15 - n. A byte rotate uses 7 - n.
+// The bits an arithmetic shift sign-fills on a rotl are the low n bits.
+def rot16_other_count : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant(15 - N->getZExtValue(), SDLoc(N), MVT::i8);
+}]>;
+def rot8_other_count : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant(7 - N->getZExtValue(), SDLoc(N), MVT::i8);
+}]>;
+def rot_low_mask : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant((1u << N->getZExtValue()) - 1, SDLoc(N),
+                                   MVT::i16);
+}]>;
+
+// An i8 literal as the i16 operand of a word instruction. Only the low byte
+// of the result is used. getTargetConstant takes a uint64_t and builds an
+// unsigned APInt of that width. getSExtValue() of 0x80..0xFF is negative,
+// and that value does not fit in 16 unsigned bits, so the constructor
+// asserts. Zero-extending keeps the i8 bit pattern.
+def imm8_as_16 : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant(N->getZExtValue(), SDLoc(N), MVT::i16);
+}]>;
+
+// A byte in the low half of an otherwise undefined word. REG_SEQUENCE, not
+// INSERT_SUBREG into IMPLICIT_DEF: at -O0 nothing marks that IMPLICIT_DEF
+// undef, so the word looks live above the insert and pins A while AL is
+// still needed for the byte. REG_SEQUENCE writes sub_lo as a fresh def.
+defvar ByteInWord = (REG_SEQUENCE GPR, GPRB:$src, sub_lo,
+                                  (i8 (IMPLICIT_DEF)), sub_hi);
+
+// The word in $src with its two bytes exchanged. The halves are already byte
+// registers, and XFRB copies any one to any other. The i8 casts are what
+// give the extracts a type: without them TableGen drops the pattern.
+defvar SwapHalves = (REG_SEQUENCE GPR,
+                         (i8 (EXTRACT_SUBREG GPR:$src, sub_lo)), sub_hi,
+                         (i8 (EXTRACT_SUBREG GPR:$src, sub_hi)), sub_lo);
+
+def imm8_1to16 : ImmLeaf<i8, [{ return Imm >= 1 && Imm <= 16; }]>;
+def imm8_m16tom1 : ImmLeaf<i8, [{ return Imm >= -16 && Imm <= -1; }]>;
+def imm8_0to15 : ImmLeaf<i8, [{ return Imm >= 0 && Imm <= 15; }]>;
+// i8 shift amounts are i16, the pointer width. 8 and up are poison.
+def shamt8_1to7 : ImmLeaf<i16, [{ return Imm >= 1 && Imm <= 7; }]>;
 
 //===----------------------------------------------------------------------===//
-// ALU
+// Address modes
 //===----------------------------------------------------------------------===//
 
-// There are two types of double-register operations, explicit and implicit.
-// Explicit register instructions are two-byte instructions with the source
-// register and destination addresses contained in the second byte.
-// Instruction: <| 5(4) |opcode| sr | dr |>
-// opcode = 8 bits
-// sr = 4 bits
-// dr = 4 bits
-//------------------------------------//
-// Word operation flavor of opcode. Both nibbles even: webCenREE rrfetchw
-// mode 0 reads two word registers. Odd nibbles are the literal and indexed
-// forms (DoubleRegImm32, XFRidx and friends).
-class DoubleReg16<bits<8> opcode, string opstr>
-      : SingleArg16HL<opcode, (outs GPR:$arglnibble), (ins GPR:$arghnibble),
-                     opstr, "$arghnibble,$arglnibble"> { }
-// Word ALU ops read the destination too, with the same operand order as the
-// byte forms: SUB src,dst is dst = src - dst.
-let Constraints = "$arglnibble = $base", hasSideEffects = 0,
-    mayLoad = 0, mayStore = 0 in
-class DoubleReg16RMW<bits<8> opcode, string opstr>
-      : SingleArg16HL<opcode, (outs GPR:$arglnibble),
-                      (ins GPR:$arghnibble, GPR:$base),
-                      opstr, "$arghnibble,$arglnibble"> { }
-// Byte operation flavor. webCenREE rrfetchb reads both nibbles as byte
-// register numbers (AL is 1, BU is 2); the byte form has no literal or
-// indexed modes, so odd nibbles are registers here.
-class DoubleReg16_B<bits<8> opcode,  string opstr>
-      : SingleArg16HL<opcode, (outs GPRB: $arglnibble), (ins GPRB: $arghnibble),
-                     opstr, "$arghnibble,$arglnibble"> { }
-// Byte ALU ops read the destination as well as writing it: dst = dst op src,
-// except SUBB, which is dst = src - dst (flags_a8vmfl(src, dst, 1)). $base is
-// the incoming value of the destination register.
-let Constraints = "$arglnibble = $base", hasSideEffects = 0,
-    mayLoad = 0, mayStore = 0 in
-class DoubleReg16_BRMW<bits<8> opcode, string opstr>
-      : SingleArg16HL<opcode, (outs GPRB:$arglnibble),
-                      (ins GPRB:$arghnibble, GPRB:$base),
-                      opstr, "$arghnibble,$arglnibble"> { }
-
-// A word ALU op (0x5n) and its byte twin (0x4n).
-multiclass AluOp<bits<4> lo, string name> {
-  def NAME : DoubleReg16RMW<{0b0101, lo}, name>;
-  def NAME # "B" : DoubleReg16_BRMW<{0b0100, lo}, name # "B">;
-}
-
-// The two-address pass may swap source and destination of all but SUB to
-// leave the result where it is wanted.
-// ADD and SUB replace all four flags (flags_a*vmfl). AND, OR and XOR do
-// too: flags_n*vmfl clears Link and sets Fault from a sign change, even
-// though the fl label on those opcodes says MV.
-let Defs = FLMV in {
-let isCommutable = 1 in
-defm ADD : AluOp<0x0, "ADD">;            // Add
-defm SUB : AluOp<0x1, "SUB">;            // Subtract
-let isCommutable = 1 in {
-defm AND : AluOp<0x2, "AND">;            // AND
-defm ORI : AluOp<0x3, "ORI">;            // OR Inclusive
-defm ORE : AluOp<0x4, "ORE">;            // OR Exclusive
-}
-}
-
-// 5x extended form. The low bit of each nibble is a mode, not a register.
-// This def is mode 2: source nibble odd, destination nibble even, then a
-// big-endian imm16. webCenREE rrfetchw reads $src (low bit ignored) and the
-// literal, and writes $dst. ADD is dst = src + imm. Phire `50 54 ff ec` is
-// ADD X, X, 0xffec. The even/even register form is DoubleReg16, so the two
-// encodings do not alias. The literal forms write the same flags as the
-// register forms.
-// DstRC narrows the destination for MULimmLo and DIVimmLo.
-let hasSideEffects = 0, mayLoad = 0, mayStore = 0, Defs = FLMV in
-class DoubleRegImm32<bits<8> opcode, string opstr,
-                     RegisterClass DstRC = GPR>
-      : RRW32<opcode, (outs DstRC:$dst), (ins GPR:$src, abs16:$imm), opstr,
-              "$src,$dst,$imm"> {
-  bits<4> src;
-  bits<4> dst;
-  bits<16> imm;
-  let Hi = {src{3-1}, 1};
-  let Lo = dst;
-  let Word = imm;
-}
-def ADDimm : DoubleRegImm32<0x50, "ADD">;
-// Same literal tail: odd high nibble, even destination, big-endian imm16.
-// load7: `51 10 7f ff` sub A,A; `52 10 00 02` and A,A; `53 10 00 01` or A,A;
-// `53 32 00 03` or B,B; `54 10 00 02` xor A,A. `77 32 00 0a` is multiply
-// and `78 32 01 90` is divide. load7's text swaps those two names; the
-// wiki's 0x78 row is DIV.
-def SUBimm : DoubleRegImm32<0x51, "SUB">;
-def ANDimm : DoubleRegImm32<0x52, "AND">;
-def ORIimm : DoubleRegImm32<0x53, "ORI">;
-def OREimm : DoubleRegImm32<0x54, "ORE">;
-
-//===----------------------------------------------------------------------===//
-// Transfers
-//===----------------------------------------------------------------------===//
-
-// XFR sets Minus and Value from the value moved and leaves Fault and Link.
-let hasSideEffects = 0, mayLoad = 0, mayStore = 0, Defs = MV in
-def XFR : DoubleReg16<0x55, "XFR">;     // Transfer
-let hasSideEffects = 0, mayLoad = 0, mayStore = 0, Defs = MV in
-def XFRB: DoubleReg16_B<0x45, "XFRB">;  // Transfer (Byte mode)
-
-// XFR literal ignores the source register. Phire writes the destination
-// into both nibbles and sets the source nibble's low bit: `55 98 f2 00`
-// is mov Z, 0xf200. $dst is an output so the assembler and instruction
-// selection share this record. The pattern is in CPU6InstrPatterns.td.
-// Same Minus/Value update as XFR. A dead Minus/Value write is not a
-// result, so a second copy is safe and smaller than a spill plus reload.
-// isReMaterializableImpl allows those dead defs; a live one still is not.
-let hasSideEffects = 0, mayLoad = 0, mayStore = 0, isMoveImm = 1,
-    isAsCheapAsAMove = 1, isReMaterializable = 1, Defs = MV in
-def XFRimm : RRW32<0x55, (outs GPR:$dst), (ins abs16:$imm), "XFR",
-                   "$dst,$imm"> {
-  bits<4> dst;
-  bits<16> imm;
-  let Hi = {dst{3-1}, 1};
-  let Lo = dst;
-  let Word = imm;
-}
-
-// Mode 3, both nibbles odd: dst <- word at (base + big-endian imm16).
-// webCenREE rrfetchw adds get_rw(high) to the literal and loads low from
-// there. The inverse of STRidx, and loadRegFromStackSlot's reload with S
-// as the base and a frame index as the displacement.
-let hasSideEffects = 0, mayLoad = 1, mayStore = 0, Defs = MV in
-def XFRidx : RRW32<0x55, (outs GPR:$dst), (ins GPR:$base, i16imm:$disp),
-                   "XFR", "(${base}),$dst,$disp"> {
-  bits<4> dst;
-  bits<4> base;
-  bits<16> disp;
-  let Hi = {base{3-1}, 1};
-  let Lo = {dst{3-1}, 1};
-  let Word = disp;
-}
-
-// Mode 1 of rrfetchw: high nibble even, low nibble odd, then a big-endian
-// address. The low bit of each nibble is the mode. rrfetchw fetches the
-// address word, loads the word at that address, and set_rw writes it to
-// the low nibble (bit 0 ignored). XFR replaces that with the loaded word,
-// so the high nibble is not a second operand. Both nibbles name the
-// destination, matching STRmem (`d6 89 92 b7` stores Z; `55 89 92 b7`
-// loads Z). The result is any word register, not only A.
-let hasSideEffects = 0, mayLoad = 1, mayStore = 0, Defs = MV in
-def XFRabs : RRW32<0x55, (outs GPR:$dst), (ins abs16:$addr), "XFR",
-                   "(${addr}),$dst"> {
-  bits<4> dst;
-  bits<16> addr;
-  let Hi = {dst{3-1}, 0};
-  let Lo = {dst{3-1}, 1};
-  let Word = addr;
-}
-
-//===----------------------------------------------------------------------===//
-// Multiply and divide
-//===----------------------------------------------------------------------===//
-
-// Register form is the two-address word ALU: both nibbles even, the
-// destination is read and written, and all four flags are replaced
-// (ArithFLMV). MUL src,dst is an unsigned 32-bit product of dst * src.
-// webCenREE prints a pair when the destination nibble has bit 1 clear:
-//   A:B, X:Y, Z:S, C:P — high 16 in the named register, low 16 in the next.
-// B, Y, S, and P are written alone, and that register is the low 16.
-// Z would clobber S and C would clobber P. The assembler still accepts
-// every word register. An i16 product is the low half, so codegen uses
-// MULlo / MULimmLo and only allocates B or Y as the destination.
-// A widened multiply needs both halves. MULAB is that form with the
-// destination fixed as A, so the low half is written to B. An i16 product
-// is MULB, destination fixed as B, so only the low half is written. B and
-// Y are the only registers that receive a low half, and they are also
-// argument registers, so a MulLo class cannot be allocated while those
-// arguments are still live.
-// DIV uses the same pair write as MUL. The 32-bit result is the remainder
-// in the high half and the quotient in the low half. A destination whose
-// nibble has bit 1 clear (A, X, Z, C) leaves the remainder in that register
-// and the quotient in the next one. B, Y, S, and P are written alone, and
-// that register is the quotient. rem-O0's DIV B,X left i % 10 in X; treating
-// X as the quotient made the reconstructed remainder i - (i % 10) * 10.
-// An i16 quotient therefore uses DIVB / DIVimmLo, the same way an i16
-// product uses MULB / MULimmLo. The register form still reads the dividend
-// from the destination: DIVB is B = B / src. The literal form is
-// three-address, like ADDimm: dst = src / imm.
-let Defs = FLMV, isCommutable = 1 in
-def MUL: DoubleReg16RMW<0x77, "MUL">;
-let Defs = FLMV in
-def DIV: DoubleReg16RMW<0x78, "DIV">;
-def MULimm : DoubleRegImm32<0x77, "MUL">;
-def DIVimm : DoubleRegImm32<0x78, "DIV">;
-// Same encoding as MUL. The tied destination is MulLo, so the register that
-// holds the i16 result is the one the hardware fills with the low half.
-let Constraints = "$arglnibble = $base", hasSideEffects = 0,
-    mayLoad = 0, mayStore = 0, Defs = FLMV, isCodeGenOnly = 1 in
-def MULlo : SingleArg16HL<0x77, (outs MulLo:$arglnibble),
-                          (ins GPR:$arghnibble, MulLo:$base), "MUL",
-                          "$arghnibble,$arglnibble">;
-// Same encoding as MUL with destination A. The operand in A is one factor
-// and is overwritten with the high half. B receives the low half and is
-// not read. The other factor is $src and may be A or B: both are read
-// before either is written.
-let Uses = [rA], Defs = [rA, rB, rF, rL, rM, rV], isCodeGenOnly = 1,
-    hasSideEffects = 0, mayLoad = 0, mayStore = 0 in
-def MULAB : CenturionInst16<(outs), (ins GPR:$src), "MUL", "$src,A"> {
-  bits<4> src;
-  let Inst{15-8} = 0x77;
-  let Inst{7-4} = src;
-  let Inst{3-0} = 0;
-}
-// Destination B. The nibble's low bit is set, so B is written with the low
-// half and A is left alone. B is read as the other factor.
-let Uses = [rB], Defs = [rB, rF, rL, rM, rV], isCodeGenOnly = 1,
-    hasSideEffects = 0, mayLoad = 0, mayStore = 0 in
-def MULB : CenturionInst16<(outs), (ins GPR:$src), "MUL", "$src,B"> {
-  bits<4> src;
-  let Inst{15-8} = 0x77;
-  let Inst{7-4} = src;
-  let Inst{3-0} = 2;
-}
-// Destination B. The nibble's low bit is set, so B is written with the
-// quotient and A is left alone. B is read as the dividend.
-let Uses = [rB], Defs = [rB, rF, rL, rM, rV], isCodeGenOnly = 1,
-    hasSideEffects = 0, mayLoad = 0, mayStore = 0 in
-def DIVB : CenturionInst16<(outs), (ins GPR:$src), "DIV", "$src,B"> {
-  bits<4> src;
-  let Inst{15-8} = 0x78;
-  let Inst{7-4} = src;
-  let Inst{3-0} = 2;
-}
-// Literal MUL and DIV with the destination restricted the same way:
-// dst = src * imm or src / imm, and only B or Y are selected, so the written
-// register is the low half or the quotient.
-let isCodeGenOnly = 1 in {
-def MULimmLo : DoubleRegImm32<0x77, "MUL", MulLo>;
-def DIVimmLo : DoubleRegImm32<0x78, "DIV", MulLo>;
-}
-// Odd/odd is indexed, not another imm16. load7 `78 93 00 1c` is
-// div B, [Z+0x001c], B. Wiki: dest <- dest / index(src). High nibble
-// is the index with its low bit set. Low nibble is the destination
-// with its low bit set. The tail is a big-endian displacement.
-// The literal form keeps the destination even, so the two do not alias.
-let Defs = FLMV, hasSideEffects = 0, mayLoad = 1, mayStore = 0 in
-def DIVidx : RRW32<0x78, (outs), (ins GPR:$src, GPR:$dst, i16imm:$disp),
-                   "DIV", "(${src}),$dst,$disp"> {
-  bits<4> src;
-  bits<4> dst;
-  bits<16> disp;
-  let Hi = {src{3-1}, 1};
-  let Lo = {dst{3-1}, 1};
-  let Word = disp;
-}
-
-//===----------------------------------------------------------------------===//
-// One-byte register forms
-//===----------------------------------------------------------------------===//
-
-// OneByteOp, as for the control ops.
-// webCenREE sr: REG.A, dr: the named register; the byte forms use the low
-// bytes. AAB is B = A + B, SAB is B = A - B (same src - dst order as SUB),
-// NAB is B = A & B, and XAx copies A into x. XAS/XASB write the stack
-// pointer (or its low byte). Each is the two-register op from A into that
-// register, which the AsmPrinter swaps for it (see AccUnary).
-multiclass RegPairOp<bits<4> lo, string name, Register dst, Register dstL,
-                     list<Register> flags, bit readsDst, Instruction wordOp,
-                     Instruction byteOp> {
-  let Uses = !if(readsDst, [rA, dst], [rA]), Defs = !listconcat([dst], flags),
-      hasSideEffects = 0 in
-  def NAME : OneByteOp<{0b0101, lo}, name>;
-  let Uses = !if(readsDst, [rAL, dstL], [rAL]),
-      Defs = !listconcat([dstL], flags), hasSideEffects = 0 in
-  def NAME # "B" : OneByteOp<{0b0100, lo}, name # "B">;
-  let isCompressOnly = true in {
-    def : CompressPat<(wordOp dst, rA), (!cast<Instruction>(NAME))>;
-    def : CompressPat<(byteOp dstL, rAL), (!cast<Instruction>(NAME # "B"))>;
-  }
-}
-defm AAB : RegPairOp<0x8, "AAB", rB, rBL, FLMV, 1, ADD, ADDB>; // Add A to B
-defm SAB : RegPairOp<0x9, "SAB", rB, rBL, FLMV, 1, SUB, SUBB>; // Subtract
-defm NAB : RegPairOp<0xA, "NAB", rB, rBL, FLMV, 1, AND, ANDB>; // AND A and B
-defm XAX : RegPairOp<0xB, "XAX", rX, rXL, MV, 0, XFR, XFRB>;   // A to X
-defm XAY : RegPairOp<0xC, "XAY", rY, rYL, MV, 0, XFR, XFRB>;   // A to Y
-defm XAB : RegPairOp<0xD, "XAB", rB, rBL, MV, 0, XFR, XFRB>;   // A to B
-defm XAZ : RegPairOp<0xE, "XAZ", rZ, rZL, MV, 0, XFR, XFRB>;   // A to Z
-defm XAS : RegPairOp<0xF, "XAS", rS, rSL, MV, 0, XFR, XFRB>;   // A to S
-
-//===----------------------------------------------------------------------===//
-// Stack
-//===----------------------------------------------------------------------===//
-
-// Push or pop a run of bytes through S. The high nibble names the first
-// register. The low nibble is one less than the number of bytes moved, so
-// 5 means 6 bytes and 1 means 2. An even count covers whole words:
-// `7e 45` is `STK X,5` and pushes X, Y, Z; `7e 81` is `STK Z,1` and pushes Z.
-// STK walks down from the end of that run and leaves S pointing at the
-// first byte. POP uses the same operand byte (`7f 45`, `7f 81`), fills the
-// registers from S upward, and moves S back.
-// STK reads the named register (and, at the prologue, the rest of the run as
-// implicit uses). POP writes it. S is both: the instruction reads the old
-// pointer and leaves the new one. The assembler syntax stays `STK X,5`.
-let Uses = [rS], Defs = [rS], hasSideEffects = 0, mayLoad = 0, mayStore = 1 in
-def STK : SingleArg16HL<0x7E, (outs),
-                        (ins GPR:$arghnibble, uimm4:$arglnibble),
-                        "STK", "$arghnibble,$arglnibble">;
-let Uses = [rS], Defs = [rS], hasSideEffects = 0, mayLoad = 1, mayStore = 0 in
-def POP : SingleArg16HL<0x7F, (outs GPR:$arghnibble),
-                        (ins uimm4:$arglnibble),
-                        "POP", "$arghnibble,$arglnibble">;
-
-//===----------------------------------------------------------------------===//
-// Memory
-//===----------------------------------------------------------------------===//
-
-//------------------------------------//
-// Memory reference instructions in CPU6 are a bit strange. They range from
-// 3 instruction lengths. 8, 16, and 24 bits. They are separated in the EE200
-// book as 4 bit opcodes and an M code. The M code will dictate the 
-// possible length of instructions (there can be multiple), as well as
-// how to interpret the operands. The M codes are as follows:
-//  ----------   M -------------
-// 0 - Literal "op"; Operand is an immediate and is 16 bits
-// 1 - Direct "(op)"; Operand is a 16 bit address pointer, and as such is 16 bits
-// 2 - Indirect "((op))"; Operand is a 16 bit address pointer that will be dereferenced.
-//               Meaning the address we're pointing to will be followed once more
-//               and data will be read from there. It's also 16 bits in length
-// 3 - Relative "(PC)+b"; Operand is an 8 bit address that is treated as a displacement to
-//               be applied to the program counter
-// 4 - Relative Indirect; "((PC)+b)"; Same as above, but the data at address+displacement 
-//                        will be treated as a pointer which will be accessed.
-// 5 - Indexed Addressing; This is how all register addressing and modes
-//                         of doing so are defined. The layout looks like this.
-// | opcode  |   5    |   r   |    M'   |   displacement   |
-// |    upper byte    |    middle byte  |    lower byte    |
-// 
-//         ----------   M' -------------
-//         r is the register operand and M' is as follows:
-//         0 "(r)" - Use register directly as address
-//         1 "(r)" - Use register as address and increment after use
-//         2 "(r-dec)" - Decrement register and use as address
-//         3 - Unused
-//         4 "((r))" - Use register as indirect address
-//         5 "((r)), inc" - Use register as indirect address and increment after use
-//         6 "((r-dec))" - Decrement register and use as indirect address
-//         7 - Not used
-//		--- 16 bit instructions above, 24 bit below
-//         8 "(r+disp)" - Add displacement byte to register and use as direct address
-//         9 "(r+disp), inc" - Add displacement byte and use as direct address, then increment register
-//         A "(r-dec+disp)" - Decrement register, add displacement byte, and use as direct address
-//         B - Not used
-//         C "((r+disp))" - Add displacement byte to register, and use as indirect address
-//         D "((r+disp)), inc" - Add displacement to register, and use as indirect address, the increment register after
-//         E "((r-dec+disp))" - Decrement register, add displacement byte, and use as indirect address
-//         F - Not used
-//     webCenREE lea_mod: bit 3 of m' adds the displacement byte, bit 2 reads
-//     the address from memory (a word), and the low two bits step the
-//     register (1 increment after, 2 decrement before). CenREE: mode C on X
-//     loaded through the word at X+disp and left X unchanged.
-//     !!IMPORTANT!! - Inc/decrementing will be by 1 or 2, depending on if instruction
-//                     is used in byte or word mode
-// 
-// 8 - Register addressing; Operation layout is as follows
-// | opcode | 8-F  |        The low order nibble is used as follows:
-// |     byte      |            8 - A Register
-//                              9 - B Register
-//                              A - X Register
-//                              B - Y Register
-//                              C - Z Register
-//                              D - S Register
-//                              E - C Register
-//                              F - P Register
-//  
-//------------------------------------//
-// The direct and indexed modes of one opcode: M 1-5 and every m'. Base is
-// the opcode byte with M = 0. A direct mode reads or writes the operand as
-// the instruction does (isLoad, isStore); an indirect one (M 2 and 4, m' 4-6
-// and C-E) also reads the pointer first. indBr marks the forms whose target
-// comes from a register or memory as indirect branches, for JMP.
-// A post-increment or pre-decrement m' (the _I and _D forms) also writes the
-// register back, as $wb tied to it.
-multiclass MemModes<int base, string name, bit isLoad, bit isStore,
-                    bit indBr = 0> {
-  defvar M5 = !add(base, 5);
-  let mayLoad = isLoad, mayStore = isStore in {
-    def _1 : MemOp24<!add(base, 1), (outs), (ins abs16:$arg), name,
-                     "(${arg})">;
-    def _3 : MemOp16<!add(base, 3), (outs), (ins pcoff8:$arg), name,
-                     "(PC),$arg">;
-    let isIndirectBranch = indBr in {
-      def _5_0 : MemIdx16<M5, 0x0, (outs), (ins GPR:$arg), name, "(${arg})">;
-      let Constraints = "$wb = $arg" in {
-        def _5_1 : MemIdx16<M5, 0x1, (outs GPR:$wb), (ins GPR:$arg),
-                            name # "_I", "(${arg})">;
-        def _5_2 : MemIdx16<M5, 0x2, (outs GPR:$wb), (ins GPR:$arg),
-                            name # "_D", "(${arg})">;
-      }
-      def _5_8 : MemIdx24<M5, 0x8, (outs), (ins GPR:$r, i8imm:$arg), name,
-                          "(${r}),$arg">;
-      let Constraints = "$wb = $r" in {
-        def _5_9 : MemIdx24<M5, 0x9, (outs GPR:$wb), (ins GPR:$r, i8imm:$arg),
-                            name # "_I", "(${r}),$arg">;
-        def _5_A : MemIdx24<M5, 0xA, (outs GPR:$wb), (ins GPR:$r, i8imm:$arg),
-                            name # "_D", "(${r}),$arg">;
-      }
-    }
-  }
-  let mayLoad = 1, mayStore = isStore, isIndirectBranch = indBr in {
-    def _2 : MemOp24<!add(base, 2), (outs), (ins abs16:$arg), name,
-                     "((${arg}))">;
-    def _4 : MemOp16<!add(base, 4), (outs), (ins pcoff8:$arg), name,
-                     "((PC),${arg})">;
-    def _5_4 : MemIdx16<M5, 0x4, (outs), (ins GPR:$arg), name, "((${arg}))">;
-    let Constraints = "$wb = $arg" in {
-      def _5_5 : MemIdx16<M5, 0x5, (outs GPR:$wb), (ins GPR:$arg),
-                          name # "_I", "((${arg}))">;
-      def _5_6 : MemIdx16<M5, 0x6, (outs GPR:$wb), (ins GPR:$arg),
-                          name # "_D", "((${arg}))">;
-    }
-    def _5_C : MemIdx24<M5, 0xC, (outs), (ins GPR:$r, i8imm:$arg), name,
-                        "((${r})),$arg">;
-    let Constraints = "$wb = $r" in {
-      def _5_D : MemIdx24<M5, 0xD, (outs GPR:$wb), (ins GPR:$r, i8imm:$arg),
-                          name # "_I", "((${r})),$arg">;
-      def _5_E : MemIdx24<M5, 0xE, (outs GPR:$wb), (ins GPR:$r, i8imm:$arg),
-                          name # "_D", "((${r})),$arg">;
-    }
-  }
-}
-
-// Loads and stores through A and B. Byte: LDAB 0x8x and STAB 0xAx move AL,
-// LDBB 0xCx and STBB 0xEx move BL. Word: LDA 0x9x, STA 0xBx, LDB 0xDx and
-// STB 0xFx move A and B (webCenREE dr/sr: REG.AL, REG.BL, REG.A, REG.B). The
-// data register is fixed, so it is an implicit def or use rather than an
-// operand.
-//
-// The literal form is the opcode and the value: one byte for the byte ops, a
-// big-endian word for the word ops. The load reads it; the store writes it,
-// patching the instruction stream.
-//
-// Modes 1, 2, 9, A, 5 and 6, D and E post-increment or pre-decrement the
-// index register (by the operand size, or by two when indirect: the pointer
-// is a word), so it is also an output tied to the index. Modes with bit 2
-// set (4, 5, 6, C, D, E) and the ((ptr)) forms read a pointer first, so a
-// store through them loads as well.
-// Opcode is the opcode byte with M = 0.
-class DataMemop<string name, int opc, Register reg, bit isload, bit isword> {
-    string Name = name;
-    int Opcode = opc;
-    Register Reg = reg;
-    bit IsLoad = isload;
-    bit IsWord = isword;
-}
-// 0x88-0x8F style: the address is the named word register.
-class RegDirect<string sfx, Register reg, bits<4> m> {
-    string Sfx = sfx;
-    Register Reg = reg;
-    bits<4> M = m;
-}
-
-foreach OP = [
-            DataMemop<"LDAB", 0x80, rAL, 1, 0>,
-            DataMemop<"LDA",  0x90, rA,  1, 1>,
-            DataMemop<"STAB", 0xA0, rAL, 0, 0>,
-            DataMemop<"STA",  0xB0, rA,  0, 1>,
-            DataMemop<"LDBB", 0xC0, rBL, 1, 0>,
-            DataMemop<"LDB",  0xD0, rB,  1, 1>,
-            DataMemop<"STBB", 0xE0, rBL, 0, 0>,
-            DataMemop<"STB",  0xF0, rB,  0, 1>
-        ] in {
-  defvar DataDefs = !if(OP.IsLoad, [OP.Reg], []<Register>);
-  defvar DataUses = !if(OP.IsLoad, []<Register>, [OP.Reg]);
-  defvar IsStore = !not(OP.IsLoad);
-  // Every one of these is AOP.XFR: Minus and Value follow the value moved.
-  let Defs = !listconcat(DataDefs, MV), Uses = DataUses, hasSideEffects = 0 in {
-    let mayLoad = 0, mayStore = IsStore in {
-      if OP.IsWord then
-        def OP.Name#_0 : MemOp24<OP.Opcode, (outs), (ins abs16:$arg), OP.Name,
-                                 "$arg">;
-      else
-        def OP.Name#_0 : MemOp16<OP.Opcode, (outs), (ins i8imm:$arg), OP.Name,
-                                 "$arg">;
-    }
-    defm OP.Name : MemModes<OP.Opcode, OP.Name, OP.IsLoad, IsStore>;
-  }
-
-  foreach R = [RegDirect<"A", rA, 0x8>, RegDirect<"B", rB, 0x9>,
-               RegDirect<"X", rX, 0xA>, RegDirect<"Y", rY, 0xB>,
-               RegDirect<"Z", rZ, 0xC>, RegDirect<"S", rS, 0xD>,
-               RegDirect<"C", rC, 0xE>, RegDirect<"P", rP, 0xF>] in
-    let Defs = !listconcat(DataDefs, MV), Uses = !listconcat(DataUses, [R.Reg]),
-        hasSideEffects = 0, mayLoad = OP.IsLoad, mayStore = IsStore in
-    def OP.Name#_#R.Sfx : OneByteOp<!add(OP.Opcode, R.M), OP.Name#"_"#R.Sfx>;
-}
-
-// LDX 0x6x and STX 0x6x+8 move X (webCenREE dr/sr: REG.X) with the same
-// modes and operand rules as LDA/STA, minus register-direct: 0x66 is SVC and
-// 0x67 is the MEM. group.
-foreach OP = [
-            DataMemop<"LDX", 0x60, rX, 1, 1>,
-            DataMemop<"STX", 0x68, rX, 0, 1>
-        ] in {
-  defvar IsStore = !not(OP.IsLoad);
-  let Defs = !listconcat(!if(OP.IsLoad, [OP.Reg], []<Register>), MV),
-      Uses = !if(OP.IsLoad, []<Register>, [OP.Reg]), hasSideEffects = 0 in {
-    let mayLoad = 0, mayStore = IsStore in
-    def OP.Name#_0 : MemOp24<OP.Opcode, (outs), (ins abs16:$arg), OP.Name,
-                             "$arg">;
-    defm OP.Name : MemModes<OP.Opcode, OP.Name, OP.IsLoad, IsStore>;
-  }
-}
-
-// D6. The wiki (OpC_D0-DF) and webCenREE rrsrfetchw agree: the low nibble
-// is the value being stored, and the high nibble's low bit picks the mode.
-// High even, low odd: store low to a direct address. `d6 89 92 b7` is
-// st Z, [0x92b7]. Both odd: store low to (high + big-endian imm16), the
-// inverse of the 5x XFR indexed load. `d6 35 00 05` stores X to [B+5]:
-// webCenREE writes get_rw(low) to imm + get_rw(high), and its disassembler
-// prints the base first. load7's text for that byte reads the nibbles the
-// other way round.
-// Both-even and left-odd/right-even are the webCenREE rrsrfetchw modes
-// added below.
-// STR is AOP.XFR, so it sets Minus and Value from the stored word.
-let Defs = MV, hasSideEffects = 0, mayLoad = 0, mayStore = 1 in
-def STRmem : RRW32<0xD6, (outs), (ins GPR:$src, abs16:$addr), "STR",
-                   "$src,(${addr})"> {
-  bits<4> src;
-  bits<16> addr;
-  let Hi = {src{3-1}, 0};
-  let Lo = {src{3-1}, 1};
-  let Word = addr;
-}
-// storeRegToStackSlot emits this with S as the base and a frame index as
-// the displacement.
-let hasSideEffects = 0, mayLoad = 0, mayStore = 1, Defs = MV in
-def STRidx : RRW32<0xD6, (outs), (ins GPR:$src, GPR:$base, i16imm:$disp),
-                   "STR", "$src,(${base}),$disp"> {
-  bits<4> src;
-  bits<4> base;
-  bits<16> disp;
-  let Hi = {base{3-1}, 1};
-  let Lo = {src{3-1}, 1};
-  let Word = disp;
-}
-
-let Defs = MV, hasSideEffects = 0, mayLoad = 0, mayStore = 1 in {
-def STRReg : CenturionInst16<(outs), (ins GPR:$src, GPR:$dst), "STR",
-                             "$src,$dst"> {
-  bits<4> src;
-  bits<4> dst;
-  let Inst{15-8} = 0xD6;
-  let Inst{7-0} = {src, dst};
-}
-def STRLit : RRW32<0xD6, (outs), (ins GPR:$dst, abs16:$imm), "STR",
-                   "$dst,$imm"> {
-  bits<4> dst;
-  bits<16> imm;
-  let Hi = 0b0001;
-  let Lo = dst;
-  let Word = imm;
-}
-}
-
-//===----------------------------------------------------------------------===//
-// Jumps and calls
-//===----------------------------------------------------------------------===//
-
-// JMP and JSR have no literal form. Direct is opcode 0x79/0x71 plus a
-// big-endian address: webCenREE lea_dir reads it with pcfetchw, then f_jsr
-// pushes X and sets X to the PC it just advanced past that word. RSR copies
-// X into the PC and pops the saved X, so from the caller X is unchanged.
-// X is callee-saved, which is that fact: listing it as a use here would
-// demand a defined X even in a function that never touches it. S is a use
-// because the push reads it. The call's register mask says which other
-// registers the callee gives back.
-// JMP and JSR use LDX's modes: the target is in the instruction, read from
-// memory (the double parentheses), or a register, which an _I or _D form
-// steps. JSR also pushes X, which is not marked as a store: isCall already
-// orders it, and the call node its patterns match does not store.
-//
-// JMP (PC),b is the selected jump; JMP (addr) is its long form after branch
-// relaxation.
-let isBranch = 1, isTerminator = 1, isBarrier = 1, hasSideEffects = 0 in
-defm JMP : MemModes<0x70, "JMP", 0, 0, /*indBr=*/1>;
-
-// Tail call. Same transfer as JMP (addr): X is left holding this function's
-// return address, and the callee's RSR returns to our caller. isReturn puts
-// the epilogue in front of it. It is not a branch, because branch relaxation
-// treats every unconditional branch as a jump to a block. It is emitted as
-// JMP_1 (the PseudoInstExpansion), so the disassembler, which already knows
-// JMP (addr), does not grow a second copy of those bits. Size is 3 so a
-// short branch that jumps over this call measures it.
-let isReturn = 1, isTerminator = 1, isBarrier = 1, isCodeGenOnly = 1,
-    isPseudo = 1, hasSideEffects = 1, mayLoad = 0, mayStore = 0, Size = 3 in
-def TAILJMP : CenturionInst<(outs), (ins abs16:$dst), "JMP", "(${dst})">,
-              PseudoInstExpansion<(JMP_1 abs16:$dst)>;
-let isCall = 1, hasSideEffects = 1, Uses = [rS] in
-defm JSR : MemModes<0x78, "JSR", 0, 0>;
-
-// CALLSEQ_START/END. The outgoing area is reserved in the prologue, so
-// CPU6FrameLowering::eliminateCallFramePseudoInstr deletes these.
-let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1, mayLoad = 0,
-    mayStore = 0, Uses = [rS], Defs = [rS] in {
-def ADJCALLSTACKDOWN : CenturionInst<(outs), (ins i16imm:$amt1, i16imm:$amt2),
-                                    "#ADJCALLSTACKDOWN", "$amt1, $amt2">;
-def ADJCALLSTACKUP   : CenturionInst<(outs), (ins i16imm:$amt1, i16imm:$amt2),
-                                    "#ADJCALLSTACKUP", "$amt1, $amt2">;
-}
-
-//===----------------------------------------------------------------------===//
-// Block move
-//===----------------------------------------------------------------------===//
-
-// Opcode families 0x47 (immediate count-1) and 0x67 (count in AL), built on
-// the extended-mode operands below (4- through 7-byte encodings). WIPL /
-// load7 reference forms:
-//   `47 4c 00 ff 02 65`  MVF (1)=0xFF, /0x0265   (mode 0xC, lit + abs)
-//   `47 9c 09 a0 03 65`  FIL (10)=0xA0, /0x0365
-//   `67 4a 86`           MVFR -Z,-Y              (mode 0xA, two regs)
-//   `67 4a 64`           memcpy AL, [Y], [X]
-//
-// MVF is selector 4, FIL is 9, CPF is 8. A 0x47 length is immediate
-// count-1 (at most 256 bytes); MVFR/FILR/CPFR take that length in AL.
-// Codegen selects the register forms and, for a single-use address, the
-// absolute and indexed 0x47 forms. MVFR is the variable-length copy.
-// CPFR_RR is the variable-length compare; the other 0x67 compare forms
-// stay in the assembler.
-//
-// Run in the CenREE microcode simulator: the copy goes one byte at a time
-// from the lowest address up, so a destination one byte above its source
-// repeats the first byte. Register operands are only read. MVFR ignores AU.
-// MVF and MVFR set Minus and Value from the bytes copied. FIL left both
-// flags as they were. Each costs about 60 microcycles plus 8 per byte copied
-// or 5 per byte filled.
-// A selector of one of the extended-mode groups below. Flags is the condition
-// bits this selector writes. Empty means none.
-class OpSel<string name, bits<4> sel, list<Register> flags = []> {
-  string Name = name;
-  bits<4> Sel = sel;
-  list<Register> Flags = flags;
-}
-
-//===----------------------------------------------------------------------===//
-// Extended-mode operands (0x2E, 0x46 literal, 0x47, 0x67)
-//===----------------------------------------------------------------------===//
-
-// These groups share one layout: the opcode, a selector nibble, a mode nibble
-// (source mode times 4 plus destination mode), then the source tail and the
-// destination tail. 0x47 puts count-1 between the mode byte and the tails;
-// 0x46 puts its lengths before the selector. webCenREE ex_decode /
-// decode_exmode:
-//   mode 0  A    a big-endian 16-bit address.
-//   mode 1  X    an index byte and a displacement. The index byte is the
-//                register in bits 7-5 and, in bit 4, 0 for a signed byte
-//                displacement (X8) or 1 for a word (X16). Its low nibble is 0
-//                here; webCenREE also allows a second even register there.
-//   mode 2  R    a register byte. A source keeps the register in the high
-//                nibble and a destination in the low one; two register sides
-//                share one byte (ExtRR).
-//   mode 3  L    an inline literal byte. Source only.
-// The mixins give each side its fields, tail, operands and assembly text; each
-// def joins them after its group's head. An address source's relocation sits
-// ahead of the destination tail, so its operand is the abs16 with that tail's
-// length.
-class ExtSrcA<DAGOperand op> {
-  bits<2> SMode = 0;
-  bits<16> sa;
-  bits<16> STail = sa;
-  dag SIns = (ins op:$sa);
-  string SAsm = "(${sa})";
-}
-class ExtSrcX8 {
-  bits<2> SMode = 1;
-  bits<4> sbase;
-  bits<8> sdisp;
-  bits<16> STail = {sbase{3-1}, 0b0, 0b0000, sdisp};
-  dag SIns = (ins GPR:$sbase, simm8:$sdisp);
-  string SAsm = "(${sbase}),$sdisp";
-}
-class ExtSrcX16 {
-  bits<2> SMode = 1;
-  bits<4> sbase;
-  bits<16> swdisp;
-  bits<24> STail = {sbase{3-1}, 0b1, 0b0000, swdisp};
-  dag SIns = (ins GPR:$sbase, simm16:$swdisp);
-  string SAsm = "(${sbase}),(${swdisp})";
-}
-class ExtSrcR {
-  bits<2> SMode = 2;
-  bits<4> sreg;
-  bits<8> STail = {sreg, 0b0000};
-  dag SIns = (ins GPR:$sreg);
-  string SAsm = "$sreg";
-}
-class ExtSrcL<DAGOperand op> {
-  bits<2> SMode = 3;
-  bits<8> slit;
-  bits<8> STail = slit;
-  dag SIns = (ins op:$slit);
-  string SAsm = "$slit";
-}
-class ExtDstA {
-  bits<2> DMode = 0;
-  bits<16> da;
-  bits<16> DTail = da;
-  dag DIns = (ins abs16:$da);
-  string DAsm = "(${da})";
-}
-class ExtDstX8 {
-  bits<2> DMode = 1;
-  bits<4> dbase;
-  bits<8> ddisp;
-  bits<16> DTail = {dbase{3-1}, 0b0, 0b0000, ddisp};
-  dag DIns = (ins GPR:$dbase, simm8:$ddisp);
-  string DAsm = "(${dbase}),$ddisp";
-}
-class ExtDstX16 {
-  bits<2> DMode = 1;
-  bits<4> dbase;
-  bits<16> dwdisp;
-  bits<24> DTail = {dbase{3-1}, 0b1, 0b0000, dwdisp};
-  dag DIns = (ins GPR:$dbase, simm16:$dwdisp);
-  string DAsm = "(${dbase}),(${dwdisp})";
-}
-class ExtDstR {
-  bits<2> DMode = 2;
-  bits<4> dreg;
-  bits<8> DTail = {0b0000, dreg};
-  dag DIns = (ins GPR:$dreg);
-  string DAsm = "$dreg";
-}
-
-// Two registers in one byte, for the groups with no count or length.
-class ExtRR<bits<8> op, bits<4> sel, string name>
-      : CenturionInst24<(outs), (ins GPR:$sreg, GPR:$dreg), name,
-                        "$sreg,$dreg"> {
-  bits<4> sreg;
-  bits<4> dreg;
-  let Inst = {op, sel, 0b10, 0b10, sreg, dreg};
-}
-
-// 0x2E and 0x67: the opcode, the selector and modes, then the tails. Every
-// pair of the A, X8, X16 and R sides except register-register (ExtRR) and
-// X16 on both sides.
-multiclass ExtMem<bits<8> op, bits<4> sel, string name> {
-  def _RD : CenturionInst40<(outs), (ins), name, "">, ExtSrcR, ExtDstA {
-    let Inst = {op, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(SIns, DIns);
-    let AsmString = name # "\t" # SAsm # "," # DAsm;
-  }
-  def _DR : CenturionInst40<(outs), (ins), name, "">, ExtSrcA<abs16_t1>,
-            ExtDstR {
-    let Inst = {op, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(SIns, DIns);
-    let AsmString = name # "\t" # SAsm # "," # DAsm;
-  }
-  def _DD : CenturionInst48<(outs), (ins), name, "">, ExtSrcA<abs16_t2>,
-            ExtDstA {
-    let Inst = {op, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(SIns, DIns);
-    let AsmString = name # "\t" # SAsm # "," # DAsm;
-  }
-  def _I8R : CenturionInst40<(outs), (ins), name, "">, ExtSrcX8, ExtDstR {
-    let Inst = {op, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(SIns, DIns);
-    let AsmString = name # "\t" # SAsm # "," # DAsm;
-  }
-  def _RI8 : CenturionInst40<(outs), (ins), name, "">, ExtSrcR, ExtDstX8 {
-    let Inst = {op, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(SIns, DIns);
-    let AsmString = name # "\t" # SAsm # "," # DAsm;
-  }
-  def _I8D : CenturionInst48<(outs), (ins), name, "">, ExtSrcX8, ExtDstA {
-    let Inst = {op, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(SIns, DIns);
-    let AsmString = name # "\t" # SAsm # "," # DAsm;
-  }
-  def _DI8 : CenturionInst48<(outs), (ins), name, "">, ExtSrcA<abs16_t2>,
-             ExtDstX8 {
-    let Inst = {op, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(SIns, DIns);
-    let AsmString = name # "\t" # SAsm # "," # DAsm;
-  }
-  def _I8I8 : CenturionInst48<(outs), (ins), name, "">, ExtSrcX8, ExtDstX8 {
-    let Inst = {op, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(SIns, DIns);
-    let AsmString = name # "\t" # SAsm # "," # DAsm;
-  }
-  def _I16R : CenturionInst48<(outs), (ins), name, "">, ExtSrcX16, ExtDstR {
-    let Inst = {op, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(SIns, DIns);
-    let AsmString = name # "\t" # SAsm # "," # DAsm;
-  }
-  def _RI16 : CenturionInst48<(outs), (ins), name, "">, ExtSrcR, ExtDstX16 {
-    let Inst = {op, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(SIns, DIns);
-    let AsmString = name # "\t" # SAsm # "," # DAsm;
-  }
-  def _I16D : CenturionInst56<(outs), (ins), name, "">, ExtSrcX16, ExtDstA {
-    let Inst = {op, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(SIns, DIns);
-    let AsmString = name # "\t" # SAsm # "," # DAsm;
-  }
-  def _DI16 : CenturionInst56<(outs), (ins), name, "">, ExtSrcA<abs16_t3>,
-              ExtDstX16 {
-    let Inst = {op, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(SIns, DIns);
-    let AsmString = name # "\t" # SAsm # "," # DAsm;
-  }
-  def _I8I16 : CenturionInst56<(outs), (ins), name, "">, ExtSrcX8,
-               ExtDstX16 {
-    let Inst = {op, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(SIns, DIns);
-    let AsmString = name # "\t" # SAsm # "," # DAsm;
-  }
-  def _I16I8 : CenturionInst56<(outs), (ins), name, "">, ExtSrcX16,
-               ExtDstX8 {
-    let Inst = {op, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(SIns, DIns);
-    let AsmString = name # "\t" # SAsm # "," # DAsm;
-  }
-}
-
-// A literal source byte into each destination side, for 0x2E and 0x67. The
-// defs are NAME followed by D, R, I8 or I16.
-multiclass ExtLit<bits<8> op, bits<4> sel, string name, DAGOperand lit> {
-  def NAME # "D" : CenturionInst40<(outs), (ins), name, "">, ExtSrcL<lit>,
-                   ExtDstA {
-    let Inst = {op, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(SIns, DIns);
-    let AsmString = name # "\t" # SAsm # "," # DAsm;
-  }
-  def NAME # "R" : CenturionInst32<(outs), (ins), name, "">, ExtSrcL<lit>,
-                   ExtDstR {
-    let Inst = {op, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(SIns, DIns);
-    let AsmString = name # "\t" # SAsm # "," # DAsm;
-  }
-  def NAME # "I8" : CenturionInst40<(outs), (ins), name, "">, ExtSrcL<lit>,
-                    ExtDstX8 {
-    let Inst = {op, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(SIns, DIns);
-    let AsmString = name # "\t" # SAsm # "," # DAsm;
-  }
-  def NAME # "I16" : CenturionInst48<(outs), (ins), name, "">, ExtSrcL<lit>,
-                     ExtDstX16 {
-    let Inst = {op, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(SIns, DIns);
-    let AsmString = name # "\t" # SAsm # "," # DAsm;
-  }
-}
-
-// 0x47: the opcode, the selector and modes, count-1, then the tails.
-class Blk47Count {
-  bits<8> Op = 0x47;
-  bits<8> count;
-  dag CountIns = (ins uimm8:$count);
-}
-multiclass Blk47Mem<bits<4> sel, string name> {
-  def _RR : CenturionInst32<(outs), (ins uimm8:$count, GPR:$sreg, GPR:$dreg),
-                            name, "$count,$sreg,$dreg">, Blk47Count {
-    bits<4> sreg;
-    bits<4> dreg;
-    let Inst = {Op, sel, 0b10, 0b10, count, sreg, dreg};
-  }
-  def _RD : CenturionInst48<(outs), (ins), name, "">, Blk47Count, ExtSrcR,
-            ExtDstA {
-    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
-    let InOperandList = !con(CountIns, SIns, DIns);
-    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
-  }
-  def _DR : CenturionInst48<(outs), (ins), name, "">, Blk47Count,
-            ExtSrcA<abs16_t1>, ExtDstR {
-    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
-    let InOperandList = !con(CountIns, SIns, DIns);
-    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
-  }
-  def _DD : CenturionInst56<(outs), (ins), name, "">, Blk47Count,
-            ExtSrcA<abs16_t2>, ExtDstA {
-    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
-    let InOperandList = !con(CountIns, SIns, DIns);
-    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
-  }
-  def _I8D : CenturionInst56<(outs), (ins), name, "">, Blk47Count, ExtSrcX8,
-             ExtDstA {
-    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
-    let InOperandList = !con(CountIns, SIns, DIns);
-    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
-  }
-  def _DI8 : CenturionInst56<(outs), (ins), name, "">, Blk47Count,
-             ExtSrcA<abs16_t2>, ExtDstX8 {
-    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
-    let InOperandList = !con(CountIns, SIns, DIns);
-    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
-  }
-  def _I8I8 : CenturionInst56<(outs), (ins), name, "">, Blk47Count, ExtSrcX8,
-              ExtDstX8 {
-    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
-    let InOperandList = !con(CountIns, SIns, DIns);
-    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
-  }
-  def _I8R : CenturionInst48<(outs), (ins), name, "">, Blk47Count, ExtSrcX8,
-             ExtDstR {
-    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
-    let InOperandList = !con(CountIns, SIns, DIns);
-    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
-  }
-  def _RI8 : CenturionInst48<(outs), (ins), name, "">, Blk47Count, ExtSrcR,
-             ExtDstX8 {
-    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
-    let InOperandList = !con(CountIns, SIns, DIns);
-    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
-  }
-  def _I16R : CenturionInst56<(outs), (ins), name, "">, Blk47Count,
-              ExtSrcX16, ExtDstR {
-    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
-    let InOperandList = !con(CountIns, SIns, DIns);
-    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
-  }
-  def _RI16 : CenturionInst56<(outs), (ins), name, "">, Blk47Count, ExtSrcR,
-              ExtDstX16 {
-    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
-    let InOperandList = !con(CountIns, SIns, DIns);
-    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
-  }
-}
-
-// A literal byte (FIL's fill byte) into a register or an indexed destination.
-// The address destination is FIL itself, below.
-multiclass Blk47Lit<bits<4> sel, string name> {
-  def _R : CenturionInst40<(outs), (ins), name, "">, Blk47Count,
-           ExtSrcL<i8imm>, ExtDstR {
-    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
-    let InOperandList = !con(CountIns, SIns, DIns);
-    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
-  }
-  def _I8 : CenturionInst48<(outs), (ins), name, "">, Blk47Count,
-            ExtSrcL<i8imm>, ExtDstX8 {
-    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
-    let InOperandList = !con(CountIns, SIns, DIns);
-    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
-  }
-  def _I16 : CenturionInst56<(outs), (ins), name, "">, Blk47Count,
-             ExtSrcL<i8imm>, ExtDstX16 {
-    let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
-    let InOperandList = !con(CountIns, SIns, DIns);
-    let AsmString = name # "\t$count," # SAsm # "," # DAsm;
-  }
-}
-
-// A literal byte into an address, with count-1: MVF and FIL.
-class Blk47LitD<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins), name, "">, Blk47Count, ExtSrcL<i8imm>,
-        ExtDstA {
-  let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
-  let InOperandList = !con(CountIns, SIns, DIns);
-  let AsmString = name # "\t$count," # SAsm # "," # DAsm;
-}
-
-// MVF clears Minus and Value, then sets them from the bytes it copied.
-// Fault and Link are left alone. FIL does not touch the flags. The absolute
-// FIL is the memset of a global; MVF's literal form is assembler-only.
-let Defs = MV, hasSideEffects = 0, mayLoad = 1, mayStore = 1 in
-def MVF : Blk47LitD<4, "MVF">;
-let mayStore = 1, mayLoad = 0, hasSideEffects = 0 in
-def FIL : Blk47LitD<9, "FIL">;
-
-// MVF copies and CPF compares, count-1 bytes at a time. CPF only reads.
-foreach OP = [OpSel<"MVF", 4, MV>, OpSel<"CPF", 8, FLMV>] in
-  let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "CPF"),
-      hasSideEffects = 0 in
-  defm OP.Name : Blk47Mem<OP.Sel, OP.Name>;
-let mayLoad = 0, mayStore = 1, hasSideEffects = 0 in
-defm FIL : Blk47Lit<9, "FIL">;
-
-// 0x67 takes the length in AL. MVFR copies, CPFR compares (reading only),
-// and FILR fills.
-let Uses = [rAL], Defs = MV, mayLoad = 1, mayStore = 1, hasSideEffects = 0 in
-def MVFR : ExtRR<0x67, 4, "MVFR">;
-let Uses = [rAL], Defs = FLMV, mayLoad = 1, mayStore = 0,
-    hasSideEffects = 0 in
-def CPFR_RR : ExtRR<0x67, 8, "CPFR">;
-foreach OP = [OpSel<"MVFR", 4>, OpSel<"CPFR", 8>] in
-  let hasSideEffects = 0, mayLoad = 1, mayStore = !ne(OP.Name, "CPFR") in
-  defm OP.Name : ExtMem<0x67, OP.Sel, OP.Name>;
-let hasSideEffects = 0, mayLoad = 0, mayStore = 1 in
-defm FILR_ : ExtLit<0x67, 9, "FILR", i8imm>;
-
-//===----------------------------------------------------------------------===//
-// Bignum
-//===----------------------------------------------------------------------===//
-
-// Opcode family 0x46: `46 llllkkkk ssssmmnn`, then the operand tails, as
-// webCenREE decodes them (cen.ts ex_decode; decode_exmode prints them).
-//
-//   llll, kkkk  Source and destination length-1. 3 is a 4-byte operand (an
-//               i32), 7 is 8 bytes (an i64), and 15 is 16 bytes (an i128).
-//               1 to 16 bytes are valid.
-//               Memory is big-endian: the address names the most significant
-//               byte.
-//   ssss        Selector, see BigOps below.
-//   mm, nn      Source and destination addressing mode:
-//                 0 address   a 16-bit big-endian address word             (A)
-//                 1 indexed   an index byte, then a disp8                  (X)
-//                 2 register  one byte, source in the high nibble and
-//                             destination in the low one. Two register
-//                             operands share that byte.                    (R)
-//                 3 literal   inline bytes, source only. See BNLit.
-//   The tails follow the prefix, source first. Selectors 0-8 compute
-//   Dest := Dest op Src. CFB (9) swaps the operand order.
-//
-// Index byte: the base register in the high nibble, whose low bit selects a
-// disp16 instead of the disp8 used here, and a second register to add in the
-// low nibble, 0 here. webCenREE rejects an odd register nibble.
-//
-// A def name ends in the source and destination mode: BNA_AA is two address
-// words and BNA_RR is two registers. Assembly spells A as `(sym)`, X as
-// `(reg),disp` and R as a bare register. Codegen selects every mode. The
-// indexed displacement is the signed byte here; a slot that does not fit is
-// materialized with ADD and the register form.
-//
-// Selectors:
-//   0 BNA  ADD    Dest := Dest + Src                         F L M V
-//   1 BNS  SUB    Dest := Dest - Src                         F L M V
-//   2 BNC  CMP    flags of Dest - Src, Dest unchanged        F L M V
-//   3 ZAD  MOV    Dest := Src, zero filled if Dest is wider  F M V
-//   4 ZSU  NEG    Dest := -Src
-//   5 M    SMUL   Dest := Dest * Src, the low bytes of the product
-//   6 D    DIV    Dest := Dest / Src, signed, truncated toward zero
-//   7 DRM  DIVREM Dest := Dest / Src as D does, and the remainder (sign of
-//                 the dividend) is written to the Dest-sized bytes at the
-//                 address in A. A is read and left unchanged.
-//   8 CTB  TOBIN  9 CFB  FMBIN
-// A, S and C are register names, so the first three are spelled BNA, BNS and
-// BNC. cen.ts implements only ZAD and CTB. ZAD walks from the least
-// significant byte: V is set when every byte written is zero, M follows the
-// source sign byte, F is set when the source and final destination sign bytes
-// differ in sign, and Link is untouched.
-//
-// The results of BNA, BNS, BNC, ZSU, M, D and DRM were confirmed on the machine
-// (bignum*.c and bnprobe.c in cent_stdlibs), including where DRM puts its
-// remainder. They were run on 4 and 8 bytes, with negative values, and with
-// Src and Dest at one address (for DRM: the divisor, as the remainder's
-// address). The one surprise: DRM writes the remainder after the quotient, but
-// with the remainder sent to the Dest bytes the quotient's sign fix also hits
-// it, so -22 % 7 gave +1 and 22 % -7 gave -1. A remainder sent to the Src
-// bytes was right for every sign combination. The values of the flags other
-// than what BNC's users read are not known, so every
-// selector that computes lists all of F, L, M and V as clobbered. Codegen
-// reads V for == and !=, and Link for unsigned order, as it does after SUB:
-// Link set means no borrow.
-//
-// Microcode bugs. People who have reverse engineered this machine report
-// that the 0x46 arithmetic is wrong for some values, and that the bugs
-// show up more as the length grows (the hardware length goes to 16 bytes,
-// 128 bits). CPL's remedy is to run the operation at a higher length and
-// then narrow to the precision the program asked for. This backend does
-// not do that. combineBignumStore / combineBignumSetCC select the
-// operation at the width of the IR value. A wrong result from an
-// instruction whose selector, lengths, operand order, and addresses are
-// right is a microcode bug. Leave the instruction in place. Do not drop
-// the fold, retarget the operation at compiler-rt, or synthesize a wider
-// intermediate to hide it. The DRM remainder placement above is different:
-// that one is understood, and the selector keeps the remainder off the
-// quotient's bytes. An uncharacterized wrong answer is not a selection failure.
-//
-// M (selector 5) is one of those, and the wrong part is Fault. Stepping
-// webCenREE's microcode (cpu.step; cen.ts does not implement this
-// selector) stored the low Dest bytes of the signed product on every
-// trial, big-endian two's complement. Trials: all 65536 one-byte pairs
-// with both operands in -128..127; the sign, zero, and power-of-two
-// corners at 2, 4, and 8 bytes, including unequal lengths, Src and Dest
-// at one address, and Fault both clear and set on entry; the same
-// corners at 3, 5, 6, 7, and 16 bytes, including a 1-byte operand
-// against a 16-byte one. Same-address operands were part of the 1, 2,
-// 4, and 8 byte runs. Operands were absolute addresses. Value was set
-// exactly when the stored bytes were zero, and Minus followed their
-// sign bit. A product of zero was stored as zeros with Value set, and so
-// was a product of exactly -(2^(8*DestLen)), whose low Dest bytes are zero.
-// The stored zero is the right truncation. Link was clear after every
-// multiply in those sweeps. M also cleared an incoming Link: ADD of
-// 0x8000 and 0x8000 leaves V, Fault, and Link set, and the following
-// one-byte M ended with Link clear for 2*3, for 0*-1, and for -128*2.
-//
-// Fault is computed and written. The bit on entry does not stick: RF
-// and SF before the same multiply produce the same Fault, and the
-// incoming Link test above had Fault set and a fitting 2*3 cleared it.
-// Two products write the wrong Fault. Both show up at every Dest length
-// tried, with the negative factor on either side. The width below is
-// the Dest length. A 1-byte Src against a 16-byte Dest, and a 16-byte
-// Src against a 1-byte Dest, followed these rules.
-//
-//   The product is 0 and either operand is negative. Fault is set.
-//   0*0, 0 times a positive, and a positive times 0 leave Fault clear.
-//   All 256 one-byte
-//   pairs of that shape set Fault, and no other one-byte pair whose
-//   product was 0 did. The bytes are zero and Value is set; only Fault is
-//   wrong. 0 is not negative, so a negative times a negative is not in
-//   this set.
-//
-//   The product is exactly -(2^(8*DestLen)). Fault is clear. The stored
-//   bytes are zero and Value is set, but the product does not fit in a
-//   signed Dest, so Fault should be set. On one byte the only such
-//   pairs are the twelve factorizations of -256 that fit in a signed
-//   byte: 2*-128, 4*-64, 8*-32, 16*-16, 32*-8, 64*-4, and each swap.
-//   Every other one-byte pair set Fault exactly when the product did
-//   not fit. The neighbors of this product do set Fault:
-//   +2^(8*DestLen) (the most negative Dest value times -2, and
-//   4*2^(8*DestLen-2)), -(2^(8*DestLen+1)) (that value times 4, and
-//   -8*2^(8*DestLen-2)), and the most negative Dest value times -1,
-//   which overflows to +2^(8*DestLen-1). The most negative value itself
-//   fits (times 1, and -2*2^(8*DestLen-2)) and Fault stays clear.
-//   A 16-byte most-negative value times a 1-byte 2 misses Fault. A
-//   1-byte 0 times a 16-byte -1 sets it.
-//
-// A branch on Fault after M therefore treats a negative times zero as
-// overflow, and treats an overflow to exactly -(2^(8*DestLen)) as a
-// zero result that fit. The stored bits and Value are still the low part
-// of the signed product. Selector, lengths, operand order, and
-// addresses are right. Leave M at the width of the IR value.
-
-// The prefix shared by every layout: opcode, lengths, selector, modes.
-class BNHead<bits<4> sel, bits<2> sm, bits<2> dm> {
-  bits<4> l;
-  bits<4> k;
-  bits<24> Head = {0b01000110, l, k, sel, sm, dm};
-}
-
-class BN_AA<bits<4> sel, string name>
-      : CenturionInst56<(outs),
-          (ins uimm4:$l, uimm4:$k, abs16_t2:$src, abs16:$dst),
-          name, "$l,$k,(${src}),(${dst})">,
-        BNHead<sel, 0, 0> {
-  bits<16> src;
-  bits<16> dst;
-  let Inst{55-32} = Head;
-  let Inst{31-16} = src;
-  let Inst{15-0} = dst;
-}
-
-class BN_AX<bits<4> sel, string name>
-      : CenturionInst56<(outs),
-          (ins uimm4:$l, uimm4:$k, abs16_t2:$src, GPR:$dbase, simm8:$ddisp),
-          name, "$l,$k,(${src}),(${dbase}),$ddisp">,
-        BNHead<sel, 0, 1> {
-  bits<16> src;
-  bits<4> dbase;
-  bits<8> ddisp;
-  let Inst{55-32} = Head;
-  let Inst{31-16} = src;
-  let Inst{15-0} = {dbase{3-1}, 0b0, 0b0000, ddisp};
-}
-
-class BN_AR<bits<4> sel, string name>
-      : CenturionInst48<(outs),
-          (ins uimm4:$l, uimm4:$k, abs16_t1:$src, GPR:$dst),
-          name, "$l,$k,(${src}),$dst">,
-        BNHead<sel, 0, 2> {
-  bits<16> src;
-  bits<4> dst;
-  let Inst{47-24} = Head;
-  let Inst{23-8} = src;
-  let Inst{7-0} = {0b0000, dst};
-}
-
-class BN_XA<bits<4> sel, string name>
-      : CenturionInst56<(outs),
-          (ins uimm4:$l, uimm4:$k, GPR:$sbase, simm8:$sdisp, abs16:$dst),
-          name, "$l,$k,(${sbase}),$sdisp,(${dst})">,
-        BNHead<sel, 1, 0> {
-  bits<4> sbase;
-  bits<8> sdisp;
-  bits<16> dst;
-  let Inst{55-32} = Head;
-  let Inst{31-16} = {sbase{3-1}, 0b0, 0b0000, sdisp};
-  let Inst{15-0} = dst;
-}
-
-class BN_XX<bits<4> sel, string name>
-      : CenturionInst56<(outs),
-          (ins uimm4:$l, uimm4:$k, GPR:$sbase, simm8:$sdisp,
-               GPR:$dbase, simm8:$ddisp),
-          name, "$l,$k,(${sbase}),$sdisp,(${dbase}),$ddisp">,
-        BNHead<sel, 1, 1> {
-  bits<4> sbase;
-  bits<8> sdisp;
-  bits<4> dbase;
-  bits<8> ddisp;
-  let Inst{55-32} = Head;
-  let Inst{31-16} = {sbase{3-1}, 0b0, 0b0000, sdisp};
-  let Inst{15-0} = {dbase{3-1}, 0b0, 0b0000, ddisp};
-}
-
-class BN_XR<bits<4> sel, string name>
-      : CenturionInst48<(outs),
-          (ins uimm4:$l, uimm4:$k, GPR:$sbase, simm8:$sdisp, GPR:$dst),
-          name, "$l,$k,(${sbase}),$sdisp,$dst">,
-        BNHead<sel, 1, 2> {
-  bits<4> sbase;
-  bits<8> sdisp;
-  bits<4> dst;
-  let Inst{47-24} = Head;
-  let Inst{23-8} = {sbase{3-1}, 0b0, 0b0000, sdisp};
-  let Inst{7-0} = {0b0000, dst};
-}
-
-class BN_RA<bits<4> sel, string name>
-      : CenturionInst48<(outs),
-          (ins uimm4:$l, uimm4:$k, GPR:$src, abs16:$dst),
-          name, "$l,$k,$src,(${dst})">,
-        BNHead<sel, 2, 0> {
-  bits<4> src;
-  bits<16> dst;
-  let Inst{47-24} = Head;
-  let Inst{23-16} = {src, 0b0000};
-  let Inst{15-0} = dst;
-}
-
-class BN_RX<bits<4> sel, string name>
-      : CenturionInst48<(outs),
-          (ins uimm4:$l, uimm4:$k, GPR:$src, GPR:$dbase, simm8:$ddisp),
-          name, "$l,$k,$src,(${dbase}),$ddisp">,
-        BNHead<sel, 2, 1> {
-  bits<4> src;
-  bits<4> dbase;
-  bits<8> ddisp;
-  let Inst{47-24} = Head;
-  let Inst{23-16} = {src, 0b0000};
-  let Inst{15-0} = {dbase{3-1}, 0b0, 0b0000, ddisp};
-}
-
-class BN_RR<bits<4> sel, string name>
-      : CenturionInst32<(outs),
-          (ins uimm4:$l, uimm4:$k, GPR:$src, GPR:$dst),
-          name, "$l,$k,$src,$dst">,
-        BNHead<sel, 2, 2> {
-  bits<4> src;
-  bits<4> dst;
-  let Inst{31-8} = Head;
-  let Inst{7-0} = {src, dst};
-}
-
-// Every 0x46 selector, shared by the register/address forms and the literal
-// forms below. Flags is what the selector writes.
-defvar BigOps = [
-    OpSel<"BNA", 0, FLMV>,
-    OpSel<"BNS", 1, FLMV>,
-    OpSel<"BNC", 2, FLMV>,
-    OpSel<"ZAD", 3, [rF, rM, rV]>,
-    OpSel<"ZSU", 4, FLMV>,
-    OpSel<"M", 5, FLMV>,
-    OpSel<"D", 6, FLMV>,
-    OpSel<"DRM", 7, FLMV>,
-    OpSel<"CTB", 8, [rL]>,
-    OpSel<"CFB", 9>
-];
-
-// The operands are read from memory, and every selector but BNC writes the
-// destination back. DRM also reads the remainder's address from A.
-foreach OP = BigOps in {
-  let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "BNC"),
-      hasSideEffects = 0,
-      Uses = !if(!eq(OP.Name, "DRM"), [rA], []<Register>) in {
-    def OP.Name#_AA : BN_AA<OP.Sel, OP.Name>;
-    def OP.Name#_AX : BN_AX<OP.Sel, OP.Name>;
-    def OP.Name#_AR : BN_AR<OP.Sel, OP.Name>;
-    def OP.Name#_XA : BN_XA<OP.Sel, OP.Name>;
-    def OP.Name#_XX : BN_XX<OP.Sel, OP.Name>;
-    def OP.Name#_XR : BN_XR<OP.Sel, OP.Name>;
-    def OP.Name#_RA : BN_RA<OP.Sel, OP.Name>;
-    def OP.Name#_RX : BN_RX<OP.Sel, OP.Name>;
-    def OP.Name#_RR : BN_RR<OP.Sel, OP.Name>;
-  }
-}
-
-// Each opcode above, by selector and addressing mode. The mode is
-// CPU6BignumMode: the source kind times 3 plus the destination kind, with A
-// (address) 0, X (indexed) 1 and R (register) 2. getCPU6BignumEntry finds an
-// opcode's selector and mode; getCPU6BignumEntryBySelMode finds the opcode
-// for a selector in another mode.
-class CPU6BignumEntry<Instruction inst, bits<4> sel, bits<4> mode> {
-  Instruction Opcode = inst;
-  bits<4> Sel = sel;
-  bits<4> Mode = mode;
-}
-defvar BNModes = ["AA", "AX", "AR", "XA", "XX", "XR", "RA", "RX", "RR"];
-foreach OP = BigOps in
-  foreach M = !range(9) in
-    def : CPU6BignumEntry<
-              !cast<Instruction>(!strconcat(OP.Name, "_", BNModes[M])),
-              OP.Sel, M>;
-def CPU6BignumTable : GenericTable {
-  let FilterClass = "CPU6BignumEntry";
-  let CppTypeName = "CPU6BignumEntry";
-  let Fields = ["Opcode", "Sel", "Mode"];
-  let PrimaryKey = ["Opcode"];
-  let PrimaryKeyName = "getCPU6BignumEntry";
-}
-def getCPU6BignumEntryBySelMode : SearchIndex {
-  let Table = CPU6BignumTable;
-  let Key = ["Sel", "Mode"];
-}
-
-// Literal source (mode 3, one inline byte) into each destination mode.
-// CenREE sign-extends that byte and adds it at the low byte: 0xFF into a
-// zero i32 is -1, and 0x000000FF + 1 carries to 0x100. The address word is
-// the last two bytes, so its relocation is abs16 (tail 0). A number still
-// assembles: BNA 1,255,(613).
-class BNLitLen {
-  bits<8> Op = 0x46;
-  bits<4> k;
-  dag KIns = (ins uimm4:$k);
-}
-// The lengths byte (source length 0, destination k), the selector and modes,
-// the literal, then the destination.
-multiclass BNLit<bits<4> sel, string name> {
-  def _LitD : CenturionInst48<(outs), (ins), name, "">, BNLitLen,
-              ExtSrcL<i8imm>, ExtDstA {
-    let Inst = {Op, 0b0000, k, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(KIns, SIns, DIns);
-    let AsmString = name # "\t$k," # SAsm # "," # DAsm;
-  }
-  def _LitI8 : CenturionInst48<(outs), (ins), name, "">, BNLitLen,
-               ExtSrcL<i8imm>, ExtDstX8 {
-    let Inst = {Op, 0b0000, k, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(KIns, SIns, DIns);
-    let AsmString = name # "\t$k," # SAsm # "," # DAsm;
-  }
-  def _LitR : CenturionInst40<(outs), (ins), name, "">, BNLitLen,
-              ExtSrcL<i8imm>, ExtDstR {
-    let Inst = {Op, 0b0000, k, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(KIns, SIns, DIns);
-    let AsmString = name # "\t$k," # SAsm # "," # DAsm;
-  }
-  def _LitI16 : CenturionInst56<(outs), (ins), name, "">, BNLitLen,
-                ExtSrcL<i8imm>, ExtDstX16 {
-    let Inst = {Op, 0b0000, k, sel, SMode, DMode, STail, DTail};
-    let InOperandList = !con(KIns, SIns, DIns);
-    let AsmString = name # "\t$k," # SAsm # "," # DAsm;
-  }
-}
-foreach OP = BigOps in
-  let Defs = OP.Flags, mayLoad = 1, mayStore = !ne(OP.Name, "BNC"),
-      hasSideEffects = 0,
-      Uses = !if(!eq(OP.Name, "DRM"), [rA], []<Register>) in
-  defm OP.Name : BNLit<OP.Sel, OP.Name>;
-
-//===----------------------------------------------------------------------===//
-// Page table
-//===----------------------------------------------------------------------===//
-
-// 0x2E page-table ops, on the extended-mode operands (see Block move): the
-// wiki form is `2E ssssmmnn`, and load7 uses both 5-byte and 6-byte tails
-// (`2e 1c 78 80 d3`, `2e 30 a1 fc a0 fb`). They change the MMU's page map,
-// and each moves map entries to or from memory; which way FLM and MFM go is
-// not characterized, so every form is marked as both loading and storing.
-// The literal-source forms are the _M3 ones.
-
-foreach OP = [OpSel<"LDM", 0>, OpSel<"STM", 1>, OpSel<"LSM", 2>,
-              OpSel<"SSM", 3>, OpSel<"FLM", 4>, OpSel<"MFM", 5>] in
-  let hasSideEffects = 1, mayLoad = 1, mayStore = 1 in {
-    defm OP.Name : ExtMem<0x2E, OP.Sel, OP.Name>;
-    def OP.Name # "_RR" : ExtRR<0x2E, OP.Sel, OP.Name>;
-    defm OP.Name # "_M3" : ExtLit<0x2E, OP.Sel, OP.Name, uimm8>;
-  }
-
-//===----------------------------------------------------------------------===//
-// DMA
-//===----------------------------------------------------------------------===//
-
-// ------------------
-// Opcode byte is 0x2F. Phire's WIPL encodes these as 2F 00/02/04/06.
-// Second byte is | r | s | (register nibble, then selector). The wiki
-// form text says `2e rs`. 0x2E is the page-table group above.
-// ------------------
-class SingleReg16DMA<bits<8> opcode, bits<4> sel, string opstr>
-      : SingleArg16DMA<opcode, sel, (outs), (ins GPR: $argnib), opstr, "$argnib"> {
-  let hasSideEffects = 1;
-  let mayLoad = 0;
-  let mayStore = 0;
-}
-// SDV's high nibble is the DMA mode constant. Mode 0 is `2f 04`;
-// that constant is not a GPR (register A only happens to encode as 0).
-class SingleImm16DMA<bits<8> opcode, bits<4> sel, string opstr>
-      : SingleArg16DMA<opcode, sel, (outs), (ins uimm4:$argnib), opstr, "$argnib"> {
-  let hasSideEffects = 1;
-  let mayLoad = 0;
-  let mayStore = 0;
-}
-
-def SAD: SingleReg16DMA<0x2F, 0x0, "SAD">;
-def RAD: SingleReg16DMA<0x2F, 0x1, "RAD">;
-def SCT: SingleReg16DMA<0x2F, 0x2, "SCT">;
-def RCT: SingleReg16DMA<0x2F, 0x3, "RCT">;
-def SDV: SingleImm16DMA<0x2F, 0x4, "SDV">;
-def RDV: SingleReg16DMA<0x2F, 0x5, "RDV">;
-def EAB: SingleReg16DMA<0x2F, 0x6, "EAB">;
-def DAB: SingleReg16DMA<0x2F, 0x7, "DAB">;
-def SMN: SingleReg16DMA<0x2F, 0x8, "SMN">;
-def RMN: SingleReg16DMA<0x2F, 0x9, "RMN">;
-
-//===----------------------------------------------------------------------===//
-// Interrupt level and MMIO
-//===----------------------------------------------------------------------===//
-
-// High nibble is the interrupt level. Low nibble is the word register.
-// `d7 6e` stores A into P at level 6. `e6 60` loads A from A at level 6.
-class ILMove16<bits<8> opcode, string opstr>
-      : SingleArg16HL<opcode, (outs), (ins uimm4:$arghnibble, GPR:$arglnibble),
-                     opstr, "$arghnibble,$arglnibble"> {
-  let hasSideEffects = 1;
-  let mayLoad = 0;
-  let mayStore = 0;
-}
-// fl is ArithFLMV. The interpreter does not implement the body.
-let Defs = FLMV in {
-def SAR : ILMove16<0xD7, "SAR">;
-def LAR : ILMove16<0xE6, "LAR">;
-}
-
-// F6 byte move between a low byte register and MMIO[base + disp8].
-// The base nibble's low bit is 0 for load and 1 for store.
-// `f6 18 00` loads AL from Device[Z]. `f6 19 0d` stores AL to Device[Z+0x0d].
-class MMIO24<bit dir, string opstr>
-      : CenturionInst24<(outs), (ins GPRlo:$sr, GPR:$base, i8imm:$disp),
-                        opstr, "$sr,$base,$disp"> {
-  bits<4> sr;
-  bits<4> base;
-  bits<8> disp;
-  let Inst{23-16} = 0xF6;
-  let Inst{15-12} = sr;
-  let Inst{11} = base{3};
-  let Inst{10} = base{2};
-  let Inst{9} = base{1};
-  let Inst{8} = dir;
-  let Inst{7-0} = disp;
-  // Device space is not memory.
-  let hasSideEffects = 1;
-  let mayLoad = 0;
-  let mayStore = 0;
-}
-def LIO : MMIO24<0, "LIO">;
-def SIO : MMIO24<1, "SIO">;
-
-//===----------------------------------------------------------------------===//
-// Status
-//===----------------------------------------------------------------------===//
-
-class TwoArg24<bits<8> opcode, string opstr, string argstr="$arg1,$arg2">
-      : DoubleArg24<opcode, (outs), (ins i8imm: $arg1, i8imm: $arg2), opstr, argstr> {
-  let hasSideEffects = 1;
-  let mayLoad = 0;
-  let mayStore = 0;
-}
-
-let Defs = FLMV in {
-def LST: TwoArg24<0x6E, "LST", "(${arg1}),(${arg2})">;
-def SST: TwoArg24<0x6F, "SST", "(${arg1}),(${arg2})">;
-}
+// A load or store address is one of two modes (CPU6ISelDAGToDAG.cpp):
+//   addr     `(r),disp`. A register or a frame index plus a displacement.
+//            A word uses XFR/STR, which name the data register and take a
+//            word displacement. A byte uses LDBYTE, expanded to LDAB or LDBB,
+//            whose displacement is a signed byte. orderFrameObjects places
+//            those byte objects nearest the final S. eliminateFrameIndex
+//            replaces a frame index with S and adds the slot's distance
+//            from S.
+//   absaddr  `(addr)`, M = 1. A global, an external symbol, a block
+//            address, or a number. A word is XFRabs/STRmem, any register.
+//            A byte is LDBYTEabs, expanded to LDAB or LDBB.
+// absaddr is tried first. Otherwise addr would take a global as its base and
+// load through a register holding the global's address.
+def addr : ComplexPattern<i16, 2, "SelectAddr">;
+def absaddr : ComplexPattern<i16, 1, "SelectAbsAddr",
+                             [globaladdr, externalsym, blockaddress], [], 10>;
+// Indexed bignum operand. A frame index, or a register plus a nonzero simm8,
+// and only when this instruction is the address's only user. SelectBignumAddr
+// rejects a bare register and an address word; those stay RR or AA.
+def bnaddr : ComplexPattern<i16, 2, "SelectBignumAddr",
+                            [frameindex, add, or], [], 10>;
+// Absolute bignum operand with the same single-user rule. AA keeps absaddr.
+def bnabs : ComplexPattern<i16, 1, "SelectBignumAbs",
+                           [globaladdr, externalsym, blockaddress], [], 10>;
+// Block-move addresses. blkidx is a register plus a nonzero simm8. blkframe
+// is a frame index. A frame index is not paired with another index or with
+// an absolute: those encodings have no 16-bit twin, and a slot past simm8
+// would need a scavenged register.
+def blkabs : ComplexPattern<i16, 1, "SelectBlkAbs",
+                            [globaladdr, externalsym, blockaddress], [], 10>;
+def blkidx : ComplexPattern<i16, 2, "SelectBlkIdx", [add, or], [], 10>;
+def blkframe : ComplexPattern<i16, 2, "SelectBlkFrame",
+                              [frameindex, add, or], [], 10>;
+// The address itself, S plus a word. Also tried before the add patterns, so
+// a slot plus a constant is one ADD.
+def frameaddr : ComplexPattern<i16, 2, "SelectFrameAddr", [frameindex, add, or],
+                               [], 10>;
+
+include "CPU6InstrControl.td"
+include "CPU6InstrALU.td"
+include "CPU6InstrMemory.td"
+include "CPU6InstrBlock.td"
+include "CPU6InstrBignum.td"
+include "CPU6InstrSystem.td"
+include "CPU6InstrCompiler.td"

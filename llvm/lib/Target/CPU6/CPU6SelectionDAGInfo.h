@@ -8,7 +8,7 @@
 //
 // The CPU6ISD nodes and the memory intrinsics that become them. The node
 // enum, names, and descriptions are generated from the CPU6SDNode records in
-// CPU6InstrPatterns.td.
+// CPU6InstrInfo.td.
 //
 //===----------------------------------------------------------------------===//
 
@@ -22,8 +22,8 @@
 
 namespace llvm {
 
-// memcpy, memmove, memset, and memcmp on the 0x47 and 0x67 block ops. See the
-// Block move section of CPU6InstrInfo.td.
+// memcpy, memmove, memset, and memcmp on the 0x47 and 0x67 block ops. See
+// CPU6InstrBlock.td.
 class CPU6SelectionDAGInfo : public SelectionDAGGenTargetInfo {
 public:
   CPU6SelectionDAGInfo();

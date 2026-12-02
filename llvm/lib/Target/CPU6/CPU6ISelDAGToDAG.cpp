@@ -8,7 +8,8 @@
 //
 // Select() is the instruction selector. Nodes that are already machine opcodes
 // are left alone. Everything else goes to SelectCode, which TableGen builds
-// from CPU6InstrPatterns.td. A miss prints "Cannot select:" and the DAG node.
+// from the patterns in the CPU6Instr*.td files. A miss prints "Cannot select:"
+// and the DAG node.
 //
 // The Select*Addr functions below are the ComplexPatterns that file uses for
 // addresses, the same split RISC-V makes between SelectAddrRegImm and

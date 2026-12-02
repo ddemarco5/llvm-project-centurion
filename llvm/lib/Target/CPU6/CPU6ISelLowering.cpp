@@ -350,7 +350,7 @@ namespace {
 
 // Length-1 nibble for a bignum operand. i32, i64, and i128 are the same
 // instruction. A wrong result at a length this accepts is a microcode bug;
-// see the Bignum section of CPU6InstrInfo.td. Keep the fold.
+// see CPU6InstrBignum.td. Keep the fold.
 std::optional<unsigned> bignumLenMinus1(EVT VT) {
   if (VT == MVT::i32)
     return 3;
@@ -1237,7 +1237,7 @@ CPU6TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
                                 const SmallVectorImpl<ISD::OutputArg> &Outs,
                                 const SmallVectorImpl<SDValue> &OutVals,
                                 const SDLoc &DL, SelectionDAG &DAG) const {
-  // `ret void` has an empty Outs. CPU6InstrPatterns.td matches this node to
+  // `ret void` has an empty Outs. CPU6InstrControl.td matches this node to
   // RSR.
   if (Outs.empty())
     return DAG.getNode(CPU6ISD::RET_GLUE, DL, MVT::Other, Chain);

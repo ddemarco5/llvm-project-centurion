@@ -86,7 +86,7 @@ access.
 ## Programming interface (ISA)
 
 Page-map transfers are the `0x2E` page group (`LDM`/`STM`/`LSM`/`SSM`/`FLM`/`MFM`
-and related encodings in `CPU6InstrInfo.td`). Transfers use virtual addresses;
+and related encodings in `CPU6InstrSystem.td`). Transfers use virtual addresses;
 there is no MMU bypass for the data being moved. DMA is a separate `0x2F`
 engine.
 

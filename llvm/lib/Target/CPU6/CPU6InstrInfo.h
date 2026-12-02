@@ -45,7 +45,7 @@ bool classifyCPU6Bignum(unsigned Opcode, CPU6BignumMode &Mode);
 unsigned cpu6BignumOpcode(unsigned Opcode, CPU6BignumMode Mode);
 
 // A frame-slot access other than a 0x46 bignum. See CPU6FrameAccessTable in
-// CPU6InstrPatterns.td.
+// CPU6InstrCompiler.td.
 struct CPU6FrameAccess {
   uint16_t Opcode;
   bool Disp16;

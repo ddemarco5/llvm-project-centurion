@@ -8,7 +8,8 @@
 //
 // TargetLowering sits between LLVM IR and instruction selection. It decides
 // which operations are legal on the CPU and rewrites calls, arguments, and
-// returns into CPU6ISD nodes that the patterns in CPU6InstrPatterns.td match.
+// returns into CPU6ISD nodes that the patterns in the CPU6Instr*.td files
+// match.
 
 #ifndef LLVM_LIB_TARGET_CPU6_CPU6ISELLOWERING_H
 #define LLVM_LIB_TARGET_CPU6_CPU6ISELLOWERING_H
