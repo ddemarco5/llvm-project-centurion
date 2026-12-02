@@ -1,4 +1,9 @@
 ; RUN: llc -mtriple=cpu6 -O2 -verify-machineinstrs < %s | FileCheck %s
+; Selection leaves the blocks out of number order, and
+; unreachable-mbb-elimination renumbers them without deleting any. The new
+; pass manager then has to drop the slot indexes stack coloring built.
+; RUN: llc -mtriple=cpu6 -O2 -enable-new-pm -verify-machineinstrs < %s \
+; RUN:   | FileCheck %s
 
 ; The carry of a multi-word add, and the borrow of a subtract, steps the high
 ; word with a branch around an INR or DCR. No 0 or 1 is made for it: those were

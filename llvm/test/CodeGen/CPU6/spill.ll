@@ -1,4 +1,6 @@
 ; RUN: llc -mtriple=cpu6 -O0 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=cpu6 -O0 -enable-new-pm -verify-machineinstrs < %s \
+; RUN:   | FileCheck %s
 
 ; STR names the register being stored, so each sum is written from the
 ; register that computed it. %a stays in A for the return, and the only

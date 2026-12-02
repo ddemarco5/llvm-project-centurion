@@ -10,8 +10,10 @@
 // with -enable-new-pm (the default is CPU6PassConfig in
 // CPU6TargetMachine.cpp). The base builder runs IR legalization, register
 // allocation, and prologue insertion. This file adds the target passes:
-// atomic expansion, instruction selection, branch relaxation, and the
-// assembly printer.
+// atomic expansion, instruction selection, instruction shrinking, branch
+// relaxation, and the assembly printer. The output is the same as the legacy
+// pipeline's, except that the machine outliner has no new-PM port yet
+// (MachineOutlinerPass is a dummy), so nothing is outlined.
 
 #include "CPU6.h"
 #include "CPU6AsmPrinter.h"

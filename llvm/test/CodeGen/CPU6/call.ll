@@ -6,6 +6,8 @@
 ; caller's S + 0, which is the callee's incoming S + 2.
 ;
 ; RUN: llc -mtriple=cpu6 -O0 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=cpu6 -O0 -enable-new-pm -verify-machineinstrs < %s \
+; RUN:   | FileCheck %s
 
 declare void @side()
 declare i16 @ext(i16)

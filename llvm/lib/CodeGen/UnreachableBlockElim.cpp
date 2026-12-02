@@ -232,7 +232,12 @@ bool UnreachableMachineBlockElim::run(MachineFunction &F) {
     }
   }
 
+  // Block numbers key analyses such as SlotIndexes, so new numbers are a
+  // change even when no block was deleted.
+  bool Renumbered = F.getNumBlockIDs() != F.size();
+  for (auto [N, MBB] : enumerate(F))
+    Renumbered |= MBB.getNumber() != int(N);
   F.RenumberBlocks();
 
-  return (!DeadBlocks.empty() || ModifiedPHI);
+  return (!DeadBlocks.empty() || ModifiedPHI || Renumbered);
 }

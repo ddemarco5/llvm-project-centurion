@@ -8,8 +8,9 @@
 //
 // The CPU6 TargetMachine. llc and clang use the legacy pass manager by
 // default, through CPU6PassConfig below: atomic expansion, the instruction
-// selector, instruction shrinking, and branch relaxation. CPU6CodeGenPassBuilder.cpp adds the same
-// passes for the new pass manager (llc -enable-new-pm).
+// selector, instruction shrinking, and branch relaxation.
+// CPU6CodeGenPassBuilder.cpp adds the same passes for the new pass manager
+// (llc -enable-new-pm).
 
 #include "CPU6TargetMachine.h"
 #include "CPU6.h"
