@@ -184,12 +184,12 @@ void CPU6InstrInfo::storeRegToStackSlot(MachineBasicBlock &MBB,
                                         MachineInstr::MIFlag Flags) const {
   // STR (S),disp stores any word register without going through A. It does
   // not move S, so offsets stay valid, unlike STK. A byte register has no
-  // such store; SPILLB goes through AL after allocation.
+  // such store; STBYTEfi goes through AL or BL after allocation.
   unsigned Opc;
   if (CPU6::GPRRegClass.hasSubClassEq(RC))
     Opc = CPU6::STRidx;
   else if (CPU6::GPRBRegClass.hasSubClassEq(RC))
-    Opc = CPU6::SPILLB;
+    Opc = CPU6::STBYTEfi;
   else
     reportFatalInternalError("CPU6 cannot spill this register class");
   MachineInstrBuilder MIB = BuildMI(MBB, MI, DebugLoc(), get(Opc))
@@ -204,12 +204,12 @@ void CPU6InstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
                                          Register, unsigned,
                                          MachineInstr::MIFlag Flags) const {
   // The reload: XFR (S),disp is the indexed load into any word register.
-  // RELOADB is the byte reload, expanded after allocation.
+  // LDBYTEfi is the byte reload, through AL or BL after allocation.
   unsigned Opc;
   if (CPU6::GPRRegClass.hasSubClassEq(RC))
     Opc = CPU6::XFRidx;
   else if (CPU6::GPRBRegClass.hasSubClassEq(RC))
-    Opc = CPU6::RELOADB;
+    Opc = CPU6::LDBYTEfi;
   else
     reportFatalInternalError("CPU6 cannot reload this register class");
   MachineInstrBuilder MIB = BuildMI(MBB, MI, DebugLoc(), get(Opc), DestReg);
@@ -264,29 +264,52 @@ static void liveBefore(LivePhysRegs &Live, MachineInstr &MI) {
   }
 }
 
-// A byte pseudo (LDBYTE*, SPILLB, RELOADB) whose real opcode only reads or
-// writes an accumulator, AL or BL. Accs are the ones it may use, in order.
-// Emit(Acc, Kill) builds the access through Acc. When Reg is an accumulator,
-// the access uses it directly. Otherwise a free accumulator carries the byte
-// through XFRB. The pseudo does not touch an accumulator until it is
+// LDBYTE* and STBYTE*. webCenREE rrfetchb has no memory mode, so the byte
+// goes through LDAB/STAB (AL) or LDBB/STBB (BL). When the data register is
+// one of them, the access uses it directly. Otherwise a free one carries the
+// byte through XFRB. The pseudo does not touch an accumulator until it is
 // expanded, so one is live across it exactly when something after it still
-// reads it. With every accumulator live, the first one is parked in Reg and
-// swapped back.
-static void routeByteViaAcc(const CPU6InstrInfo &TII, MachineInstr &MI,
-                            Register Reg, bool IsStore, bool KillReg,
-                            ArrayRef<Register> Accs,
-                            function_ref<void(Register, bool)> Emit) {
+// reads it; the base register is read by the access, so an accumulator
+// inside it is live too. With both live, an accumulator outside the base is
+// parked in the data register and swapped back. That writes the data
+// register before the access, so it must not be part of the base.
+static bool expandByteAccess(const CPU6InstrInfo &TII, MachineInstr &MI) {
   MachineBasicBlock &MBB = *MI.getParent();
   const DebugLoc &DL = MI.getDebugLoc();
+  const TargetRegisterInfo &TRI = TII.getRegisterInfo();
+  unsigned Opc = MI.getOpcode();
+  const bool Abs = Opc == CPU6::LDBYTEabs || Opc == CPU6::STBYTEabs;
+  const bool IsStore = Opc == CPU6::STBYTEfi || Opc == CPU6::STBYTEabs;
+  const Register Reg = MI.getOperand(0).getReg();
+  const bool KillReg = IsStore && MI.getOperand(0).isKill();
+  const Register Base = Abs ? Register() : MI.getOperand(1).getReg();
+  auto InBase = [&](Register R) { return Base && TRI.regsOverlap(R, Base); };
+
+  auto Emit = [&](Register Acc, bool Kill) {
+    static constexpr unsigned Opcodes[2][2][2] = {
+        {{CPU6::LDABfi, CPU6::LDABabs}, {CPU6::LDBBfi, CPU6::LDBBabs}},
+        {{CPU6::STABfi, CPU6::STABabs}, {CPU6::STBBfi, CPU6::STBBabs}}};
+    const MCInstrDesc &Desc = TII.get(Opcodes[IsStore][Acc == CPU6::rBL][Abs]);
+    MachineInstrBuilder B =
+        IsStore ? BuildMI(MBB, MI, DL, Desc).addReg(Acc, getKillRegState(Kill))
+                : BuildMI(MBB, MI, DL, Desc, Acc);
+    B.add(MI.getOperand(1));
+    if (!Abs)
+      B.add(MI.getOperand(2));
+    B.cloneMemRefs(MI);
+  };
   auto Xfrb = [&](Register Dst, Register Src, bool Kill) {
     BuildMI(MBB, MI, DL, TII.get(CPU6::XFRB), Dst)
         .addReg(Src, getKillRegState(Kill));
   };
+
+  const Register Accs[] = {CPU6::rAL, CPU6::rBL};
   if (is_contained(Accs, Reg)) {
     Emit(Reg, KillReg);
-    return;
+    MI.eraseFromParent();
+    return true;
   }
-  LivePhysRegs Live(TII.getRegisterInfo());
+  LivePhysRegs Live(TRI);
   liveBefore(Live, MI);
   for (Register Acc : Accs) {
     if (Live.contains(Acc))
@@ -296,33 +319,20 @@ static void routeByteViaAcc(const CPU6InstrInfo &TII, MachineInstr &MI,
     Emit(Acc, /*Kill=*/true);
     if (!IsStore)
       Xfrb(Reg, Acc, /*Kill=*/true);
-    return;
+    MI.eraseFromParent();
+    return true;
   }
-  Register Acc = Accs.front();
+  if (InBase(Reg))
+    reportFatalInternalError(
+        "CPU6 byte access needs AL or BL, and its data register is part of "
+        "its base");
+  Register Acc = InBase(CPU6::rAL) ? CPU6::rBL : CPU6::rAL;
   if (IsStore)
     swapBytes(TII, MBB, MI, DL, Reg, Acc);
   else
     Xfrb(Reg, Acc, /*Kill=*/false);
   Emit(Acc, /*Kill=*/false);
   swapBytes(TII, MBB, MI, DL, Reg, Acc);
-}
-
-// LDBYTEfi / LDBYTEabs. webCenREE rrfetchb has no memory mode, so the byte
-// comes through LDAB (AL) or LDBB (BL).
-static bool expandByteLoad(const CPU6InstrInfo &TII, MachineInstr &MI) {
-  const bool Abs = MI.getOpcode() == CPU6::LDBYTEabs;
-  routeByteViaAcc(
-      TII, MI, MI.getOperand(0).getReg(), /*IsStore=*/false, /*KillReg=*/false,
-      {CPU6::rAL, CPU6::rBL}, [&](Register Acc, bool) {
-        unsigned Opc = Acc == CPU6::rAL ? (Abs ? CPU6::LDABabs : CPU6::LDABfi)
-                                        : (Abs ? CPU6::LDBBabs : CPU6::LDBBfi);
-        auto B = BuildMI(*MI.getParent(), MI, MI.getDebugLoc(), TII.get(Opc),
-                         Acc);
-        B.add(MI.getOperand(1));
-        if (!Abs)
-          B.add(MI.getOperand(2));
-        B.cloneMemRefs(MI);
-      });
   MI.eraseFromParent();
   return true;
 }
@@ -447,30 +457,16 @@ static bool expandIndexedMem(const CPU6InstrInfo &TII, MachineInstr &MI) {
 
 bool CPU6InstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
   // Frame indices are already displacements here; the prologue inserter ran
-  // first. A byte load result is any byte register (LDBYTE). A spill still
-  // goes through AL, and an exchange keeps a live AL intact.
-  unsigned Opc = MI.getOpcode();
-  if (Opc == CPU6::LDBYTEfi || Opc == CPU6::LDBYTEabs)
-    return expandByteLoad(*this, MI);
-  if (expandIndexedMem(*this, MI))
-    return true;
-  if (Opc != CPU6::SPILLB && Opc != CPU6::RELOADB)
-    return false;
-
-  const bool IsStore = Opc == CPU6::SPILLB;
-  routeByteViaAcc(
-      *this, MI, MI.getOperand(0).getReg(), IsStore, MI.getOperand(0).isKill(),
-      {CPU6::rAL}, [&](Register AL, bool Kill) {
-        MachineInstrBuilder B =
-            IsStore ? BuildMI(*MI.getParent(), MI, MI.getDebugLoc(),
-                              get(CPU6::STABfi))
-                          .addReg(AL, getKillRegState(Kill))
-                    : BuildMI(*MI.getParent(), MI, MI.getDebugLoc(),
-                              get(CPU6::LDABfi), AL);
-        B.add(MI.getOperand(1)).add(MI.getOperand(2)).cloneMemRefs(MI);
-      });
-  MI.eraseFromParent();
-  return true;
+  // first.
+  switch (MI.getOpcode()) {
+  case CPU6::LDBYTEfi:
+  case CPU6::LDBYTEabs:
+  case CPU6::STBYTEfi:
+  case CPU6::STBYTEabs:
+    return expandByteAccess(*this, MI);
+  default:
+    return expandIndexedMem(*this, MI);
+  }
 }
 
 #define GEN_CHECK_COMPRESS_INSTR

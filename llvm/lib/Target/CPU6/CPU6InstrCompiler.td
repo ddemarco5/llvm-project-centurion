@@ -269,23 +269,31 @@ multiclass AccMemory<int ldBase, int stBase, RegisterClass RC> {
 // both be live. XFRabs is rrfetchw mode 1 and writes any word register.
 // STRmem is the matching store.
 defm A : AccMemory<0x90, 0xB0, Acc>;
-// LDABfi, STABfi, LDABabs, STABabs: opcode rows 0x8 and 0xA. LDBBfi and
-// LDBBabs are rows 0xC and 0xE. webCenREE's rrfetchb has no memory mode, so
-// a byte load cannot name an arbitrary register the way XFR does. These are
-// what expandPostRAPseudo emits for LDBYTEfi and LDBYTEabs.
+// LDABfi, STABfi, LDABabs, STABabs: opcode rows 0x8 and 0xA. The BL forms
+// are rows 0xC and 0xE. webCenREE's rrfetchb has no memory mode, so a byte
+// load or store cannot name an arbitrary register the way XFR does. These
+// are what expandPostRAPseudo emits for LDBYTE* and STBYTE*.
 defm AB : AccMemory<0x80, 0xA0, AccB>;
 defm BB : AccMemory<0xC0, 0xE0, AccBL>;
-// A selected byte load. The destination is any byte register, so two loads
-// can be live at a CMPB. expandPostRAPseudo turns it into LDAB or LDBB.
-// Operands match LDABfi, so eliminateFrameIndex treats a frame index alike.
-// Five bytes covers LDAB plus an XFRB when the destination is neither
-// accumulator. The expanded load sets Minus and Value, so the pseudo does too.
+// Byte loads and stores of any byte register, selected and used for spills
+// and reloads. The data register is any byte register, so two loads can be
+// live at a CMPB. expandPostRAPseudo turns them into LDAB/STAB or LDBB/STBB.
+// Operands match LDABfi/STABfi, so eliminateFrameIndex treats a frame index
+// alike. Five bytes covers the access plus an XFRB when the register is
+// neither accumulator. The expanded access sets Minus and Value, so the
+// pseudo does too.
 let Defs = MV, Size = 5 in {
 let mayLoad = 1, mayStore = 0 in {
 def LDBYTEfi : CPU6Pseudo<(outs GPRB:$dst), (ins GPR:$base, i16imm:$disp),
                           "#LDBYTE", "(${base}),$dst,$disp">;
 def LDBYTEabs : CPU6Pseudo<(outs GPRB:$dst), (ins abs16:$addr),
                            "#LDBYTE", "(${addr}),$dst">;
+}
+let mayLoad = 0, mayStore = 1 in {
+def STBYTEfi : CPU6Pseudo<(outs), (ins GPRB:$src, GPR:$base, i16imm:$disp),
+                          "#STBYTE", "$src,(${base}),$disp">;
+def STBYTEabs : CPU6Pseudo<(outs), (ins GPRB:$src, abs16:$addr),
+                           "#STBYTE", "$src,(${addr})">;
 }
 }
 
@@ -376,31 +384,17 @@ def CPU6IndexedMemTable : GenericTable {
 
 // Byte loads and stores. A byte load's result is any byte register, so two
 // loaded values can be live together: CMPB needs both operands at once, and
-// a result pinned to AL makes the second one impossible. The expanded form is
-// LDAB or LDBB, and an XFRB when the register is neither accumulator. A byte
-// store goes through AL.
+// a result pinned to AL makes the second one impossible. The expanded form
+// is LDAB or LDBB, and an XFRB when the register is neither accumulator. A
+// selected store keeps its byte in AL or BL, so it is a lone STAB or STBB,
+// and the allocator, not the expansion, pays for any copy.
 def : Pat<(i8 (load (absaddr abs16:$a))), (LDBYTEabs abs16:$a)>;
-def : Pat<(store AccB:$src, (absaddr abs16:$a)),
-          (STABabs AccB:$src, abs16:$a)>;
+def : Pat<(store GPRB:$src, (absaddr abs16:$a)),
+          (STBYTEabs GPRB:$src, abs16:$a)>;
 def : Pat<(i8 (load (addr GPR:$r, i16imm:$d))),
           (LDBYTEfi GPR:$r, i16imm:$d)>;
 def : Pat<(store AccB:$src, (addr GPR:$r, i16imm:$d)),
           (STABfi AccB:$src, GPR:$r, i16imm:$d)>;
-
-// Byte spill and reload. The register allocator can spill any byte register.
-// expandPostRAPseudo turns these into LDAB/STAB, moving the byte through AL
-// and keeping AL intact if it is live. Operands match LDABfi/STABfi, so
-// eliminateFrameIndex treats them alike. They are not selected;
-// storeRegToStackSlot and loadRegFromStackSlot emit them.
-// The expanded LDAB/STAB set Minus and Value, so the pseudo does too.
-let Defs = MV in {
-let mayLoad = 0, mayStore = 1 in
-def SPILLB : CPU6Pseudo<(outs), (ins GPRB:$src, GPR:$r, i16imm:$arg),
-                        "#SPILLB", "$src,(${r}),$arg">;
-let mayLoad = 1, mayStore = 0 in
-def RELOADB : CPU6Pseudo<(outs GPRB:$dst), (ins GPR:$r, i16imm:$arg),
-                         "#RELOADB", "(${r}),$dst,$arg">;
-}
 
 //===----------------------------------------------------------------------===//
 // Block memory loops
@@ -525,8 +519,7 @@ def : FrameByte<LDBBfi>;
 def : FrameByte<STABfi, 0, /*Store*/ 1>;
 def : FrameByte<STBBfi>;
 def : FrameByte<LDBYTEfi, /*Load*/ 1>;
-def : FrameByte<SPILLB, 0, /*Store*/ 1>;
-def : FrameByte<RELOADB, /*Load*/ 1>;
+def : FrameByte<STBYTEfi, 0, /*Store*/ 1>;
 
 def CPU6FrameAccessTable : GenericTable {
   let FilterClass = "CPU6FrameAccess";
