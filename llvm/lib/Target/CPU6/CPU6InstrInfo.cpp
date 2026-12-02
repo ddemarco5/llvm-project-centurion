@@ -769,27 +769,26 @@ unsigned CPU6InstrInfo::removeBranch(MachineBasicBlock &MBB,
   return Count;
 }
 
-// Both are two bytes; branch relaxation lengthens a jump that does not reach.
+// The conditional branch, then JMP_3 to FBB. Branch relaxation lengthens a
+// jump that does not reach.
 unsigned CPU6InstrInfo::insertBranch(
     MachineBasicBlock &MBB, MachineBasicBlock *TBB, MachineBasicBlock *FBB,
     ArrayRef<MachineOperand> Cond, const DebugLoc &DL, int *BytesAdded) const {
   assert(TBB && "insertBranch must not be told to insert a fallthrough");
   assert(Cond.size() <= 1 && "CPU6 branch conditions are one opcode");
-  if (Cond.empty()) {
-    assert(!FBB && "unconditional branch with two destinations");
-    BuildMI(&MBB, DL, get(CPU6::JMP_3)).addMBB(TBB);
-    if (BytesAdded)
-      *BytesAdded = 2;
-    return 1;
-  }
-  BuildMI(&MBB, DL, get(Cond[0].getImm())).addMBB(TBB);
-  unsigned Count = 1;
-  if (FBB) {
-    BuildMI(&MBB, DL, get(CPU6::JMP_3)).addMBB(FBB);
+  assert((FBB == nullptr || !Cond.empty()) &&
+         "unconditional branch with two destinations");
+  unsigned Count = 0, Bytes = 0;
+  auto Emit = [&](unsigned Opc, MachineBasicBlock *Dest) {
+    BuildMI(&MBB, DL, get(Opc)).addMBB(Dest);
+    Bytes += get(Opc).getSize();
     ++Count;
-  }
+  };
+  Emit(Cond.empty() ? CPU6::JMP_3 : Cond[0].getImm(), TBB);
+  if (FBB)
+    Emit(CPU6::JMP_3, FBB);
   if (BytesAdded)
-    *BytesAdded = 2 * Count;
+    *BytesAdded = Bytes;
   return Count;
 }
 
