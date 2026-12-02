@@ -436,23 +436,22 @@ def SRRidx : CountIdx32<0x34, "SRR">;
 //
 // The AsmPrinter swaps one of these in (compressInst) once registers are
 // known: the count op on A or AL with a count of 0 has the same result and
-// the same webCenREE flag set, so nothing that reads the flags can tell them
-// apart. ADD A,A,1 is not INA: one adds a literal, the other adds 1.
+// sets the same flags, so nothing that reads the flags can tell them apart
+// (for SRR/SRA, checked in CenREE: webCenREE's ISA table gets SRR wrong).
+// ADD A,A,1 is not INA: one adds a literal, the other adds 1.
 // Hand-written assembly is emitted as written.
 multiclass AccUnary<bits<4> lo, string name, Instruction wordOp,
-                    Instruction byteOp, list<Register> flags, bit reads = 1,
-                    bit compress = 1> {
+                    Instruction byteOp, list<Register> flags, bit reads = 1> {
   let Uses = !if(reads, [rA], []<Register>), Defs = !listconcat([rA], flags),
       hasSideEffects = 0 in
   def NAME : OneByteOp<{0b0011, lo}, name>;
   let Uses = !if(reads, [rAL], []<Register>), Defs = !listconcat([rAL], flags),
       hasSideEffects = 0 in
   def NAME # "B" : OneByteOp<{0b0010, lo}, name # "B">;
-  if compress then
-    let isCompressOnly = true in {
-      def : CompressPat<(wordOp rA, 0), (!cast<Instruction>(NAME))>;
-      def : CompressPat<(byteOp rAL, 0), (!cast<Instruction>(NAME # "B"))>;
-    }
+  let isCompressOnly = true in {
+    def : CompressPat<(wordOp rA, 0), (!cast<Instruction>(NAME))>;
+    def : CompressPat<(byteOp rAL, 0), (!cast<Instruction>(NAME # "B"))>;
+  }
 }
 defm INA : AccUnary<0x8, "INA", INR, INRB, FLMV>;  // Increment Accumulator by 1
 defm DCA : AccUnary<0x9, "DCA", DCR, DCRB, FLMV>;  // Decrement Accumulator by 1
@@ -466,8 +465,7 @@ let isCompressOnly = true in {
 def : CompressPat<(IVR rA, 0), (IVA)>;
 def : CompressPat<(IVRB rAL), (IVAB)>;
 }
-// Shift Accumulator Right. Not a compression of SRR A,0 / SRRB AL,0.
-defm SRA : AccUnary<0xC, "SRA", SRR, SRRB, FLMV, 1, /*compress=*/0>;
+defm SRA : AccUnary<0xC, "SRA", SRR, SRRB, FLMV>;  // Shift Accumulator Right
 defm SLA : AccUnary<0xD, "SLA", SLR, SLRB, FLMV>;  // Shift Accumulator Left
 let Uses = [rX], Defs = [rX, rF, rL, rM, rV], hasSideEffects = 0 in {
 def INX : OneByteOp<0x3E, "INX">;        // Increment X Register

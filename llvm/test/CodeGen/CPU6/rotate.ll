@@ -20,7 +20,7 @@ define i16 @rotl1(i16 %x) nounwind {
 
 ; CHECK-LABEL: rotr1:
 ; CHECK-DAG:  SLR
-; CHECK-DAG:  SRR
+; CHECK-DAG:  SRA
 ; CHECK-DAG:  AND
 ; CHECK:      ORI
 ; CHECK-NOT:  RLR

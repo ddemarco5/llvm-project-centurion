@@ -104,9 +104,9 @@ define i16 @ashr4(i16 %a) {
   ret i16 %v
 }
 
-; A shift of 1 encodes a count nibble of 0.
+; A shift of 1 is SRR A,0 (a count nibble of 0), emitted as the one-byte SRA.
 ; CHECK-LABEL: ashr1:
-; CHECK:      SRR A,0
+; CHECK:      SRA
 ; CHECK-NEXT: RSR
 define i16 @ashr1(i16 %a) {
   %v = ashr i16 %a, 1
@@ -125,7 +125,7 @@ define i16 @lshr4(i16 %a) {
 
 ; The top bit is the one SRR filled. Masking it is the whole correction.
 ; CHECK-LABEL: lshr1:
-; CHECK:      SRR A,0
+; CHECK:      SRA
 ; CHECK-NEXT: AND A,A,32767
 ; CHECK-NEXT: RSR
 define i16 @lshr1(i16 %a) {

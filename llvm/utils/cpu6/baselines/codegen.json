@@ -120,7 +120,7 @@
   },
   "CodeGen/byte.ll@O2": {
    "status": "ok",
-   "bytes": 155,
+   "bytes": 154,
    "insts": 82
   },
   "CodeGen/call.ll@O0": {
@@ -175,7 +175,7 @@
   },
   "CodeGen/flags.ll@O2": {
    "status": "ok",
-   "bytes": 45,
+   "bytes": 44,
    "insts": 27
   },
   "CodeGen/global-ptr.ll@O2": {
@@ -250,7 +250,7 @@
   },
   "CodeGen/rotate.ll@O2": {
    "status": "ok",
-   "bytes": 83,
+   "bytes": 82,
    "insts": 44
   },
   "CodeGen/spill.ll@O0": {
@@ -295,7 +295,7 @@
   },
   "CodeGen/wide-shift.ll@O2": {
    "status": "ok",
-   "bytes": 583,
+   "bytes": 582,
    "insts": 214
   },
   "CodeGen/widen.ll@O2": {
@@ -305,17 +305,17 @@
   },
   "CodeGen/word.ll@O2": {
    "status": "ok",
-   "bytes": 174,
+   "bytes": 171,
    "insts": 98
   },
   "builtins/adddf3.c@O2": {
    "status": "ok",
-   "bytes": 4285,
+   "bytes": 4267,
    "insts": 1575
   },
   "builtins/addsf3.c@O2": {
    "status": "ok",
-   "bytes": 2041,
+   "bytes": 2036,
    "insts": 795
   },
   "builtins/comparedf2.c@O2": {
@@ -330,12 +330,12 @@
   },
   "builtins/divdf3.c@O2": {
    "status": "ok",
-   "bytes": 5487,
+   "bytes": 5475,
    "insts": 1824
   },
   "builtins/extendsfdf2.c@O2": {
    "status": "ok",
-   "bytes": 459,
+   "bytes": 455,
    "insts": 184
   },
   "builtins/fixdfsi.c@O2": {
@@ -350,12 +350,12 @@
   },
   "builtins/floatsidf.c@O2": {
    "status": "ok",
-   "bytes": 391,
+   "bytes": 387,
    "insts": 158
   },
   "builtins/floatunsidf.c@O2": {
    "status": "ok",
-   "bytes": 334,
+   "bytes": 330,
    "insts": 138
   },
   "builtins/floatunsisf.c@O2": {
@@ -370,12 +370,12 @@
   },
   "builtins/muldf3.c@O2": {
    "status": "ok",
-   "bytes": 3521,
+   "bytes": 3513,
    "insts": 1233
   },
   "builtins/mulsf3.c@O2": {
    "status": "ok",
-   "bytes": 1620,
+   "bytes": 1612,
    "insts": 596
   },
   "builtins/subdf3.c@O2": {
@@ -415,12 +415,12 @@
   },
   "clang/abi-wide.c@O2": {
    "status": "ok",
-   "bytes": 1664,
+   "bytes": 1662,
    "insts": 631
   },
   "clang/abi-wide.c@Os": {
    "status": "ok",
-   "bytes": 1640,
+   "bytes": 1638,
    "insts": 619
   },
   "clang/abi-word.c@O0": {
@@ -1961,7 +1961,7 @@
    "reloads": 0
   },
   "CodeGen/byte.ll@O2|ashr_var": {
-   "bytes": 15,
+   "bytes": 14,
    "insts": 8,
    "spills": 0,
    "reloads": 0
@@ -2381,7 +2381,7 @@
    "reloads": 0
   },
   "CodeGen/flags.ll@O2|do_ashr": {
-   "bytes": 3,
+   "bytes": 2,
    "insts": 2,
    "spills": 0,
    "reloads": 0
@@ -3077,7 +3077,7 @@
    "reloads": 0
   },
   "CodeGen/rotate.ll@O2|rotr1": {
-   "bytes": 12,
+   "bytes": 11,
    "insts": 6,
    "spills": 0,
    "reloads": 0
@@ -3437,7 +3437,7 @@
    "reloads": 0
   },
   "CodeGen/wide-shift.ll@O2|vashr": {
-   "bytes": 46,
+   "bytes": 45,
    "insts": 23,
    "spills": 0,
    "reloads": 0
@@ -3503,7 +3503,7 @@
    "reloads": 0
   },
   "CodeGen/word.ll@O2|ashr1": {
-   "bytes": 3,
+   "bytes": 2,
    "insts": 2,
    "spills": 0,
    "reloads": 0
@@ -3515,7 +3515,7 @@
    "reloads": 0
   },
   "CodeGen/word.ll@O2|ashr_var": {
-   "bytes": 13,
+   "bytes": 12,
    "insts": 7,
    "spills": 0,
    "reloads": 0
@@ -3587,7 +3587,7 @@
    "reloads": 0
   },
   "CodeGen/word.ll@O2|lshr1": {
-   "bytes": 7,
+   "bytes": 6,
    "insts": 3,
    "spills": 0,
    "reloads": 0
@@ -3677,13 +3677,13 @@
    "reloads": 0
   },
   "builtins/adddf3.c@O2|__adddf3": {
-   "bytes": 4285,
+   "bytes": 4267,
    "insts": 1575,
    "spills": 118,
    "reloads": 251
   },
   "builtins/addsf3.c@O2|__addsf3": {
-   "bytes": 2041,
+   "bytes": 2036,
    "insts": 795,
    "spills": 22,
    "reloads": 65
@@ -3785,13 +3785,13 @@
    "reloads": 2
   },
   "builtins/divdf3.c@O2|__divdf3": {
-   "bytes": 5487,
+   "bytes": 5475,
    "insts": 1824,
    "spills": 159,
    "reloads": 299
   },
   "builtins/extendsfdf2.c@O2|__extendsfdf2": {
-   "bytes": 459,
+   "bytes": 455,
    "insts": 184,
    "spills": 5,
    "reloads": 6
@@ -3809,13 +3809,13 @@
    "reloads": 3
   },
   "builtins/floatsidf.c@O2|__floatsidf": {
-   "bytes": 391,
+   "bytes": 387,
    "insts": 158,
    "spills": 8,
    "reloads": 8
   },
   "builtins/floatunsidf.c@O2|__floatunsidf": {
-   "bytes": 334,
+   "bytes": 330,
    "insts": 138,
    "spills": 4,
    "reloads": 5
@@ -3839,13 +3839,13 @@
    "reloads": 0
   },
   "builtins/muldf3.c@O2|__muldf3": {
-   "bytes": 3521,
+   "bytes": 3513,
    "insts": 1233,
    "spills": 118,
    "reloads": 198
   },
   "builtins/mulsf3.c@O2|__mulsf3": {
-   "bytes": 1620,
+   "bytes": 1612,
    "insts": 596,
    "spills": 36,
    "reloads": 65
@@ -4763,7 +4763,7 @@
    "reloads": 0
   },
   "clang/abi-wide.c@O2|lsar": {
-   "bytes": 46,
+   "bytes": 45,
    "insts": 23,
    "spills": 0,
    "reloads": 0
@@ -4799,7 +4799,7 @@
    "reloads": 0
   },
   "clang/abi-wide.c@O2|qasr_store": {
-   "bytes": 87,
+   "bytes": 86,
    "insts": 36,
    "spills": 1,
    "reloads": 1
@@ -4979,7 +4979,7 @@
    "reloads": 0
   },
   "clang/abi-wide.c@Os|lsar": {
-   "bytes": 44,
+   "bytes": 43,
    "insts": 22,
    "spills": 0,
    "reloads": 0
@@ -5015,7 +5015,7 @@
    "reloads": 0
   },
   "clang/abi-wide.c@Os|qasr_store": {
-   "bytes": 87,
+   "bytes": 86,
    "insts": 36,
    "spills": 1,
    "reloads": 1
@@ -7362,7 +7362,7 @@
   }
  },
  "totals": {
-  "bytes": 62204,
+  "bytes": 62130,
   "insts": 20068,
   "spills": 1350,
   "reloads": 1903
