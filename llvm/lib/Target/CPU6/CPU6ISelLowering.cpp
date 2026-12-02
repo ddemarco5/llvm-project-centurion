@@ -1787,32 +1787,78 @@ SDValue CPU6TargetLowering::LowerOperation(SDValue Op,
   llvm_unreachable("unexpected custom lowering");
 }
 
+//===----------------------------------------------------------------------===//
+// Custom inserter scaffolding. None of these touch successor lists: the
+// order in which a caller adds successors sets the branch layout.
+//===----------------------------------------------------------------------===//
+
+// A new block for Before's IR block, placed in front of Before.
+static MachineBasicBlock *newBlockBefore(MachineBasicBlock *Before) {
+  MachineFunction *MF = Before->getParent();
+  MachineBasicBlock *B = MF->CreateMachineBasicBlock(Before->getBasicBlock());
+  MF->insert(Before->getIterator(), B);
+  return B;
+}
+
+// Moves everything after MI, and BB's successors, to a new block right after
+// BB. Blocks made later with newBlockBefore(Tail) go between the two.
+static MachineBasicBlock *splitBlockAfter(MachineInstr &MI,
+                                          MachineBasicBlock *BB) {
+  MachineFunction *MF = BB->getParent();
+  MachineBasicBlock *Tail = MF->CreateMachineBasicBlock(BB->getBasicBlock());
+  MF->insert(std::next(BB->getIterator()), Tail);
+  Tail->splice(Tail->begin(), BB, std::next(MI.getIterator()), BB->end());
+  Tail->transferSuccessorsAndUpdatePHIs(BB);
+  return Tail;
+}
+
+// R = phi [A, FromA], [B, FromB], after any PHIs already in At.
+static void buildPhi2(MachineBasicBlock *At, const DebugLoc &DL, Register R,
+                      Register A, MachineBasicBlock *FromA, Register B,
+                      MachineBasicBlock *FromB) {
+  const TargetInstrInfo &TII = *At->getParent()->getSubtarget().getInstrInfo();
+  BuildMI(*At, At->getFirstNonPHI(), DL, TII.get(TargetOpcode::PHI), R)
+      .addReg(A)
+      .addMBB(FromA)
+      .addReg(B)
+      .addMBB(FromB);
+}
+
+// TST N; BZ Target at the end of At. TST is a terminator, so a later copy
+// cannot land between it and the branch.
+static void emitBranchIfZero(MachineBasicBlock *At, Register N,
+                             MachineBasicBlock *Target, const DebugLoc &DL) {
+  const TargetInstrInfo &TII = *At->getParent()->getSubtarget().getInstrInfo();
+  BuildMI(At, DL, TII.get(CPU6::TST)).addReg(N);
+  BuildMI(At, DL, TII.get(CPU6::BZ)).addMBB(Target);
+}
+
+// Next = Cur - 1, then back to Loop while Next is not zero. DCR replaces
+// Link, so it goes after any step that reads Link.
+static void emitCountDown(MachineBasicBlock *At, Register Next, Register Cur,
+                          MachineBasicBlock *Loop, const DebugLoc &DL) {
+  const TargetInstrInfo &TII = *At->getParent()->getSubtarget().getInstrInfo();
+  BuildMI(At, DL, TII.get(CPU6::DCR), Next).addReg(Cur).addImm(0);
+  BuildMI(At, DL, TII.get(CPU6::TST)).addReg(Next);
+  BuildMI(At, DL, TII.get(CPU6::BNZ)).addMBB(Loop);
+}
+
 // SELECT and SELECTB. The compare glued to the pseudo is right before it, so
 // once the rest of the block moves to Join it ends the block, followed by
 // the branch to Join. False is empty and falls through to Join.
 MachineBasicBlock *CPU6TargetLowering::EmitSelect(MachineInstr &MI,
                                                   MachineBasicBlock *BB) const {
-  MachineFunction *MF = BB->getParent();
-  const TargetInstrInfo &TII = *MF->getSubtarget().getInstrInfo();
+  const TargetInstrInfo &TII = *BB->getParent()->getSubtarget().getInstrInfo();
   const DebugLoc &DL = MI.getDebugLoc();
-  MachineFunction::iterator It = std::next(BB->getIterator());
-  MachineBasicBlock *False = MF->CreateMachineBasicBlock(BB->getBasicBlock());
-  MachineBasicBlock *Join = MF->CreateMachineBasicBlock(BB->getBasicBlock());
-  MF->insert(It, False);
-  MF->insert(It, Join);
-  Join->splice(Join->begin(), BB, std::next(MI.getIterator()), BB->end());
-  Join->transferSuccessorsAndUpdatePHIs(BB);
+  MachineBasicBlock *Join = splitBlockAfter(MI, BB);
+  MachineBasicBlock *False = newBlockBefore(Join);
   BB->addSuccessor(False);
   BB->addSuccessor(Join);
   False->addSuccessor(Join);
 
   BuildMI(BB, DL, TII.get(MI.getOperand(3).getImm())).addMBB(Join);
-  BuildMI(*Join, Join->begin(), DL, TII.get(TargetOpcode::PHI),
-          MI.getOperand(0).getReg())
-      .addReg(MI.getOperand(1).getReg())
-      .addMBB(BB)
-      .addReg(MI.getOperand(2).getReg())
-      .addMBB(False);
+  buildPhi2(Join, DL, MI.getOperand(0).getReg(), MI.getOperand(1).getReg(), BB,
+            MI.getOperand(2).getReg(), False);
   MI.eraseFromParent();
   return Join;
 }
@@ -1827,13 +1873,8 @@ MachineBasicBlock *CPU6TargetLowering::EmitStepCC(MachineInstr &MI,
   MachineFunction *MF = BB->getParent();
   const TargetInstrInfo &TII = *MF->getSubtarget().getInstrInfo();
   const DebugLoc &DL = MI.getDebugLoc();
-  MachineFunction::iterator It = std::next(BB->getIterator());
-  MachineBasicBlock *Step = MF->CreateMachineBasicBlock(BB->getBasicBlock());
-  MachineBasicBlock *Join = MF->CreateMachineBasicBlock(BB->getBasicBlock());
-  MF->insert(It, Step);
-  MF->insert(It, Join);
-  Join->splice(Join->begin(), BB, std::next(MI.getIterator()), BB->end());
-  Join->transferSuccessorsAndUpdatePHIs(BB);
+  MachineBasicBlock *Join = splitBlockAfter(MI, BB);
+  MachineBasicBlock *Step = newBlockBefore(Join);
   BB->addSuccessor(Step);
   BB->addSuccessor(Join);
   Step->addSuccessor(Join);
@@ -1850,12 +1891,7 @@ MachineBasicBlock *CPU6TargetLowering::EmitStepCC(MachineInstr &MI,
     if (MO.isReg() && MO.isImplicit() && MO.isDef())
       MO.setIsDead();
 
-  BuildMI(*Join, Join->begin(), DL, TII.get(TargetOpcode::PHI),
-          MI.getOperand(0).getReg())
-      .addReg(X)
-      .addMBB(BB)
-      .addReg(Stepped)
-      .addMBB(Step);
+  buildPhi2(Join, DL, MI.getOperand(0).getReg(), X, BB, Stepped, Step);
   MI.eraseFromParent();
   return Join;
 }
@@ -2028,67 +2064,34 @@ static void emitCopyLoop(MachineBasicBlock *Pre, MachineBasicBlock *Exit,
   MachineRegisterInfo &MRI = MF->getRegInfo();
   const TargetInstrInfo &TII = *MF->getSubtarget().getInstrInfo();
   auto NewReg = [&] { return MRI.createVirtualRegister(&CPU6::GPRRegClass); };
-  auto NewBlock = [&] {
-    MachineBasicBlock *B = MF->CreateMachineBasicBlock(Pre->getBasicBlock());
-    MF->insert(Exit->getIterator(), B);
-    return B;
-  };
 
-  // TST is a terminator, so a later copy cannot land between it and the branch.
   if (TestZero) {
-    BuildMI(Pre, DL, TII.get(CPU6::TST)).addReg(N);
-    BuildMI(Pre, DL, TII.get(CPU6::BZ)).addMBB(Exit);
+    emitBranchIfZero(Pre, N, Exit, DL);
     Pre->addSuccessor(Exit);
   }
-  MachineBasicBlock *Loop = NewBlock();
+  MachineBasicBlock *Loop = newBlockBefore(Exit);
   Pre->addSuccessor(Loop);
   Register S = NewReg(), D = NewReg(), M = NewReg();
 
   if (MF->getFunction().hasOptSize()) {
     Register S2 = NewReg(), D2 = NewReg(), M2 = NewReg();
-    BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), S)
-        .addReg(Src)
-        .addMBB(Pre)
-        .addReg(S2)
-        .addMBB(Loop);
-    BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), D)
-        .addReg(Dst)
-        .addMBB(Pre)
-        .addReg(D2)
-        .addMBB(Loop);
-    BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), M)
-        .addReg(N)
-        .addMBB(Pre)
-        .addReg(M2)
-        .addMBB(Loop);
+    buildPhi2(Loop, DL, S, Src, Pre, S2, Loop);
+    buildPhi2(Loop, DL, D, Dst, Pre, D2, Loop);
+    buildPhi2(Loop, DL, M, N, Pre, M2, Loop);
     BuildMI(Loop, DL, TII.get(CPU6::LDAB_5_1), S2).addReg(S);
     BuildMI(Loop, DL, TII.get(CPU6::STAB_5_1), D2).addReg(D);
-    BuildMI(Loop, DL, TII.get(CPU6::DCR), M2).addReg(M).addImm(0);
-    BuildMI(Loop, DL, TII.get(CPU6::TST)).addReg(M2);
-    BuildMI(Loop, DL, TII.get(CPU6::BNZ)).addMBB(Loop);
+    emitCountDown(Loop, M2, M, Loop, DL);
     Loop->addSuccessor(Loop);
     Loop->addSuccessor(Exit);
     return;
   }
 
-  MachineBasicBlock *Big = NewBlock();
-  MachineBasicBlock *Last = NewBlock();
+  MachineBasicBlock *Big = newBlockBefore(Exit);
+  MachineBasicBlock *Last = newBlockBefore(Exit);
   Register S2 = NewReg(), D2 = NewReg(), M2 = NewReg();
-  BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), S)
-      .addReg(Src)
-      .addMBB(Pre)
-      .addReg(S2)
-      .addMBB(Big);
-  BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), D)
-      .addReg(Dst)
-      .addMBB(Pre)
-      .addReg(D2)
-      .addMBB(Big);
-  BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), M)
-      .addReg(N)
-      .addMBB(Pre)
-      .addReg(M2)
-      .addMBB(Big);
+  buildPhi2(Loop, DL, S, Src, Pre, S2, Big);
+  buildPhi2(Loop, DL, D, Dst, Pre, D2, Big);
+  buildPhi2(Loop, DL, M, N, Pre, M2, Big);
   // Link set is no borrow: n <= 256 fits in one MVFR.
   BuildMI(Loop, DL, TII.get(CPU6::CMPimm), NewReg()).addReg(M).addImm(256);
   BuildMI(Loop, DL, TII.get(CPU6::BL)).addMBB(Last);
@@ -2126,18 +2129,12 @@ static void emitMoveLoop(MachineBasicBlock *BB, MachineBasicBlock *Exit,
   MachineRegisterInfo &MRI = MF->getRegInfo();
   const TargetInstrInfo &TII = *MF->getSubtarget().getInstrInfo();
   auto NewReg = [&] { return MRI.createVirtualRegister(&CPU6::GPRRegClass); };
-  auto NewBlock = [&] {
-    MachineBasicBlock *B = MF->CreateMachineBasicBlock(BB->getBasicBlock());
-    MF->insert(Exit->getIterator(), B);
-    return B;
-  };
-  MachineBasicBlock *Dir = NewBlock();
-  MachineBasicBlock *Bwd = NewBlock();
-  MachineBasicBlock *Back = NewBlock();
-  MachineBasicBlock *Fwd = NewBlock();
+  MachineBasicBlock *Dir = newBlockBefore(Exit);
+  MachineBasicBlock *Bwd = newBlockBefore(Exit);
+  MachineBasicBlock *Back = newBlockBefore(Exit);
+  MachineBasicBlock *Fwd = newBlockBefore(Exit);
 
-  BuildMI(BB, DL, TII.get(CPU6::TST)).addReg(N);
-  BuildMI(BB, DL, TII.get(CPU6::BZ)).addMBB(Exit);
+  emitBranchIfZero(BB, N, Exit, DL);
   BB->addSuccessor(Dir);
   BB->addSuccessor(Exit);
 
@@ -2155,26 +2152,12 @@ static void emitMoveLoop(MachineBasicBlock *BB, MachineBasicBlock *Exit,
 
   Register S = NewReg(), D = NewReg(), M = NewReg();
   Register S2 = NewReg(), D2 = NewReg(), M2 = NewReg();
-  BuildMI(Back, DL, TII.get(TargetOpcode::PHI), S)
-      .addReg(SEnd)
-      .addMBB(Bwd)
-      .addReg(S2)
-      .addMBB(Back);
-  BuildMI(Back, DL, TII.get(TargetOpcode::PHI), D)
-      .addReg(DEnd)
-      .addMBB(Bwd)
-      .addReg(D2)
-      .addMBB(Back);
-  BuildMI(Back, DL, TII.get(TargetOpcode::PHI), M)
-      .addReg(N)
-      .addMBB(Bwd)
-      .addReg(M2)
-      .addMBB(Back);
+  buildPhi2(Back, DL, S, SEnd, Bwd, S2, Back);
+  buildPhi2(Back, DL, D, DEnd, Bwd, D2, Back);
+  buildPhi2(Back, DL, M, N, Bwd, M2, Back);
   BuildMI(Back, DL, TII.get(CPU6::LDAB_5_2), S2).addReg(S);
   BuildMI(Back, DL, TII.get(CPU6::STAB_5_2), D2).addReg(D);
-  BuildMI(Back, DL, TII.get(CPU6::DCR), M2).addReg(M).addImm(0);
-  BuildMI(Back, DL, TII.get(CPU6::TST)).addReg(M2);
-  BuildMI(Back, DL, TII.get(CPU6::BNZ)).addMBB(Back);
+  emitCountDown(Back, M2, M, Back, DL);
   BuildMI(Back, DL, TII.get(CPU6::JMP_3)).addMBB(Exit);
   Back->addSuccessor(Back);
   Back->addSuccessor(Exit);
@@ -2193,10 +2176,7 @@ CPU6TargetLowering::EmitMemLoop(MachineInstr &MI, MachineBasicBlock *BB) const {
   const TargetInstrInfo &TII = *MF->getSubtarget().getInstrInfo();
   const DebugLoc &DL = MI.getDebugLoc();
 
-  MachineBasicBlock *Exit = MF->CreateMachineBasicBlock(BB->getBasicBlock());
-  MF->insert(std::next(BB->getIterator()), Exit);
-  Exit->splice(Exit->begin(), BB, std::next(MI.getIterator()), BB->end());
-  Exit->transferSuccessorsAndUpdatePHIs(BB);
+  MachineBasicBlock *Exit = splitBlockAfter(MI, BB);
 
   if (MI.getOpcode() != CPU6::MEMSETLOOP) {
     Register Src = MI.getOperand(0).getReg();
@@ -2212,10 +2192,8 @@ CPU6TargetLowering::EmitMemLoop(MachineInstr &MI, MachineBasicBlock *BB) const {
 
   Register Dst = MI.getOperand(0).getReg();
   Register N = MI.getOperand(2).getReg();
-  BuildMI(BB, DL, TII.get(CPU6::TST)).addReg(N);
-  BuildMI(BB, DL, TII.get(CPU6::BZ)).addMBB(Exit);
-  MachineBasicBlock *Head = MF->CreateMachineBasicBlock(BB->getBasicBlock());
-  MF->insert(Exit->getIterator(), Head);
+  emitBranchIfZero(BB, N, Exit, DL);
+  MachineBasicBlock *Head = newBlockBefore(Exit);
   BB->addSuccessor(Head);
   BB->addSuccessor(Exit);
 
@@ -2232,61 +2210,57 @@ CPU6TargetLowering::EmitMemLoop(MachineInstr &MI, MachineBasicBlock *BB) const {
   return Exit;
 }
 
-// The compare is already at the end of BB and its flags are live. BZ takes
-// the zero, $less (BNL or BM) takes the -1, and the fall-through is +1.
-// CLR and XFR land in those blocks: CLR clears Link, so it cannot run
-// while the flags are still needed.
-MachineBasicBlock *CPU6TargetLowering::EmitCmpRes(MachineInstr &MI,
-                                                  MachineBasicBlock *BB) const {
-  MachineFunction *MF = BB->getParent();
+// The result blocks of a three-way compare, in front of Join: Pos sets 1,
+// Zero sets 0, and Neg (none when EqOnly) sets -1, and each jumps to Join,
+// where Dst is the PHI of the three. CLR clears Link, so these blocks only
+// run once the compare's flags are no longer needed.
+struct ResultBlocks {
+  MachineBasicBlock *Pos, *Zero, *Neg;
+};
+static ResultBlocks emitResultBlocks(MachineBasicBlock *Join, Register Dst,
+                                     bool EqOnly, const DebugLoc &DL) {
+  MachineFunction *MF = Join->getParent();
   MachineRegisterInfo &MRI = MF->getRegInfo();
   const TargetInstrInfo &TII = *MF->getSubtarget().getInstrInfo();
-  const DebugLoc &DL = MI.getDebugLoc();
-  Register Dst = MI.getOperand(0).getReg();
-  unsigned Less = MI.getOperand(1).getImm();
-  auto VReg = [&] { return MRI.createVirtualRegister(&CPU6::GPRRegClass); };
-
-  MachineFunction::iterator It = std::next(BB->getIterator());
-  auto Make = [&] {
-    MachineBasicBlock *B = MF->CreateMachineBasicBlock(BB->getBasicBlock());
-    MF->insert(It, B);
-    return B;
+  ResultBlocks R;
+  R.Pos = newBlockBefore(Join);
+  R.Zero = newBlockBefore(Join);
+  R.Neg = EqOnly ? nullptr : newBlockBefore(Join);
+  auto Set = [&](MachineBasicBlock *At, unsigned Opc, int64_t Imm) {
+    Register V = MRI.createVirtualRegister(&CPU6::GPRRegClass);
+    BuildMI(At, DL, TII.get(Opc), V).addImm(Imm);
+    BuildMI(At, DL, TII.get(CPU6::JMP_3)).addMBB(Join);
+    At->addSuccessor(Join);
+    return V;
   };
-  MachineBasicBlock *Pos = Make();
-  MachineBasicBlock *Zero = Make();
-  MachineBasicBlock *Neg = Make();
-  MachineBasicBlock *Join = Make();
-  Join->splice(Join->begin(), BB, std::next(MI.getIterator()), BB->end());
-  Join->transferSuccessorsAndUpdatePHIs(BB);
+  Register One = Set(R.Pos, CPU6::CLR, 1);
+  Register Zero = Set(R.Zero, CPU6::CLR, 0);
+  auto Phi = BuildMI(*Join, Join->begin(), DL, TII.get(TargetOpcode::PHI), Dst)
+                 .addReg(One)
+                 .addMBB(R.Pos)
+                 .addReg(Zero)
+                 .addMBB(R.Zero);
+  if (!EqOnly)
+    Phi.addReg(Set(R.Neg, CPU6::XFRimm, 65535)).addMBB(R.Neg);
+  return R;
+}
 
-  BuildMI(BB, DL, TII.get(CPU6::BZ)).addMBB(Zero);
-  BuildMI(BB, DL, TII.get(Less)).addMBB(Neg);
-  BB->addSuccessor(Zero);
-  BB->addSuccessor(Neg);
-  BB->addSuccessor(Pos);
+// The compare is already at the end of BB and its flags are live. BZ takes
+// the zero, $less (BNL or BM) takes the -1, and the fall-through is +1.
+MachineBasicBlock *CPU6TargetLowering::EmitCmpRes(MachineInstr &MI,
+                                                  MachineBasicBlock *BB) const {
+  const TargetInstrInfo &TII = *BB->getParent()->getSubtarget().getInstrInfo();
+  const DebugLoc &DL = MI.getDebugLoc();
+  unsigned Less = MI.getOperand(1).getImm();
+  MachineBasicBlock *Join = splitBlockAfter(MI, BB);
+  ResultBlocks R = emitResultBlocks(Join, MI.getOperand(0).getReg(),
+                                    /*EqOnly=*/false, DL);
 
-  Register One = VReg();
-  BuildMI(Pos, DL, TII.get(CPU6::CLR), One).addImm(1);
-  BuildMI(Pos, DL, TII.get(CPU6::JMP_3)).addMBB(Join);
-  Pos->addSuccessor(Join);
-
-  Register Z = VReg();
-  BuildMI(Zero, DL, TII.get(CPU6::CLR), Z).addImm(0);
-  BuildMI(Zero, DL, TII.get(CPU6::JMP_3)).addMBB(Join);
-  Zero->addSuccessor(Join);
-
-  Register Minus = VReg();
-  BuildMI(Neg, DL, TII.get(CPU6::XFRimm), Minus).addImm(65535);
-  BuildMI(Neg, DL, TII.get(CPU6::JMP_3)).addMBB(Join);
-  Neg->addSuccessor(Join);
-
-  BuildMI(*Join, Join->begin(), DL, TII.get(TargetOpcode::PHI), Dst)
-      .addReg(One)
-      .addMBB(Pos)
-      .addReg(Z)
-      .addMBB(Zero)
-      .addReg(Minus)
-      .addMBB(Neg);
+  BuildMI(BB, DL, TII.get(CPU6::BZ)).addMBB(R.Zero);
+  BuildMI(BB, DL, TII.get(Less)).addMBB(R.Neg);
+  BB->addSuccessor(R.Zero);
+  BB->addSuccessor(R.Neg);
+  BB->addSuccessor(R.Pos);
   MI.eraseFromParent();
   return Join;
 }
@@ -2310,38 +2284,13 @@ CPU6TargetLowering::EmitMemCmpLoop(MachineInstr &MI,
   Register N0 = MI.getOperand(3).getReg();
   auto VReg = [&] { return MRI.createVirtualRegister(&CPU6::GPRRegClass); };
 
-  MachineBasicBlock *Join = MF->CreateMachineBasicBlock(BB->getBasicBlock());
-  MF->insert(std::next(BB->getIterator()), Join);
-  Join->splice(Join->begin(), BB, std::next(MI.getIterator()), BB->end());
-  Join->transferSuccessorsAndUpdatePHIs(BB);
-
-  auto NewBlock = [&] {
-    MachineBasicBlock *B = MF->CreateMachineBasicBlock(BB->getBasicBlock());
-    MF->insert(Join->getIterator(), B);
-    return B;
-  };
+  MachineBasicBlock *Join = splitBlockAfter(MI, BB);
+  auto NewBlock = [&] { return newBlockBefore(Join); };
 
   // Loop is created first so BB falls through into it.
   MachineBasicBlock *Loop = NewBlock();
-  MachineBasicBlock *Pos = NewBlock();
-  MachineBasicBlock *Zero = NewBlock();
-  MachineBasicBlock *Neg = EqOnly ? nullptr : NewBlock();
-
-  Register One = VReg();
-  BuildMI(Pos, DL, TII.get(CPU6::CLR), One).addImm(1);
-  BuildMI(Pos, DL, TII.get(CPU6::JMP_3)).addMBB(Join);
-  Pos->addSuccessor(Join);
-  Register Z = VReg();
-  BuildMI(Zero, DL, TII.get(CPU6::CLR), Z).addImm(0);
-  BuildMI(Zero, DL, TII.get(CPU6::JMP_3)).addMBB(Join);
-  Zero->addSuccessor(Join);
-  Register Minus;
-  if (!EqOnly) {
-    Minus = VReg();
-    BuildMI(Neg, DL, TII.get(CPU6::XFRimm), Minus).addImm(65535);
-    BuildMI(Neg, DL, TII.get(CPU6::JMP_3)).addMBB(Join);
-    Neg->addSuccessor(Join);
-  }
+  ResultBlocks Res = emitResultBlocks(Join, Dst, EqOnly, DL);
+  MachineBasicBlock *Pos = Res.Pos, *Zero = Res.Zero, *Neg = Res.Neg;
 
   // Flags of the compare are live on entry. Equality is +1. An ordered
   // compare reads Minus (CPFR) or Link (SUBB).
@@ -2357,8 +2306,7 @@ CPU6TargetLowering::EmitMemCmpLoop(MachineInstr &MI,
     From->addSuccessor(Pos);
   };
 
-  BuildMI(BB, DL, TII.get(CPU6::TST)).addReg(N0);
-  BuildMI(BB, DL, TII.get(CPU6::BZ)).addMBB(Zero);
+  emitBranchIfZero(BB, N0, Zero, DL);
   BB->addSuccessor(Loop);
   BB->addSuccessor(Zero);
 
@@ -2367,21 +2315,9 @@ CPU6TargetLowering::EmitMemCmpLoop(MachineInstr &MI,
     MachineBasicBlock *Diff = NewBlock();
     Register S = VReg(), D = VReg(), M = VReg();
     Register S2 = VReg(), D2 = VReg(), M2 = VReg();
-    BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), S)
-        .addReg(Lhs0)
-        .addMBB(BB)
-        .addReg(S2)
-        .addMBB(Step);
-    BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), D)
-        .addReg(Rhs0)
-        .addMBB(BB)
-        .addReg(D2)
-        .addMBB(Step);
-    BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), M)
-        .addReg(N0)
-        .addMBB(BB)
-        .addReg(M2)
-        .addMBB(Step);
+    buildPhi2(Loop, DL, S, Lhs0, BB, S2, Step);
+    buildPhi2(Loop, DL, D, Rhs0, BB, D2, Step);
+    buildPhi2(Loop, DL, M, N0, BB, M2, Step);
     BuildMI(Loop, DL, TII.get(CPU6::LDAB_5_1), S2).addReg(S);
     BuildMI(Loop, DL, TII.get(CPU6::LDBB_5_1), D2).addReg(D);
     // SUBB src,dst is dst = src - dst. Flags of AL - BL, and BL is dead.
@@ -2392,9 +2328,7 @@ CPU6TargetLowering::EmitMemCmpLoop(MachineInstr &MI,
     BuildMI(Loop, DL, TII.get(CPU6::JMP_3)).addMBB(Step);
     Loop->addSuccessor(Diff);
     Loop->addSuccessor(Step);
-    BuildMI(Step, DL, TII.get(CPU6::DCR), M2).addReg(M).addImm(0);
-    BuildMI(Step, DL, TII.get(CPU6::TST)).addReg(M2);
-    BuildMI(Step, DL, TII.get(CPU6::BNZ)).addMBB(Loop);
+    emitCountDown(Step, M2, M, Loop, DL);
     BuildMI(Step, DL, TII.get(CPU6::JMP_3)).addMBB(Zero);
     Step->addSuccessor(Loop);
     Step->addSuccessor(Zero);
@@ -2407,21 +2341,9 @@ CPU6TargetLowering::EmitMemCmpLoop(MachineInstr &MI,
     MachineBasicBlock *DiffLast = NewBlock();
     Register L = VReg(), R = VReg(), M = VReg();
     Register L2 = VReg(), R2 = VReg(), M2 = VReg();
-    BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), L)
-        .addReg(Lhs0)
-        .addMBB(BB)
-        .addReg(L2)
-        .addMBB(Cont);
-    BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), R)
-        .addReg(Rhs0)
-        .addMBB(BB)
-        .addReg(R2)
-        .addMBB(Cont);
-    BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), M)
-        .addReg(N0)
-        .addMBB(BB)
-        .addReg(M2)
-        .addMBB(Cont);
+    buildPhi2(Loop, DL, L, Lhs0, BB, L2, Cont);
+    buildPhi2(Loop, DL, R, Rhs0, BB, R2, Cont);
+    buildPhi2(Loop, DL, M, N0, BB, M2, Cont);
     // Link set is no borrow: n <= 256 fits in one CPFR. Big is not the
     // layout successor, so the other edge is a jump.
     BuildMI(Loop, DL, TII.get(CPU6::CMPimm), VReg()).addReg(M).addImm(256);
@@ -2456,13 +2378,6 @@ CPU6TargetLowering::EmitMemCmpLoop(MachineInstr &MI,
     Differ(DiffLast, CPU6::BM);
   }
 
-  auto Phi = BuildMI(*Join, Join->begin(), DL, TII.get(TargetOpcode::PHI), Dst)
-                 .addReg(One)
-                 .addMBB(Pos)
-                 .addReg(Z)
-                 .addMBB(Zero);
-  if (!EqOnly)
-    Phi.addReg(Minus).addMBB(Neg);
   MI.eraseFromParent();
   return Join;
 }
@@ -2499,15 +2414,6 @@ CPU6TargetLowering::EmitWideShift(MachineInstr &MI,
   }
 
   auto VReg = [&]() { return MRI.createVirtualRegister(RC); };
-  auto Phi = [&](MachineBasicBlock *At, Register R, Register A,
-                 MachineBasicBlock *FromA, Register B,
-                 MachineBasicBlock *FromB) {
-    BuildMI(*At, At->begin(), DL, TII.get(TargetOpcode::PHI), R)
-        .addReg(A)
-        .addMBB(FromA)
-        .addReg(B)
-        .addMBB(FromB);
-  };
 
   Register Masked = VReg();
   Register Bits = VReg();
@@ -2528,17 +2434,10 @@ CPU6TargetLowering::EmitWideShift(MachineInstr &MI,
         .addImm(14);
   }
 
-  MachineFunction::iterator It = std::next(BB->getIterator());
-  MachineBasicBlock *Word = MF->CreateMachineBasicBlock(BB->getBasicBlock());
-  MachineBasicBlock *Join = MF->CreateMachineBasicBlock(BB->getBasicBlock());
-  MachineBasicBlock *Bit = MF->CreateMachineBasicBlock(BB->getBasicBlock());
-  MachineBasicBlock *Exit = MF->CreateMachineBasicBlock(BB->getBasicBlock());
-  MF->insert(It, Word);
-  MF->insert(It, Join);
-  MF->insert(It, Bit);
-  MF->insert(It, Exit);
-  Exit->splice(Exit->begin(), BB, std::next(MI.getIterator()), BB->end());
-  Exit->transferSuccessorsAndUpdatePHIs(BB);
+  MachineBasicBlock *Exit = splitBlockAfter(MI, BB);
+  MachineBasicBlock *Word = newBlockBefore(Exit);
+  MachineBasicBlock *Join = newBlockBefore(Exit);
+  MachineBasicBlock *Bit = newBlockBefore(Exit);
   BB->addSuccessor(Word);
   BB->addSuccessor(Join);
   Word->addSuccessor(Word);
@@ -2549,9 +2448,9 @@ CPU6TargetLowering::EmitWideShift(MachineInstr &MI,
   Bit->addSuccessor(Exit);
 
   // A word count of zero falls through the bit join. The bit count does the
-  // same for the exit. TST is a terminator, so it stays the last instruction.
-  BuildMI(*BB, MI, DL, TII.get(CPU6::TST)).addReg(Words);
-  BuildMI(*BB, MI, DL, TII.get(CPU6::BZ)).addMBB(Join);
+  // same for the exit. MI is still the last instruction, so the test goes
+  // after it and is the end of BB once MI is erased.
+  emitBranchIfZero(BB, Words, Join, DL);
 
   SmallVector<Register, 4> WCur(N), WNext(N), AtJoin(N), BCur(N), BNext(N);
   Register WordsPhi = VReg();
@@ -2562,12 +2461,16 @@ CPU6TargetLowering::EmitWideShift(MachineInstr &MI,
     AtJoin[I] = VReg();
     BCur[I] = VReg();
     BNext[I] = VReg();
-    Phi(Word, WCur[I], Src[I], BB, WNext[I], Word);
-    Phi(Join, AtJoin[I], Src[I], BB, WNext[I], Word);
-    Phi(Bit, BCur[I], AtJoin[I], Join, BNext[I], Bit);
-    Phi(Exit, Dst[I], AtJoin[I], Join, BNext[I], Bit);
   }
-  Phi(Word, WordsPhi, Words, BB, WordsDec, Word);
+  // Each block lists its counter PHI first, then the words from the highest
+  // down. The register allocator is sensitive to this order: low word first
+  // helps the left shifts and hurts the right ones.
+  buildPhi2(Word, DL, WordsPhi, Words, BB, WordsDec, Word);
+  for (unsigned I = N; I-- > 0;) {
+    buildPhi2(Word, DL, WCur[I], Src[I], BB, WNext[I], Word);
+    buildPhi2(Join, DL, AtJoin[I], Src[I], BB, WNext[I], Word);
+    buildPhi2(Exit, DL, Dst[I], AtJoin[I], Join, BNext[I], Bit);
+  }
 
   // High index first on a left move, so the word shifted out dies before the
   // hole at the low end is filled. A right move writes the low index first.
@@ -2585,16 +2488,15 @@ CPU6TargetLowering::EmitWideShift(MachineInstr &MI,
     else
       BuildMI(Word, DL, TII.get(CPU6::CLR), WNext[N - 1]).addImm(0);
   }
-  BuildMI(Word, DL, TII.get(CPU6::DCR), WordsDec).addReg(WordsPhi).addImm(0);
-  BuildMI(Word, DL, TII.get(CPU6::TST)).addReg(WordsDec);
-  BuildMI(Word, DL, TII.get(CPU6::BNZ)).addMBB(Word);
+  emitCountDown(Word, WordsDec, WordsPhi, Word, DL);
 
-  BuildMI(Join, DL, TII.get(CPU6::TST)).addReg(Bits);
-  BuildMI(Join, DL, TII.get(CPU6::BZ)).addMBB(Exit);
+  emitBranchIfZero(Join, Bits, Exit, DL);
 
   Register BitsPhi = VReg();
   Register BitsDec = VReg();
-  Phi(Bit, BitsPhi, Bits, Join, BitsDec, Bit);
+  buildPhi2(Bit, DL, BitsPhi, Bits, Join, BitsDec, Bit);
+  for (unsigned I = N; I-- > 0;)
+    buildPhi2(Bit, DL, BCur[I], AtJoin[I], Join, BNext[I], Bit);
 
   // Carry travels low to high on a left shift and high to low on a right
   // shift. RL clears Link so the end word shifts a zero in. An arithmetic
@@ -2613,9 +2515,7 @@ CPU6TargetLowering::EmitWideShift(MachineInstr &MI,
     for (unsigned I = Top; I-- > 0;)
       BuildMI(Bit, DL, TII.get(CPU6::RRR), BNext[I]).addReg(BCur[I]).addImm(0);
   }
-  BuildMI(Bit, DL, TII.get(CPU6::DCR), BitsDec).addReg(BitsPhi).addImm(0);
-  BuildMI(Bit, DL, TII.get(CPU6::TST)).addReg(BitsDec);
-  BuildMI(Bit, DL, TII.get(CPU6::BNZ)).addMBB(Bit);
+  emitCountDown(Bit, BitsDec, BitsPhi, Bit, DL);
 
   MI.eraseFromParent();
   return Exit;
@@ -2669,46 +2569,26 @@ MachineBasicBlock *CPU6TargetLowering::EmitRotate(MachineInstr &MI,
   Register ValNext = MRI.createVirtualRegister(ValRC);
   Register Planted = MRI.createVirtualRegister(ValRC);
 
-  MachineFunction::iterator It = std::next(BB->getIterator());
-  MachineBasicBlock *Loop = MF->CreateMachineBasicBlock(BB->getBasicBlock());
-  MachineBasicBlock *Rem = MF->CreateMachineBasicBlock(BB->getBasicBlock());
-  MF->insert(It, Loop);
-  MF->insert(It, Rem);
-  Rem->splice(Rem->begin(), BB, std::next(MI.getIterator()), BB->end());
-  Rem->transferSuccessorsAndUpdatePHIs(BB);
+  MachineBasicBlock *Rem = splitBlockAfter(MI, BB);
+  MachineBasicBlock *Loop = newBlockBefore(Rem);
   BB->addSuccessor(Loop);
   BB->addSuccessor(Rem);
   Loop->addSuccessor(Loop);
   Loop->addSuccessor(Rem);
 
-  BuildMI(BB, DL, TII.get(CPU6::TST)).addReg(Cnt);
-  BuildMI(BB, DL, TII.get(CPU6::BZ)).addMBB(Rem);
+  emitBranchIfZero(BB, Cnt, Rem, DL);
 
-  BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), ValPhi)
-      .addReg(Src)
-      .addMBB(BB)
-      .addReg(ValNext)
-      .addMBB(Loop);
-  BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), CntPhi)
-      .addReg(Cnt)
-      .addMBB(BB)
-      .addReg(CntDec)
-      .addMBB(Loop);
+  buildPhi2(Loop, DL, ValPhi, Src, BB, ValNext, Loop);
+  buildPhi2(Loop, DL, CntPhi, Cnt, BB, CntDec, Loop);
 
   // Plant Link from the bit that wraps, then rotate that Link in. DCR
   // replaces Link, so it stays after the rotate.
   BuildMI(Loop, DL, TII.get(PlantOpc), Planted).addReg(ValPhi).addImm(0);
   BuildMI(Loop, DL, TII.get(RotOpc), ValNext).addReg(ValPhi).addImm(0);
 
-  BuildMI(Loop, DL, TII.get(CPU6::DCR), CntDec).addReg(CntPhi).addImm(0);
-  BuildMI(Loop, DL, TII.get(CPU6::TST)).addReg(CntDec);
-  BuildMI(Loop, DL, TII.get(CPU6::BNZ)).addMBB(Loop);
+  emitCountDown(Loop, CntDec, CntPhi, Loop, DL);
 
-  BuildMI(*Rem, Rem->begin(), DL, TII.get(TargetOpcode::PHI), Dst)
-      .addReg(Src)
-      .addMBB(BB)
-      .addReg(ValNext)
-      .addMBB(Loop);
+  buildPhi2(Rem, DL, Dst, Src, BB, ValNext, Loop);
   MI.eraseFromParent();
   return Rem;
 }
@@ -2771,32 +2651,17 @@ MachineBasicBlock *CPU6TargetLowering::EmitShift(MachineInstr &MI,
   // The block falls into the loop when the count is not zero, and the loop
   // falls out to Rem when the decremented count is. Rem keeps whatever
   // followed the pseudo.
-  MachineFunction::iterator It = std::next(BB->getIterator());
-  MachineBasicBlock *Loop = MF->CreateMachineBasicBlock(BB->getBasicBlock());
-  MachineBasicBlock *Rem = MF->CreateMachineBasicBlock(BB->getBasicBlock());
-  MF->insert(It, Loop);
-  MF->insert(It, Rem);
-  Rem->splice(Rem->begin(), BB, std::next(MI.getIterator()), BB->end());
-  Rem->transferSuccessorsAndUpdatePHIs(BB);
+  MachineBasicBlock *Rem = splitBlockAfter(MI, BB);
+  MachineBasicBlock *Loop = newBlockBefore(Rem);
   BB->addSuccessor(Loop);
   BB->addSuccessor(Rem);
   Loop->addSuccessor(Loop);
   Loop->addSuccessor(Rem);
 
-  // TST is a terminator, so a later copy cannot land between it and the branch.
-  BuildMI(BB, DL, TII.get(CPU6::TST)).addReg(Cnt);
-  BuildMI(BB, DL, TII.get(CPU6::BZ)).addMBB(Rem);
+  emitBranchIfZero(BB, Cnt, Rem, DL);
 
-  BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), ValPhi)
-      .addReg(Src)
-      .addMBB(BB)
-      .addReg(ValNext)
-      .addMBB(Loop);
-  BuildMI(Loop, DL, TII.get(TargetOpcode::PHI), CntPhi)
-      .addReg(Cnt)
-      .addMBB(BB)
-      .addReg(CntDec)
-      .addMBB(Loop);
+  buildPhi2(Loop, DL, ValPhi, Src, BB, ValNext, Loop);
+  buildPhi2(Loop, DL, CntPhi, Cnt, BB, CntDec, Loop);
 
   // RL clears Link so the rotate shifts in a zero. It has to sit in front of
   // RRR: DCR replaces Link, and a copy writes only Minus and Value, so one
@@ -2805,19 +2670,12 @@ MachineBasicBlock *CPU6TargetLowering::EmitShift(MachineInstr &MI,
     BuildMI(Loop, DL, TII.get(CPU6::RL));
   BuildMI(Loop, DL, TII.get(ShiftOpc), ValNext).addReg(ValPhi).addImm(0);
 
-  // The shift replaced the flags, so the loop test is a TST of the new count,
-  // again a terminator glued to its branch.
-  BuildMI(Loop, DL, TII.get(CPU6::DCR), CntDec).addReg(CntPhi).addImm(0);
-  BuildMI(Loop, DL, TII.get(CPU6::TST)).addReg(CntDec);
-  BuildMI(Loop, DL, TII.get(CPU6::BNZ)).addMBB(Loop);
+  // The shift replaced the flags, so the loop test is a TST of the new count.
+  emitCountDown(Loop, CntDec, CntPhi, Loop, DL);
 
   // A count of zero skips the loop, so the result is the original value.
   // Otherwise it is the last one-bit step.
-  BuildMI(*Rem, Rem->begin(), DL, TII.get(TargetOpcode::PHI), Dst)
-      .addReg(Src)
-      .addMBB(BB)
-      .addReg(ValNext)
-      .addMBB(Loop);
+  buildPhi2(Rem, DL, Dst, Src, BB, ValNext, Loop);
   MI.eraseFromParent();
   return Rem;
 }
