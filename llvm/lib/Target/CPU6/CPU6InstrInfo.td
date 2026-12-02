@@ -117,67 +117,72 @@ def abs16_t3 : Abs16Operand<3>;
 // Instruction: <|opcode|>
 // opcode = 8 bits
 //------------------------------------//
-// This is a subclass of CenturionInst8 meant for control ops with no in or out dags, so we
-// provide an empty list to the superclass and just use this to hold an opcode.
-// We aren't using a class like SingleArg16 or anything because we're just writing a single opcode
-// Most of these change machine state no operand describes (interrupts, the
-// halt, the teletype link), so that is the default; the defs below that only
-// write a flag or X say otherwise.
-class Control<bits<8> opcode, string opstr>
+// The whole instruction is the opcode: the control ops here, and the one-byte
+// accumulator and A-to-register forms further down. Each def states its
+// registers and whether it has side effects.
+class OneByteOp<bits<8> opcode, string opstr>
         : CenturionInst8<(outs), (ins), opstr> {
     let Inst{7-0} = opcode;
-    let hasSideEffects = 1;
     let mayLoad = 0;
     let mayStore = 0;
 }
 
+// Most control ops change machine state no operand describes (interrupts,
+// the halt, the teletype link): HLT, EI, DI, RI, RIM, SYN, DLY, and RSV.
+
 // CenREE: after HLT the microcode reaches no further instruction boundary, so
 // the program does not continue past it. A barrier ends its block, so it is a
 // terminator as well.
-let isTerminator = 1, isBarrier = 1 in
-def HLT : Control<0x00, "HLT">;     // Halt
+let isTerminator = 1, isBarrier = 1, hasSideEffects = 1 in
+def HLT : OneByteOp<0x00, "HLT">;     // Halt
 let hasSideEffects = 0 in
-def NOP : Control<0x01, "NOP">;     // No-op
+def NOP : OneByteOp<0x01, "NOP">;     // No-op
 // SF and RF write Fault and leave the other three bits alone.
 let Defs = [rF], hasSideEffects = 0 in {
-def SF : Control<0x02, "SF">;       // Set Fault
-def RF : Control<0x03, "RF">;       // Reset Fault
+def SF : OneByteOp<0x02, "SF">;       // Set Fault
+def RF : OneByteOp<0x03, "RF">;       // Reset Fault
 }
-def EI : Control<0x04, "EI">;       // Enable Interrupt System
-def DI : Control<0x05, "DI">;       // Disable Interrupt System
+let hasSideEffects = 1 in {
+def EI : OneByteOp<0x04, "EI">;       // Enable Interrupt System
+def DI : OneByteOp<0x05, "DI">;       // Disable Interrupt System
+}
 // SL and RL write Link. CL reads it as well, because it flips the bit.
 let Defs = [rL], hasSideEffects = 0 in {
-def SL : Control<0x06, "SL">;       // Set Link
-def RL : Control<0x07, "RL">;       // Reset Link
+def SL : OneByteOp<0x06, "SL">;       // Set Link
+def RL : OneByteOp<0x07, "RL">;       // Reset Link
 }
 let Uses = [rL], Defs = [rL], hasSideEffects = 0 in
-def CL : Control<0x08, "CL">;       // Complement Link
+def CL : OneByteOp<0x08, "CL">;       // Complement Link
 // isReturn marks the function exit. isTerminator and isBarrier tell the
 // machine verifier that control does not fall out of the block. The
 // CPU6retglue pattern in CPU6InstrPatterns.td selects this opcode. It pops
 // the X that JSR saved.
 let isReturn = 1, isTerminator = 1, isBarrier = 1, hasSideEffects = 0,
     mayLoad = 1 in
-def RSR : Control<0x09, "RSR">;     // Return from Subroutine
+def RSR : OneByteOp<0x09, "RSR">;     // Return from Subroutine
 // RI is marked FLMV: returning from an interrupt restores the flags. It is not
 // a terminator. Each interrupt level keeps its own PC, so a handler's code
 // after RI runs the next time that level is entered; at level 0 (CenREE) RI
 // goes straight on to the next instruction.
-let Defs = FLMV in
-def RI : Control<0x0A, "RI">;       // Return from Interrupt
+let Defs = FLMV, hasSideEffects = 1 in
+def RI : OneByteOp<0x0A, "RI">;       // Return from Interrupt
 // webCenREE's opcode table lists 0x0B as illegal. In CenREE it jumped to 0,
 // so it is neither a return nor a plain fall-through; no flags are claimed.
-def RIM : Control<0x0B, "RIM">;     // Return from Interrupt Modified
-def SYN : Control<0x0C, "SYN">;     // Enable link to teletype
+let hasSideEffects = 1 in {
+def RIM : OneByteOp<0x0B, "RIM">;     // Return from Interrupt Modified
+def SYN : OneByteOp<0x0C, "SYN">;     // Enable link to teletype
+}
 // CenREE: X becomes the address of the next instruction; the flags are
 // unchanged.
 let Defs = [rX], hasSideEffects = 0 in
-def PCX : Control<0x0D, "PCX">;     // Move PC to X
-def DLY : Control<0x0E, "DLY">;     // Delay
+def PCX : OneByteOp<0x0D, "PCX">;     // Move PC to X
+let hasSideEffects = 1 in
+def DLY : OneByteOp<0x0E, "DLY">;     // Delay
 // The return from SVC. CenREE: the PC comes off the stack, and control does
 // not fall through.
-let isReturn = 1, isTerminator = 1, isBarrier = 1, mayLoad = 1 in
-def RSV: Control<0x0F, "RSV">;    // Return from JSYS using stack
+let isReturn = 1, isTerminator = 1, isBarrier = 1, hasSideEffects = 1,
+    mayLoad = 1 in
+def RSV: OneByteOp<0x0F, "RSV">;    // Return from JSYS using stack
 
 //===----------------------------------------------------------------------===//
 // Branches
@@ -427,49 +432,39 @@ def SRRidx : CountIdx32<0x34, "SRR">;
 // One-byte forms
 //===----------------------------------------------------------------------===//
 
-// Instruction: <|opcode|>
-// opcode = 8 bits
-//---------------------------------------------------//
-// This is the same as Control near the top of the file, but I want a new name for it to be pretty
-class Implicit<bits<8> opcode, string opstr>
-        : CenturionInst8<(outs), (ins), opstr> {
-    let Inst{7-0} = opcode;
-    let mayLoad = 0;
-    let mayStore = 0;
-}
-
+// OneByteOp, as for the control ops.
 // The byte forms work on AL (webCenREE dr: REG.AL). INAB/DCAB add or subtract
 // 1, CLAB writes 0, IVAB inverts, SRAB is an arithmetic shift right by 1 and
 // SLAB a shift left by 1. They are one byte shorter than the explicit
 // INRB AL,0 family, which selection uses because it takes any byte register.
 // The word forms do the same to A, and INX/DCX to X.
 let Uses = [rA], Defs = [rA, rF, rL, rM, rV], hasSideEffects = 0 in
-def INA : Implicit<0x38, "INA">;        // Increment Accumulator by 1
+def INA : OneByteOp<0x38, "INA">;        // Increment Accumulator by 1
 let Uses = [rAL], Defs = [rAL, rF, rL, rM, rV], hasSideEffects = 0 in
-def INAB: Implicit<0x28, "INAB">;       // Increment Accumulator by 1 (Byte mode)
+def INAB: OneByteOp<0x28, "INAB">;       // Increment Accumulator by 1 (Byte mode)
 let Uses = [rA], Defs = [rA, rF, rL, rM, rV], hasSideEffects = 0 in
-def DCA : Implicit<0x39, "DCA">;        // Decrement Accumulator by 1
+def DCA : OneByteOp<0x39, "DCA">;        // Decrement Accumulator by 1
 let Uses = [rAL], Defs = [rAL, rF, rL, rM, rV], hasSideEffects = 0 in
-def DCAB: Implicit<0x29, "DCAB">;       // Decrement Accumulator by 1 (Byte mode)
+def DCAB: OneByteOp<0x29, "DCAB">;       // Decrement Accumulator by 1 (Byte mode)
 let Defs = [rA, rF, rL, rM, rV], hasSideEffects = 0 in
-def CLA : Implicit<0x3A, "CLA">;        // Clear Accumulator
+def CLA : OneByteOp<0x3A, "CLA">;        // Clear Accumulator
 let Defs = [rAL, rF, rL, rM, rV], hasSideEffects = 0 in
-def CLAB: Implicit<0x2A, "CLAB">;       // Clear Accumulator (Byte mode)
+def CLAB: OneByteOp<0x2A, "CLAB">;       // Clear Accumulator (Byte mode)
 let Uses = [rA], Defs = [rA, rM, rV], hasSideEffects = 0 in
-def IVA : Implicit<0x3B, "IVA">;        // Invert Accumulator
+def IVA : OneByteOp<0x3B, "IVA">;        // Invert Accumulator
 let Uses = [rAL], Defs = [rAL, rM, rV], hasSideEffects = 0 in
-def IVAB: Implicit<0x2B, "IVAB">;       // Invert Accumulator (Byte mode)
+def IVAB: OneByteOp<0x2B, "IVAB">;       // Invert Accumulator (Byte mode)
 let Uses = [rA], Defs = [rA, rF, rL, rM, rV], hasSideEffects = 0 in
-def SRA : Implicit<0x3C, "SRA">;        // Shift Accumulator Right
+def SRA : OneByteOp<0x3C, "SRA">;        // Shift Accumulator Right
 let Uses = [rAL], Defs = [rAL, rF, rL, rM, rV], hasSideEffects = 0 in
-def SRAB: Implicit<0x2C, "SRAB">;       // Shift Accumulator Right (Byte mode)
+def SRAB: OneByteOp<0x2C, "SRAB">;       // Shift Accumulator Right (Byte mode)
 let Uses = [rA], Defs = [rA, rF, rL, rM, rV], hasSideEffects = 0 in
-def SLA : Implicit<0x3D, "SLA">;        // Shift Accumulator Left
+def SLA : OneByteOp<0x3D, "SLA">;        // Shift Accumulator Left
 let Uses = [rAL], Defs = [rAL, rF, rL, rM, rV], hasSideEffects = 0 in
-def SLAB: Implicit<0x2D, "SLAB">;       // Shift Accumulator Left (Byte mode)
+def SLAB: OneByteOp<0x2D, "SLAB">;       // Shift Accumulator Left (Byte mode)
 let Uses = [rX], Defs = [rX, rF, rL, rM, rV], hasSideEffects = 0 in {
-def INX : Implicit<0x3E, "INX">;        // Increment X Register
-def DCX : Implicit<0x3F, "DCX">;        // Decrement X Register
+def INX : OneByteOp<0x3E, "INX">;        // Increment X Register
+def DCX : OneByteOp<0x3F, "DCX">;        // Decrement X Register
 }
 
 //===----------------------------------------------------------------------===//
@@ -796,53 +791,43 @@ def DIVidx : DIVIdx32;
 // One-byte register forms
 //===----------------------------------------------------------------------===//
 
-// Instruction: <|opcode|>
-// opcode = 8 bits
-//------------------------------------------------------------//
-// This is the same as Control near the top of the file, but I want a new name for it to be pretty
-class ImplicitReg<bits<8> opcode, string opstr>
-        : CenturionInst8<(outs), (ins), opstr> {
-    let Inst{7-0} = opcode;
-    let mayLoad = 0;
-    let mayStore = 0;
-}
-
+// OneByteOp, as for the control ops.
 // webCenREE sr: REG.A, dr: the named register; the byte forms use the low
 // bytes. AAB is B = A + B, SAB is B = A - B (same src - dst order as SUB),
 // NAB is B = A & B, and XAx copies A into x. XAS/XASB write the stack
 // pointer (or its low byte).
 let Uses = [rA, rB], Defs = [rB, rF, rL, rM, rV], hasSideEffects = 0 in
-def AAB : ImplicitReg<0x58, "AAB">;     // Add A Register and B Register
+def AAB : OneByteOp<0x58, "AAB">;     // Add A Register and B Register
 let Uses = [rAL, rBL], Defs = [rBL, rF, rL, rM, rV], hasSideEffects = 0 in
-def AABB: ImplicitReg<0x48, "AABB">;    // Add A Register and B Register (Byte mode)
+def AABB: OneByteOp<0x48, "AABB">;    // Add A Register and B Register (Byte mode)
 let Uses = [rA, rB], Defs = [rB, rF, rL, rM, rV], hasSideEffects = 0 in
-def SAB : ImplicitReg<0x59, "SAB">;     // Subtract A Register and B Register
+def SAB : OneByteOp<0x59, "SAB">;     // Subtract A Register and B Register
 let Uses = [rAL, rBL], Defs = [rBL, rF, rL, rM, rV], hasSideEffects = 0 in
-def SABB: ImplicitReg<0x49, "SABB">;    // Subtract A Register and B Register (Byte mode)
+def SABB: OneByteOp<0x49, "SABB">;    // Subtract A Register and B Register (Byte mode)
 let Uses = [rA, rB], Defs = [rB, rF, rL, rM, rV], hasSideEffects = 0 in
-def NAB : ImplicitReg<0x5A, "NAB">;     // AND A Register and B Register
+def NAB : OneByteOp<0x5A, "NAB">;     // AND A Register and B Register
 let Uses = [rAL, rBL], Defs = [rBL, rF, rL, rM, rV], hasSideEffects = 0 in
-def NABB: ImplicitReg<0x4A, "NABB">;    // AND A Register and B Register (Byte mode)
+def NABB: OneByteOp<0x4A, "NABB">;    // AND A Register and B Register (Byte mode)
 let Uses = [rA], Defs = [rX, rM, rV], hasSideEffects = 0 in
-def XAX : ImplicitReg<0x5B, "XAX">;     // Transfer A Register to X Register
+def XAX : OneByteOp<0x5B, "XAX">;     // Transfer A Register to X Register
 let Uses = [rAL], Defs = [rXL, rM, rV], hasSideEffects = 0 in
-def XAXB: ImplicitReg<0x4B, "XAXB">;    // Transfer A Register to X Register (Byte mode)
+def XAXB: OneByteOp<0x4B, "XAXB">;    // Transfer A Register to X Register (Byte mode)
 let Uses = [rA], Defs = [rY, rM, rV], hasSideEffects = 0 in
-def XAY : ImplicitReg<0x5C, "XAY">;     // Transfer A Register to Y Register
+def XAY : OneByteOp<0x5C, "XAY">;     // Transfer A Register to Y Register
 let Uses = [rAL], Defs = [rYL, rM, rV], hasSideEffects = 0 in
-def XAYB: ImplicitReg<0x4C, "XAYB">;    // Transfer A Register to Y Register (Byte mode)
+def XAYB: OneByteOp<0x4C, "XAYB">;    // Transfer A Register to Y Register (Byte mode)
 let Uses = [rA], Defs = [rB, rM, rV], hasSideEffects = 0 in
-def XAB : ImplicitReg<0x5D, "XAB">;     // Transfer A Register to B Register
+def XAB : OneByteOp<0x5D, "XAB">;     // Transfer A Register to B Register
 let Uses = [rAL], Defs = [rBL, rM, rV], hasSideEffects = 0 in
-def XABB: ImplicitReg<0x4D, "XABB">;    // Transfer A Register to B Register (Byte mode)
+def XABB: OneByteOp<0x4D, "XABB">;    // Transfer A Register to B Register (Byte mode)
 let Uses = [rA], Defs = [rZ, rM, rV], hasSideEffects = 0 in
-def XAZ : ImplicitReg<0x5E, "XAZ">;     // Transfer A Register to Z Register
+def XAZ : OneByteOp<0x5E, "XAZ">;     // Transfer A Register to Z Register
 let Uses = [rAL], Defs = [rZL, rM, rV], hasSideEffects = 0 in
-def XAZB: ImplicitReg<0x4E, "XAZB">;    // Transfer A Register to Z Register (Byte mode)
+def XAZB: OneByteOp<0x4E, "XAZB">;    // Transfer A Register to Z Register (Byte mode)
 let Uses = [rA], Defs = [rS, rM, rV], hasSideEffects = 0 in
-def XAS : ImplicitReg<0x5F, "XAS">;     // Transfer A Register to S Register
+def XAS : OneByteOp<0x5F, "XAS">;     // Transfer A Register to S Register
 let Uses = [rAL], Defs = [rSL, rM, rV], hasSideEffects = 0 in
-def XASB: ImplicitReg<0x4F, "XASB">;    // Transfer A Register to S Register (Byte mode)
+def XASB: OneByteOp<0x4F, "XASB">;    // Transfer A Register to S Register (Byte mode)
 
 //===----------------------------------------------------------------------===//
 // Compression
