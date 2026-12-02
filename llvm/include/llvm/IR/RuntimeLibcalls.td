@@ -2590,13 +2590,21 @@ def AVRSystemLibrary
 
 // No FPU. The legalizer softens f32 and f64, and these are the compiler-rt
 // names it calls (__addsf3, __adddf3, and the rest of the default set). A
-// softened f64 is returned in A, B, Y, and Z. CPU6Subtarget::
-// initLibcallLoweringInfo drops the wide shift, signed multiply, divide and
-// remainder calls: the backend lowers those to WSHIFT and 0x46 instead.
+// softened f64 is returned in A, B, Y, and Z.
+//
+// Wide shifts and signed multiply, divide, remainder and negate are lowered
+// to WSHIFTn or 0x46, so their calls are left out: a libcall would be the
+// routine the legalizer is building. Unsigned divide has no 0x46 opcode (D is
+// signed), so __udivdi3 and __umoddi3 stay. memcpy, memmove and memset stay
+// in the set, which keeps PreISelIntrinsicLowering from turning them into IR
+// loops; CPU6SelectionDAGInfo expands them inline, so no call is emitted.
 def isCPU6 : RuntimeLibcallPredicate<"TT.getArch() == Triple::cpu6">;
 
 def CPU6SystemLibrary
-    : SystemRuntimeLibrary<isCPU6, (add DefaultRuntimeLibcallImpls)>;
+    : SystemRuntimeLibrary<isCPU6,
+        (sub DefaultRuntimeLibcallImpls,
+             __ashldi3, __lshrdi3, __ashrdi3, __muldi3, __negdi2,
+             __divsi3, __modsi3, __divdi3, __moddi3, __divti3, __modti3)>;
 
 //===----------------------------------------------------------------------===//
 // DXIL Runtime Libcalls

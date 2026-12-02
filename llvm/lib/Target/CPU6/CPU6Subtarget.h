@@ -49,8 +49,6 @@ public:
     return &TSInfo;
   }
 
-  void initLibcallLoweringInfo(LibcallLoweringInfo &Info) const override;
-
 private:
   CPU6InstrInfo InstrInfo;
   CPU6FrameLowering FrameLowering;
