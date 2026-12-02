@@ -56,6 +56,18 @@ class CenturionInst32<dag outs, dag ins, string opstr, string argstr>
     let Size = 4;
 }
 
+// An opcode, a register byte, and a big-endian word. The register byte is a
+// high and a low nibble, usually a word register with a mode in its low bit;
+// the word is an address, a literal, or a displacement. Users set Hi, Lo and
+// Word from their operands.
+class RRW32<bits<8> op, dag outs, dag ins, string opstr, string argstr>
+      : CenturionInst32<outs, ins, opstr, argstr> {
+    bits<4> Hi;
+    bits<4> Lo;
+    bits<16> Word;
+    let Inst = {op, Hi, Lo, Word};
+}
+
 // Five-byte instruction. webCenREE's page and block-move tails use this
 // width. The emitter writes Inst big-endian.
 class CenturionInst40<dag outs, dag ins, string opstr, string argstr>

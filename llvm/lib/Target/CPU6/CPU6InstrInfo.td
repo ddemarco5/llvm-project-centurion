@@ -385,29 +385,24 @@ def RLRB: SingleReg16_B<0x27, "RLRB">;   // Rotate Register Left (Byte mode)
 // They read, modify and write the memory word; CLR only writes it.
 let hasSideEffects = 0, mayLoad = 1, mayStore = 1 in
 class CountMem32<bits<8> opcode, string opstr>
-      : CenturionInst32<(outs), (ins abs16:$addr, uimm4:$count),
-                        opstr, "(${addr}),$count"> {
+      : RRW32<opcode, (outs), (ins abs16:$addr, uimm4:$count), opstr,
+              "(${addr}),$count"> {
   bits<16> addr;
   bits<4> count;
-  let Inst{31-24} = opcode;
-  let Inst{23-20} = 1;
-  let Inst{19-16} = count;
-  let Inst{15-0} = addr;
+  let Hi = 0b0001;
+  let Lo = count;
+  let Word = addr;
 }
 let hasSideEffects = 0, mayLoad = 1, mayStore = 1 in
 class CountIdx32<bits<8> opcode, string opstr>
-      : CenturionInst32<(outs), (ins GPR:$base, i16imm:$disp, uimm4:$count),
-                        opstr, "(${base}),$disp,$count"> {
+      : RRW32<opcode, (outs), (ins GPR:$base, i16imm:$disp, uimm4:$count),
+              opstr, "(${base}),$disp,$count"> {
   bits<4> base;
   bits<16> disp;
   bits<4> count;
-  let Inst{31-24} = opcode;
-  let Inst{23} = base{3};
-  let Inst{22} = base{2};
-  let Inst{21} = base{1};
-  let Inst{20} = 1;
-  let Inst{19-16} = count;
-  let Inst{15-0} = disp;
+  let Hi = {base{3-1}, 1};
+  let Lo = count;
+  let Word = disp;
 }
 let Defs = FLMV in {
 def INRmem : CountMem32<0x30, "INR">;
@@ -481,7 +476,7 @@ def DCX : OneByteOp<0x3F, "DCX">;        // Decrement X Register
 //------------------------------------//
 // Word operation flavor of opcode. Both nibbles even: webCenREE rrfetchw
 // mode 0 reads two word registers. Odd nibbles are the literal and indexed
-// forms (DoubleRegImm32, XFRIdx32 and friends).
+// forms (DoubleRegImm32, XFRidx and friends).
 class DoubleReg16<bits<8> opcode, string opstr>
       : SingleArg16HL<opcode, (outs GPR:$arglnibble), (ins GPR:$arghnibble),
                      opstr, "$arghnibble,$arglnibble"> { }
@@ -538,20 +533,18 @@ def OREB: DoubleReg16_BRMW<0x44, "OREB">;  // OR Exclusive (Byte mode)
 // ADD X, X, 0xffec. The even/even register form is DoubleReg16, so the two
 // encodings do not alias. The literal forms write the same flags as the
 // register forms.
+// DstRC narrows the destination for MULimmLo and DIVimmLo.
 let hasSideEffects = 0, mayLoad = 0, mayStore = 0, Defs = FLMV in
-class DoubleRegImm32<bits<8> opcode, string opstr>
-      : CenturionInst32<(outs GPR:$dst), (ins GPR:$src, abs16:$imm),
-                        opstr, "$src,$dst,$imm"> {
+class DoubleRegImm32<bits<8> opcode, string opstr,
+                     RegisterClass DstRC = GPR>
+      : RRW32<opcode, (outs DstRC:$dst), (ins GPR:$src, abs16:$imm), opstr,
+              "$src,$dst,$imm"> {
   bits<4> src;
   bits<4> dst;
   bits<16> imm;
-  let Inst{31-24} = opcode;
-  let Inst{23} = src{3};
-  let Inst{22} = src{2};
-  let Inst{21} = src{1};
-  let Inst{20} = 1;
-  let Inst{19-16} = dst;
-  let Inst{15-0} = imm;
+  let Hi = {src{3-1}, 1};
+  let Lo = dst;
+  let Word = imm;
 }
 def ADDimm : DoubleRegImm32<0x50, "ADD">;
 // Same literal tail: odd high nibble, even destination, big-endian imm16.
@@ -583,47 +576,29 @@ def XFRB: DoubleReg16_B<0x45, "XFRB">;  // Transfer (Byte mode)
 // isReMaterializableImpl allows those dead defs; a live one still is not.
 let hasSideEffects = 0, mayLoad = 0, mayStore = 0, isMoveImm = 1,
     isAsCheapAsAMove = 1, isReMaterializable = 1, Defs = MV in
-class XFRImm32
-      : CenturionInst32<(outs GPR:$dst), (ins abs16:$imm),
-                        "XFR", "$dst,$imm"> {
+def XFRimm : RRW32<0x55, (outs GPR:$dst), (ins abs16:$imm), "XFR",
+                   "$dst,$imm"> {
   bits<4> dst;
   bits<16> imm;
-  let Inst{31-24} = 0x55;
-  let Inst{23} = dst{3};
-  let Inst{22} = dst{2};
-  let Inst{21} = dst{1};
-  let Inst{20} = 1;
-  let Inst{19} = dst{3};
-  let Inst{18} = dst{2};
-  let Inst{17} = dst{1};
-  let Inst{16} = dst{0};
-  let Inst{15-0} = imm;
+  let Hi = {dst{3-1}, 1};
+  let Lo = dst;
+  let Word = imm;
 }
-def XFRimm : XFRImm32;
 
 // Mode 3, both nibbles odd: dst <- word at (base + big-endian imm16).
 // webCenREE rrfetchw adds get_rw(high) to the literal and loads low from
 // there. The inverse of STRidx, and loadRegFromStackSlot's reload with S
 // as the base and a frame index as the displacement.
 let hasSideEffects = 0, mayLoad = 1, mayStore = 0, Defs = MV in
-class XFRIdx32
-      : CenturionInst32<(outs GPR:$dst), (ins GPR:$base, i16imm:$disp),
-                        "XFR", "(${base}),$dst,$disp"> {
+def XFRidx : RRW32<0x55, (outs GPR:$dst), (ins GPR:$base, i16imm:$disp),
+                   "XFR", "(${base}),$dst,$disp"> {
   bits<4> dst;
   bits<4> base;
   bits<16> disp;
-  let Inst{31-24} = 0x55;
-  let Inst{23} = base{3};
-  let Inst{22} = base{2};
-  let Inst{21} = base{1};
-  let Inst{20} = 1;
-  let Inst{19} = dst{3};
-  let Inst{18} = dst{2};
-  let Inst{17} = dst{1};
-  let Inst{16} = 1;
-  let Inst{15-0} = disp;
+  let Hi = {base{3-1}, 1};
+  let Lo = {dst{3-1}, 1};
+  let Word = disp;
 }
-def XFRidx : XFRIdx32;
 
 // Mode 1 of rrfetchw: high nibble even, low nibble odd, then a big-endian
 // address. The low bit of each nibble is the mode. rrfetchw fetches the
@@ -633,23 +608,14 @@ def XFRidx : XFRIdx32;
 // destination, matching STRmem (`d6 89 92 b7` stores Z; `55 89 92 b7`
 // loads Z). The result is any word register, not only A.
 let hasSideEffects = 0, mayLoad = 1, mayStore = 0, Defs = MV in
-class XFRAbs32
-      : CenturionInst32<(outs GPR:$dst), (ins abs16:$addr),
-                        "XFR", "(${addr}),$dst"> {
+def XFRabs : RRW32<0x55, (outs GPR:$dst), (ins abs16:$addr), "XFR",
+                   "(${addr}),$dst"> {
   bits<4> dst;
   bits<16> addr;
-  let Inst{31-24} = 0x55;
-  let Inst{23} = dst{3};
-  let Inst{22} = dst{2};
-  let Inst{21} = dst{1};
-  let Inst{20} = 0;
-  let Inst{19} = dst{3};
-  let Inst{18} = dst{2};
-  let Inst{17} = dst{1};
-  let Inst{16} = 1;
-  let Inst{15-0} = addr;
+  let Hi = {dst{3-1}, 0};
+  let Lo = {dst{3-1}, 1};
+  let Word = addr;
 }
-def XFRabs : XFRAbs32;
 
 //===----------------------------------------------------------------------===//
 // Multiply and divide
@@ -689,13 +655,10 @@ def DIVimm : DoubleRegImm32<0x78, "DIV">;
 // Same encoding as MUL. The tied destination is MulLo, so the register that
 // holds the i16 result is the one the hardware fills with the low half.
 let Constraints = "$arglnibble = $base", hasSideEffects = 0,
-    mayLoad = 0, mayStore = 0 in
-class DoubleReg16RMWLo<bits<8> opcode, string opstr>
-      : SingleArg16HL<opcode, (outs MulLo:$arglnibble),
-                      (ins GPR:$arghnibble, MulLo:$base),
-                      opstr, "$arghnibble,$arglnibble"> { }
-let Defs = FLMV, isCodeGenOnly = 1 in
-def MULlo : DoubleReg16RMWLo<0x77, "MUL">;
+    mayLoad = 0, mayStore = 0, Defs = FLMV, isCodeGenOnly = 1 in
+def MULlo : SingleArg16HL<0x77, (outs MulLo:$arglnibble),
+                          (ins GPR:$arghnibble, MulLo:$base), "MUL",
+                          "$arghnibble,$arglnibble">;
 // Same encoding as MUL with destination A. The operand in A is one factor
 // and is overwritten with the high half. B receives the low half and is
 // not read. The other factor is $src and may be A or B: both are read
@@ -728,39 +691,12 @@ def DIVB : CenturionInst16<(outs), (ins GPR:$src), "DIV", "$src,B"> {
   let Inst{7-4} = src;
   let Inst{3-0} = 2;
 }
-// Literal MUL, destination restricted the same way. dst = src * imm, and
-// only B or Y are selected, so the written register is the low half.
-let hasSideEffects = 0, mayLoad = 0, mayStore = 0, isCodeGenOnly = 1,
-    Defs = FLMV in
-def MULimmLo : CenturionInst32<(outs MulLo:$dst), (ins GPR:$src, abs16:$imm),
-                               "MUL", "$src,$dst,$imm"> {
-  bits<4> src;
-  bits<4> dst;
-  bits<16> imm;
-  let Inst{31-24} = 0x77;
-  let Inst{23} = src{3};
-  let Inst{22} = src{2};
-  let Inst{21} = src{1};
-  let Inst{20} = 1;
-  let Inst{19-16} = dst;
-  let Inst{15-0} = imm;
-}
-// Literal DIV, destination restricted the same way. dst = src / imm, and
-// only B or Y are selected, so the written register is the quotient.
-let hasSideEffects = 0, mayLoad = 0, mayStore = 0, isCodeGenOnly = 1,
-    Defs = FLMV in
-def DIVimmLo : CenturionInst32<(outs MulLo:$dst), (ins GPR:$src, abs16:$imm),
-                               "DIV", "$src,$dst,$imm"> {
-  bits<4> src;
-  bits<4> dst;
-  bits<16> imm;
-  let Inst{31-24} = 0x78;
-  let Inst{23} = src{3};
-  let Inst{22} = src{2};
-  let Inst{21} = src{1};
-  let Inst{20} = 1;
-  let Inst{19-16} = dst;
-  let Inst{15-0} = imm;
+// Literal MUL and DIV with the destination restricted the same way:
+// dst = src * imm or src / imm, and only B or Y are selected, so the written
+// register is the low half or the quotient.
+let isCodeGenOnly = 1 in {
+def MULimmLo : DoubleRegImm32<0x77, "MUL", MulLo>;
+def DIVimmLo : DoubleRegImm32<0x78, "DIV", MulLo>;
 }
 // Odd/odd is indexed, not another imm16. load7 `78 93 00 1c` is
 // div B, [Z+0x001c], B. Wiki: dest <- dest / index(src). High nibble
@@ -768,24 +704,15 @@ def DIVimmLo : CenturionInst32<(outs MulLo:$dst), (ins GPR:$src, abs16:$imm),
 // with its low bit set. The tail is a big-endian displacement.
 // The literal form keeps the destination even, so the two do not alias.
 let Defs = FLMV, hasSideEffects = 0, mayLoad = 1, mayStore = 0 in
-class DIVIdx32
-      : CenturionInst32<(outs), (ins GPR:$src, GPR:$dst, i16imm:$disp),
-                        "DIV", "(${src}),$dst,$disp"> {
+def DIVidx : RRW32<0x78, (outs), (ins GPR:$src, GPR:$dst, i16imm:$disp),
+                   "DIV", "(${src}),$dst,$disp"> {
   bits<4> src;
   bits<4> dst;
   bits<16> disp;
-  let Inst{31-24} = 0x78;
-  let Inst{23} = src{3};
-  let Inst{22} = src{2};
-  let Inst{21} = src{1};
-  let Inst{20} = 1;
-  let Inst{19} = dst{3};
-  let Inst{18} = dst{2};
-  let Inst{17} = dst{1};
-  let Inst{16} = 1;
-  let Inst{15-0} = disp;
+  let Hi = {src{3-1}, 1};
+  let Lo = {dst{3-1}, 1};
+  let Word = disp;
 }
-def DIVidx : DIVIdx32;
 
 //===----------------------------------------------------------------------===//
 // One-byte register forms
@@ -1105,69 +1032,44 @@ foreach OP = [
 // added below.
 // STR is AOP.XFR, so it sets Minus and Value from the stored word.
 let Defs = MV, hasSideEffects = 0, mayLoad = 0, mayStore = 1 in
-class STRMem32
-      : CenturionInst32<(outs), (ins GPR:$src, abs16:$addr),
-                        "STR", "$src,(${addr})"> {
+def STRmem : RRW32<0xD6, (outs), (ins GPR:$src, abs16:$addr), "STR",
+                   "$src,(${addr})"> {
   bits<4> src;
   bits<16> addr;
-  let Inst{31-24} = 0xD6;
-  let Inst{23} = src{3};
-  let Inst{22} = src{2};
-  let Inst{21} = src{1};
-  let Inst{20} = 0;
-  let Inst{19} = src{3};
-  let Inst{18} = src{2};
-  let Inst{17} = src{1};
-  let Inst{16} = 1;
-  let Inst{15-0} = addr;
+  let Hi = {src{3-1}, 0};
+  let Lo = {src{3-1}, 1};
+  let Word = addr;
 }
-def STRmem : STRMem32;
 // storeRegToStackSlot emits this with S as the base and a frame index as
 // the displacement.
 let hasSideEffects = 0, mayLoad = 0, mayStore = 1, Defs = MV in
-class STRIdx32
-      : CenturionInst32<(outs), (ins GPR:$src, GPR:$base, i16imm:$disp),
-                        "STR", "$src,(${base}),$disp"> {
+def STRidx : RRW32<0xD6, (outs), (ins GPR:$src, GPR:$base, i16imm:$disp),
+                   "STR", "$src,(${base}),$disp"> {
   bits<4> src;
   bits<4> base;
   bits<16> disp;
-  let Inst{31-24} = 0xD6;
-  let Inst{23} = base{3};
-  let Inst{22} = base{2};
-  let Inst{21} = base{1};
-  let Inst{20} = 1;
-  let Inst{19} = src{3};
-  let Inst{18} = src{2};
-  let Inst{17} = src{1};
-  let Inst{16} = 1;
-  let Inst{15-0} = disp;
+  let Hi = {base{3-1}, 1};
+  let Lo = {src{3-1}, 1};
+  let Word = disp;
 }
-def STRidx : STRIdx32;
 
-let Defs = MV, hasSideEffects = 0, mayLoad = 0, mayStore = 1 in
-class STRReg16
-      : CenturionInst16<(outs), (ins GPR:$src, GPR:$dst),
-        "STR", "$src,$dst"> {
+let Defs = MV, hasSideEffects = 0, mayLoad = 0, mayStore = 1 in {
+def STRReg : CenturionInst16<(outs), (ins GPR:$src, GPR:$dst), "STR",
+                             "$src,$dst"> {
   bits<4> src;
   bits<4> dst;
-  let Inst{15-8} = 214;
-  let Inst{7-4} = src;
-  let Inst{3-0} = dst;
+  let Inst{15-8} = 0xD6;
+  let Inst{7-0} = {src, dst};
 }
-
-let Defs = MV, hasSideEffects = 0, mayLoad = 0, mayStore = 1 in
-class STRLit32
-      : CenturionInst32<(outs), (ins GPR:$dst, abs16:$imm),
-        "STR", "$dst,$imm"> {
+def STRLit : RRW32<0xD6, (outs), (ins GPR:$dst, abs16:$imm), "STR",
+                   "$dst,$imm"> {
   bits<4> dst;
   bits<16> imm;
-  let Inst{31-24} = 214;
-  let Inst{23-20} = 1;
-  let Inst{19-16} = dst;
-  let Inst{15-0} = imm;
+  let Hi = 0b0001;
+  let Lo = dst;
+  let Word = imm;
 }
-def STRReg : STRReg16;
-def STRLit : STRLit32;
+}
 
 //===----------------------------------------------------------------------===//
 // Jumps and calls
