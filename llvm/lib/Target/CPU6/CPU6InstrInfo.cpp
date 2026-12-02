@@ -154,10 +154,23 @@ void CPU6InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
   reportFatalUsageError("CPU6 cannot copy between a word and a byte register");
 }
 
-// Spill code is never read for its flags. The built instruction carries the
-// flag implicit-defs of its opcode, and the register allocator asserts that
-// every def of a spill it deletes (a redundant one) is dead.
-static void markFlagDefsDead(MachineInstrBuilder &MIB) {
+// The rest of a spill or reload: the slot by frame index, displacement 0, the
+// slot's memory operand, and Flags. The prologue inserter lays spill slots out
+// with the locals, and eliminateFrameIndex swaps the index for its distance
+// from S. Spill code is never read for its flags. The built instruction
+// carries the flag implicit-defs of its opcode, and the register allocator
+// asserts that every def of a spill it deletes (a redundant one) is dead.
+static void addSlotAccess(MachineInstrBuilder &MIB, int FrameIndex,
+                          MachineMemOperand::Flags Access,
+                          MachineInstr::MIFlag Flags) {
+  MachineFunction &MF = *MIB->getMF();
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  MIB.addFrameIndex(FrameIndex)
+      .addImm(0)
+      .addMemOperand(MF.getMachineMemOperand(
+          MachinePointerInfo::getFixedStack(MF, FrameIndex), Access,
+          MFI.getObjectSize(FrameIndex), MFI.getObjectAlign(FrameIndex)))
+      .setMIFlags(Flags);
   for (MachineOperand &MO : MIB->implicit_operands())
     if (MO.isReg() && MO.isDef())
       MO.setIsDead();
@@ -169,10 +182,6 @@ void CPU6InstrInfo::storeRegToStackSlot(MachineBasicBlock &MBB,
                                         int FrameIndex,
                                         const TargetRegisterClass *RC, Register,
                                         MachineInstr::MIFlag Flags) const {
-  // The register allocator calls this for a spill. The store names the slot
-  // by frame index; the prologue inserter lays spill slots out with the
-  // locals, and eliminateFrameIndex swaps the index for its distance from S.
-  //
   // STR (S),disp stores any word register without going through A. It does
   // not move S, so offsets stay valid, unlike STK. A byte register has no
   // such store; SPILLB goes through AL after allocation.
@@ -183,21 +192,9 @@ void CPU6InstrInfo::storeRegToStackSlot(MachineBasicBlock &MBB,
     Opc = CPU6::SPILLB;
   else
     reportFatalInternalError("CPU6 cannot spill this register class");
-
-  MachineFunction &MF = *MBB.getParent();
-  MachineFrameInfo &MFI = MF.getFrameInfo();
-  MachineMemOperand *MMO = MF.getMachineMemOperand(
-      MachinePointerInfo::getFixedStack(MF, FrameIndex),
-      MachineMemOperand::MOStore, MFI.getObjectSize(FrameIndex),
-      MFI.getObjectAlign(FrameIndex));
-
   MachineInstrBuilder MIB = BuildMI(MBB, MI, DebugLoc(), get(Opc))
-                                .addReg(SrcReg, getKillRegState(IsKill))
-                                .addFrameIndex(FrameIndex)
-                                .addImm(0)
-                                .addMemOperand(MMO)
-                                .setMIFlags(Flags);
-  markFlagDefsDead(MIB);
+                                .addReg(SrcReg, getKillRegState(IsKill));
+  addSlotAccess(MIB, FrameIndex, MachineMemOperand::MOStore, Flags);
 }
 
 void CPU6InstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
@@ -215,20 +212,8 @@ void CPU6InstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
     Opc = CPU6::RELOADB;
   else
     reportFatalInternalError("CPU6 cannot reload this register class");
-
-  MachineFunction &MF = *MBB.getParent();
-  MachineFrameInfo &MFI = MF.getFrameInfo();
-  MachineMemOperand *MMO = MF.getMachineMemOperand(
-      MachinePointerInfo::getFixedStack(MF, FrameIndex),
-      MachineMemOperand::MOLoad, MFI.getObjectSize(FrameIndex),
-      MFI.getObjectAlign(FrameIndex));
-
-  MachineInstrBuilder MIB = BuildMI(MBB, MI, DebugLoc(), get(Opc), DestReg)
-                                .addFrameIndex(FrameIndex)
-                                .addImm(0)
-                                .addMemOperand(MMO)
-                                .setMIFlags(Flags);
-  markFlagDefsDead(MIB);
+  MachineInstrBuilder MIB = BuildMI(MBB, MI, DebugLoc(), get(Opc), DestReg);
+  addSlotAccess(MIB, FrameIndex, MachineMemOperand::MOLoad, Flags);
 }
 
 // Every frame-slot access is the data register, the frame index as base, and
@@ -268,61 +253,76 @@ static void swapBytes(const CPU6InstrInfo &TII, MachineBasicBlock &MBB,
   BuildMI(MBB, I, DL, TII.get(CPU6::OREB), R2).addReg(R1).addReg(R2);
 }
 
-// SPILLB and RELOADB do not touch AL until they are expanded, so AL is live
-// across them exactly when something after them still reads it.
-static bool isPhysRegLiveAt(const TargetRegisterInfo &TRI, MachineInstr &MI,
-                            MCRegister Reg) {
+// The registers live just before MI, stepped back from the block's end.
+static void liveBefore(LivePhysRegs &Live, MachineInstr &MI) {
   MachineBasicBlock &MBB = *MI.getParent();
-  LivePhysRegs LiveRegs(TRI);
-  LiveRegs.addLiveOuts(MBB);
+  Live.addLiveOuts(MBB);
   for (MachineInstr &I : llvm::reverse(MBB)) {
     if (&I == &MI)
       break;
-    LiveRegs.stepBackward(I);
+    Live.stepBackward(I);
   }
-  return LiveRegs.contains(Reg);
+}
+
+// A byte pseudo (LDBYTE*, SPILLB, RELOADB) whose real opcode only reads or
+// writes an accumulator, AL or BL. Accs are the ones it may use, in order.
+// Emit(Acc, Kill) builds the access through Acc. When Reg is an accumulator,
+// the access uses it directly. Otherwise a free accumulator carries the byte
+// through XFRB. The pseudo does not touch an accumulator until it is
+// expanded, so one is live across it exactly when something after it still
+// reads it. With every accumulator live, the first one is parked in Reg and
+// swapped back.
+static void routeByteViaAcc(const CPU6InstrInfo &TII, MachineInstr &MI,
+                            Register Reg, bool IsStore, bool KillReg,
+                            ArrayRef<Register> Accs,
+                            function_ref<void(Register, bool)> Emit) {
+  MachineBasicBlock &MBB = *MI.getParent();
+  const DebugLoc &DL = MI.getDebugLoc();
+  auto Xfrb = [&](Register Dst, Register Src, bool Kill) {
+    BuildMI(MBB, MI, DL, TII.get(CPU6::XFRB), Dst)
+        .addReg(Src, getKillRegState(Kill));
+  };
+  if (is_contained(Accs, Reg)) {
+    Emit(Reg, KillReg);
+    return;
+  }
+  LivePhysRegs Live(TII.getRegisterInfo());
+  liveBefore(Live, MI);
+  for (Register Acc : Accs) {
+    if (Live.contains(Acc))
+      continue;
+    if (IsStore)
+      Xfrb(Acc, Reg, KillReg);
+    Emit(Acc, /*Kill=*/true);
+    if (!IsStore)
+      Xfrb(Reg, Acc, /*Kill=*/true);
+    return;
+  }
+  Register Acc = Accs.front();
+  if (IsStore)
+    swapBytes(TII, MBB, MI, DL, Reg, Acc);
+  else
+    Xfrb(Reg, Acc, /*Kill=*/false);
+  Emit(Acc, /*Kill=*/false);
+  swapBytes(TII, MBB, MI, DL, Reg, Acc);
 }
 
 // LDBYTEfi / LDBYTEabs. webCenREE rrfetchb has no memory mode, so the byte
-// comes through LDAB (AL) or LDBB (BL). A destination that is neither is an
-// XFRB off whichever accumulator is free. Both live means the same exchange
-// RELOADB uses: park AL in the destination, load, and swap back.
+// comes through LDAB (AL) or LDBB (BL).
 static bool expandByteLoad(const CPU6InstrInfo &TII, MachineInstr &MI) {
-  MachineBasicBlock &MBB = *MI.getParent();
-  const DebugLoc &DL = MI.getDebugLoc();
   const bool Abs = MI.getOpcode() == CPU6::LDBYTEabs;
-  const Register Dst = MI.getOperand(0).getReg();
-  const Register AL = CPU6::rAL;
-  const Register BL = CPU6::rBL;
-  const unsigned LdAL = Abs ? CPU6::LDABabs : CPU6::LDABfi;
-  const unsigned LdBL = Abs ? CPU6::LDBBabs : CPU6::LDBBfi;
-
-  auto emitLd = [&](unsigned Opc, Register Acc) {
-    auto B = BuildMI(MBB, MI, DL, TII.get(Opc), Acc);
-    B.add(MI.getOperand(1));
-    if (!Abs)
-      B.add(MI.getOperand(2));
-    B.cloneMemRefs(MI);
-  };
-  auto copyAcc = [&](Register Acc) {
-    BuildMI(MBB, MI, DL, TII.get(CPU6::XFRB), Dst).addReg(Acc, RegState::Kill);
-  };
-
-  if (Dst == AL) {
-    emitLd(LdAL, AL);
-  } else if (Dst == BL) {
-    emitLd(LdBL, BL);
-  } else if (!isPhysRegLiveAt(TII.getRegisterInfo(), MI, AL)) {
-    emitLd(LdAL, AL);
-    copyAcc(AL);
-  } else if (!isPhysRegLiveAt(TII.getRegisterInfo(), MI, BL)) {
-    emitLd(LdBL, BL);
-    copyAcc(BL);
-  } else {
-    BuildMI(MBB, MI, DL, TII.get(CPU6::XFRB), Dst).addReg(AL);
-    emitLd(LdAL, AL);
-    swapBytes(TII, MBB, MI, DL, Dst, AL);
-  }
+  routeByteViaAcc(
+      TII, MI, MI.getOperand(0).getReg(), /*IsStore=*/false, /*KillReg=*/false,
+      {CPU6::rAL, CPU6::rBL}, [&](Register Acc, bool) {
+        unsigned Opc = Acc == CPU6::rAL ? (Abs ? CPU6::LDABabs : CPU6::LDABfi)
+                                        : (Abs ? CPU6::LDBBabs : CPU6::LDBBfi);
+        auto B = BuildMI(*MI.getParent(), MI, MI.getDebugLoc(), TII.get(Opc),
+                         Acc);
+        B.add(MI.getOperand(1));
+        if (!Abs)
+          B.add(MI.getOperand(2));
+        B.cloneMemRefs(MI);
+      });
   MI.eraseFromParent();
   return true;
 }
@@ -387,12 +387,7 @@ static bool expandIndexedMem(const CPU6InstrInfo &TII, MachineInstr &MI) {
   }
 
   LivePhysRegs Live(TRI);
-  Live.addLiveOuts(MBB);
-  for (MachineInstr &I : llvm::reverse(MBB)) {
-    if (&I == &MI)
-      break;
-    Live.stepBackward(I);
-  }
+  liveBefore(Live, MI);
   const MachineRegisterInfo &MRI = MI.getMF()->getRegInfo();
   for (unsigned Slot = 0; Slot < N; ++Slot) {
     Register Acc = idxAcc(*M, Slot);
@@ -462,53 +457,18 @@ bool CPU6InstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
   if (Opc != CPU6::SPILLB && Opc != CPU6::RELOADB)
     return false;
 
-  MachineBasicBlock &MBB = *MI.getParent();
-  const DebugLoc &DL = MI.getDebugLoc();
-  Register Reg = MI.getOperand(0).getReg();
-  const MachineOperand &Base = MI.getOperand(1);
-  const MachineOperand &Disp = MI.getOperand(2);
-  const Register AL = CPU6::rAL;
-
-  auto storeAL = [&](bool Kill) {
-    BuildMI(MBB, MI, DL, get(CPU6::STABfi))
-        .addReg(AL, getKillRegState(Kill))
-        .add(Base)
-        .add(Disp)
-        .cloneMemRefs(MI);
-  };
-  auto loadAL = [&]() {
-    BuildMI(MBB, MI, DL, get(CPU6::LDABfi), AL)
-        .add(Base)
-        .add(Disp)
-        .cloneMemRefs(MI);
-  };
-
-  if (Opc == CPU6::SPILLB) {
-    bool Kill = MI.getOperand(0).isKill();
-    if (Reg == AL) {
-      storeAL(Kill);
-    } else if (!isPhysRegLiveAt(RI, MI, AL)) {
-      BuildMI(MBB, MI, DL, get(CPU6::XFRB), AL)
-          .addReg(Reg, getKillRegState(Kill));
-      storeAL(true);
-    } else {
-      swapBytes(*this, MBB, MI, DL, Reg, AL);
-      storeAL(false);
-      swapBytes(*this, MBB, MI, DL, Reg, AL);
-    }
-  } else {
-    if (Reg == AL) {
-      loadAL();
-    } else if (!isPhysRegLiveAt(RI, MI, AL)) {
-      loadAL();
-      BuildMI(MBB, MI, DL, get(CPU6::XFRB), Reg).addReg(AL, RegState::Kill);
-    } else {
-      // Park AL in the destination, load AL, then exchange.
-      BuildMI(MBB, MI, DL, get(CPU6::XFRB), Reg).addReg(AL);
-      loadAL();
-      swapBytes(*this, MBB, MI, DL, Reg, AL);
-    }
-  }
+  const bool IsStore = Opc == CPU6::SPILLB;
+  routeByteViaAcc(
+      *this, MI, MI.getOperand(0).getReg(), IsStore, MI.getOperand(0).isKill(),
+      {CPU6::rAL}, [&](Register AL, bool Kill) {
+        MachineInstrBuilder B =
+            IsStore ? BuildMI(*MI.getParent(), MI, MI.getDebugLoc(),
+                              get(CPU6::STABfi))
+                          .addReg(AL, getKillRegState(Kill))
+                    : BuildMI(*MI.getParent(), MI, MI.getDebugLoc(),
+                              get(CPU6::LDABfi), AL);
+        B.add(MI.getOperand(1)).add(MI.getOperand(2)).cloneMemRefs(MI);
+      });
   MI.eraseFromParent();
   return true;
 }

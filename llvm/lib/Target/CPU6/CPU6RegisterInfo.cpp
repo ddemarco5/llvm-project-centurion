@@ -137,26 +137,6 @@ bool bnIndexedOverflows(MachineInstr &MI, int SPAdj) {
   return false;
 }
 
-// rM and rV are reserved, so isRegUsed reports them used or unused from that
-// fact alone and never from liveness. A reload is XFR, which writes both.
-bool flagLiveAfter(const MachineInstr &MI, Register Flag) {
-  const MachineBasicBlock &MBB = *MI.getParent();
-  const TargetRegisterInfo &TRI =
-      *MBB.getParent()->getSubtarget().getRegisterInfo();
-  for (auto I = std::next(MI.getIterator()); I != MBB.end(); ++I) {
-    if (I->isDebugInstr())
-      continue;
-    if (I->readsRegister(Flag, &TRI))
-      return true;
-    if (I->modifiesRegister(Flag, &TRI))
-      return false;
-  }
-  for (const MachineBasicBlock *Succ : MBB.successors())
-    if (Succ->isLiveIn(Flag))
-      return true;
-  return false;
-}
-
 unsigned findFrameIndexOp(MachineInstr &MI) {
   for (unsigned I = 0, E = MI.getNumOperands(); I != E; ++I)
     if (MI.getOperand(I).isFI())
@@ -186,7 +166,12 @@ Register obtainBnScratch(const CPU6RegisterInfo &This, MachineInstr &MI,
     return Free;
   }
 
-  if (flagLiveAfter(MI, CPU6::rM) || flagLiveAfter(MI, CPU6::rV))
+  // rM and rV are reserved, so the scavenger's isRegUsed reports them from
+  // that fact alone, never from liveness. The reload is XFR, which writes
+  // both.
+  auto After = std::next(MachineBasicBlock::const_iterator(MI));
+  if (CPU6InstrInfo::isFlagLiveAt(*MI.getParent(), After, CPU6::rM) ||
+      CPU6InstrInfo::isFlagLiveAt(*MI.getParent(), After, CPU6::rV))
     reportFatalUsageError("CPU6 bignum indexed operand is out of range and a "
                           "reload would clobber live flags");
 
