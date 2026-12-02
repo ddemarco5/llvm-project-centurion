@@ -332,6 +332,18 @@ def STB_PRE : CPU6Pseudo<(outs GPR:$wb), (ins GPR:$base, GPRB:$val),
 }
 }
 
+// The indexed stores getPreIndexedAddressParts / getPostIndexedAddressParts
+// make: the offset is the access size, negative for a pre-decrement. The
+// indexed loads are selected in CPU6ISelDAGToDAG.cpp (selectIndexedLoad).
+def : Pat<(post_store GPR:$val, GPR:$base, (i16 2)),
+          (STW_POST GPR:$base, GPR:$val)>;
+def : Pat<(pre_store GPR:$val, GPR:$base, (i16 -2)),
+          (STW_PRE GPR:$base, GPR:$val)>;
+def : Pat<(post_store GPRB:$val, GPR:$base, (i16 1)),
+          (STB_POST GPR:$base, GPRB:$val)>;
+def : Pat<(pre_store GPRB:$val, GPR:$base, (i16 -1)),
+          (STB_PRE GPR:$base, GPRB:$val)>;
+
 // The real opcode for each pseudo and accumulator: A, B, X for a word, AL
 // and BL (A and B columns) for a byte. A byte has no X form; its X column
 // names the pseudo itself. expandIndexedMem tries them in that order.

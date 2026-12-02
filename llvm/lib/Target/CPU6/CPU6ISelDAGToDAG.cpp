@@ -47,12 +47,11 @@ private:
   bool SelectAddr(SDValue N, SDValue &Base, SDValue &Disp);
   bool SelectBignumAddr(SDValue N, SDValue &Base, SDValue &Disp);
   bool SelectBignumAbs(SDValue N, SDValue &Addr);
-  bool SelectBlkAbs(SDValue N, SDValue &Addr);
   bool SelectBlkIdx(SDValue N, SDValue &Base, SDValue &Disp);
   bool SelectBlkFrame(SDValue N, SDValue &Base, SDValue &Disp);
   bool SelectFrameAddr(SDValue N, SDValue &Base, SDValue &Disp);
   bool SelectAbsAddr(SDValue N, SDValue &Addr);
-  bool selectIndexedMem(SDNode *Node);
+  bool selectIndexedLoad(SDNode *Node);
 };
 
 class CPU6DAGToDAGISelLegacy : public SelectionDAGISelLegacy {
@@ -96,71 +95,44 @@ void CPU6DAGToDAGISel::Select(SDNode *Node) {
         {Node->getOperand(1), Node->getOperand(0), Node->getOperand(3)});
     return;
   case ISD::LOAD:
-  case ISD::STORE:
-    if (selectIndexedMem(Node))
+    if (selectIndexedLoad(Node))
       return;
     break;
   }
   SelectCode(Node);
 }
 
-// POST_INC / PRE_DEC became a load or store whose offset is the access size.
-// The data register is chosen after register allocation; the pseudo only
-// names it. An indexed node that is not one of those strides is a bug in the
-// address hook, and SelectCode then reports it.
-bool CPU6DAGToDAGISel::selectIndexedMem(SDNode *Node) {
-  const LSBaseSDNode *Mem = dyn_cast<LSBaseSDNode>(Node);
-  if (!Mem || !Mem->isIndexed())
+// POST_INC / PRE_DEC became a load whose offset is the access size. The data
+// register is chosen after register allocation; the pseudo only names it.
+// The load has two results besides its chain, so it is selected here; the
+// indexed stores are patterns in CPU6InstrCompiler.td. An indexed load that
+// is not one of those strides is a bug in the address hook, and SelectCode
+// then reports it.
+bool CPU6DAGToDAGISel::selectIndexedLoad(SDNode *Node) {
+  auto *LD = cast<LoadSDNode>(Node);
+  ISD::MemIndexedMode AM = LD->getAddressingMode();
+  if ((AM != ISD::POST_INC && AM != ISD::PRE_DEC) ||
+      LD->getExtensionType() != ISD::NON_EXTLOAD)
     return false;
-  ISD::MemIndexedMode AM = Mem->getAddressingMode();
-  if (AM != ISD::POST_INC && AM != ISD::PRE_DEC)
+  const auto *Off = dyn_cast<ConstantSDNode>(LD->getOffset());
+  const EVT VT = LD->getMemoryVT();
+  if (!Off || (VT != MVT::i8 && VT != MVT::i16))
     return false;
-
-  const auto *Off = dyn_cast<ConstantSDNode>(Mem->getOffset());
-  if (!Off)
-    return false;
-  const int64_t Step = Off->getSExtValue();
   const bool Pre = AM == ISD::PRE_DEC;
-  const EVT VT = Mem->getMemoryVT();
-
-  unsigned Opc = 0;
-  if (auto *LD = dyn_cast<LoadSDNode>(Node)) {
-    if (LD->getExtensionType() != ISD::NON_EXTLOAD)
-      return false;
-    if (VT == MVT::i16 && Step == (Pre ? -2 : 2))
-      Opc = Pre ? CPU6::LDW_PRE : CPU6::LDW_POST;
-    else if (VT == MVT::i8 && Step == (Pre ? -1 : 1))
-      Opc = Pre ? CPU6::LDB_PRE : CPU6::LDB_POST;
-    else
-      return false;
-    SDNode *Res =
-        CurDAG->getMachineNode(Opc, SDLoc(LD), LD->getValueType(0), MVT::i16,
-                               MVT::Other, LD->getBasePtr(), LD->getChain());
-    MachineMemOperand *MMO = LD->getMemOperand();
-    CurDAG->setNodeMemRefs(cast<MachineSDNode>(Res), {MMO});
-    Res->setNodeId(-1);
-    ReplaceUses(LD, Res);
-    CurDAG->RemoveDeadNode(LD);
-    return true;
-  }
-
-  auto *ST = cast<StoreSDNode>(Node);
-  if (ST->isTruncatingStore())
+  const bool Word = VT == MVT::i16;
+  const int64_t Size = Word ? 2 : 1;
+  if (Off->getSExtValue() != (Pre ? -Size : Size))
     return false;
-  if (VT == MVT::i16 && Step == (Pre ? -2 : 2))
-    Opc = Pre ? CPU6::STW_PRE : CPU6::STW_POST;
-  else if (VT == MVT::i8 && Step == (Pre ? -1 : 1))
-    Opc = Pre ? CPU6::STB_PRE : CPU6::STB_POST;
-  else
-    return false;
-  SDNode *Res =
-      CurDAG->getMachineNode(Opc, SDLoc(ST), MVT::i16, MVT::Other,
-                             ST->getBasePtr(), ST->getValue(), ST->getChain());
-  MachineMemOperand *MMO = ST->getMemOperand();
-  CurDAG->setNodeMemRefs(cast<MachineSDNode>(Res), {MMO});
+
+  static constexpr unsigned Opcodes[2][2] = {
+      {CPU6::LDB_POST, CPU6::LDB_PRE}, {CPU6::LDW_POST, CPU6::LDW_PRE}};
+  MachineSDNode *Res = CurDAG->getMachineNode(
+      Opcodes[Word][Pre], SDLoc(LD), LD->getValueType(0), MVT::i16,
+      MVT::Other, LD->getBasePtr(), LD->getChain());
+  CurDAG->setNodeMemRefs(Res, {LD->getMemOperand()});
   Res->setNodeId(-1);
-  ReplaceUses(ST, Res);
-  CurDAG->RemoveDeadNode(ST);
+  ReplaceUses(LD, Res);
+  CurDAG->RemoveDeadNode(LD);
   return true;
 }
 
@@ -184,19 +156,25 @@ bool CPU6DAGToDAGISel::SelectInlineAsmMemoryOperand(
   return false;
 }
 
+// Takes a constant addend that fits in Bits off N and returns it. N stays as
+// it was when it has no such addend.
+static std::optional<int64_t> peelOffset(SelectionDAG &DAG, SDValue &N,
+                                         unsigned Bits) {
+  if (!DAG.isBaseWithConstantOffset(N))
+    return std::nullopt;
+  int64_t C = cast<ConstantSDNode>(N.getOperand(1))->getSExtValue();
+  if (!isIntN(Bits, C))
+    return std::nullopt;
+  N = N.getOperand(0);
+  return C;
+}
+
 // Base plus a constant that fits in Bits. A constant that does not fit stays
 // in the base, which is then selected as an add. A frame index becomes the
 // target node eliminateFrameIndex replaces with S or X.
 void CPU6DAGToDAGISel::splitBaseOffset(SDValue N, SDValue &Base, SDValue &Disp,
                                        unsigned Bits) {
-  int64_t Off = 0;
-  if (CurDAG->isBaseWithConstantOffset(N)) {
-    int64_t C = cast<ConstantSDNode>(N.getOperand(1))->getSExtValue();
-    if (isIntN(Bits, C)) {
-      Off = C;
-      N = N.getOperand(0);
-    }
-  }
+  int64_t Off = peelOffset(*CurDAG, N, Bits).value_or(0);
   if (auto *FI = dyn_cast<FrameIndexSDNode>(N))
     Base = CurDAG->getTargetFrameIndex(FI->getIndex(), MVT::i16);
   else
@@ -240,97 +218,49 @@ static bool isAddressWord(SDValue N) {
   }
 }
 
-// Indexed bignum operand: a frame index, or a register plus a nonzero signed
-// byte. The frame offset is filled in by eliminateFrameIndex. A bare register
-// stays the register form, which is two bytes shorter than an index of 0.
-// The displacement the pattern sees is an i8, matching simm8 on the encoding.
+// Indexed bignum operand: a frame index (SelectBlkFrame), or a register plus
+// a nonzero signed byte (SelectBlkIdx). The frame offset is filled in by
+// eliminateFrameIndex. A bare register stays the register form, which is two
+// bytes shorter than an index of 0. The displacement the pattern sees is an
+// i8, matching simm8 on the encoding.
 bool CPU6DAGToDAGISel::SelectBignumAddr(SDValue N, SDValue &Base,
                                         SDValue &Disp) {
-  if (!onlyUsedByOneNode(N.getNode()))
-    return false;
-
-  SDLoc DL(N);
-  int64_t Off = 0;
-  bool Folded = false;
-  if (CurDAG->isBaseWithConstantOffset(N)) {
-    int64_t C = cast<ConstantSDNode>(N.getOperand(1))->getSExtValue();
-    if (isInt<8>(C)) {
-      Off = C;
-      N = N.getOperand(0);
-      Folded = true;
-    }
-  }
-  if (auto *FI = dyn_cast<FrameIndexSDNode>(N)) {
-    Base = CurDAG->getTargetFrameIndex(FI->getIndex(), MVT::i16);
-    Disp = CurDAG->getSignedTargetConstant(Off, DL, MVT::i8);
-    return true;
-  }
-  // add %p, 0 is %p. An address word is the absolute form, not an index.
-  if (!Folded || Off == 0 || isAddressWord(N))
-    return false;
-  Base = N;
-  Disp = CurDAG->getSignedTargetConstant(Off, DL, MVT::i8);
-  return true;
+  return SelectBlkFrame(N, Base, Disp) || SelectBlkIdx(N, Base, Disp);
 }
 
-// Absolute bignum operand, and only when this instruction is its only user.
-// A global used again is loaded once and shared. AA does not use this: two
-// address words are still smaller than materializing both.
+// Absolute bignum or block-move operand, and only when this instruction is
+// its only user. A global used again is loaded once and shared. AA does not
+// use this: two address words are still smaller than materializing both.
 bool CPU6DAGToDAGISel::SelectBignumAbs(SDValue N, SDValue &Addr) {
   if (!onlyUsedByOneNode(N.getNode()))
     return false;
   return SelectAbsAddr(N, Addr);
 }
 
-// Absolute block-move operand. Same single-use rule as a bignum address: a
-// global that is loaded again stays in a register and is shared.
-bool CPU6DAGToDAGISel::SelectBlkAbs(SDValue N, SDValue &Addr) {
-  return SelectBignumAbs(N, Addr);
-}
-
 // Register plus a nonzero signed byte. A frame index is SelectBlkFrame, and
-// only on forms that can widen to a 16-bit displacement. A bare register and
-// an address word stay the register and absolute forms.
+// only on forms that can widen to a 16-bit displacement. A bare register (or
+// add %p, 0) and an address word stay the register and absolute forms.
 bool CPU6DAGToDAGISel::SelectBlkIdx(SDValue N, SDValue &Base, SDValue &Disp) {
   if (!onlyUsedByOneNode(N.getNode()))
     return false;
-
   SDLoc DL(N);
-  int64_t Off = 0;
-  bool Folded = false;
-  if (CurDAG->isBaseWithConstantOffset(N)) {
-    int64_t C = cast<ConstantSDNode>(N.getOperand(1))->getSExtValue();
-    if (isInt<8>(C)) {
-      Off = C;
-      N = N.getOperand(0);
-      Folded = true;
-    }
-  }
-  if (isa<FrameIndexSDNode>(N))
-    return false;
-  if (!Folded || Off == 0 || isAddressWord(N))
+  std::optional<int64_t> Off = peelOffset(*CurDAG, N, 8);
+  if (!Off || *Off == 0 || isa<FrameIndexSDNode>(N) || isAddressWord(N))
     return false;
   Base = N;
-  Disp = CurDAG->getSignedTargetConstant(Off, DL, MVT::i8);
+  Disp = CurDAG->getSignedTargetConstant(*Off, DL, MVT::i8);
   return true;
 }
 
 // A frame index, or a frame index plus a signed byte. The slot's real
 // distance from S or X is filled in by eliminateFrameIndex, which widens an
-// 8-bit form when that distance does not fit.
+// 8-bit form when that distance does not fit. A wider addend leaves N an
+// add, which is no frame index.
 bool CPU6DAGToDAGISel::SelectBlkFrame(SDValue N, SDValue &Base, SDValue &Disp) {
   if (!onlyUsedByOneNode(N.getNode()))
     return false;
-
   SDLoc DL(N);
-  int64_t Off = 0;
-  if (CurDAG->isBaseWithConstantOffset(N)) {
-    int64_t C = cast<ConstantSDNode>(N.getOperand(1))->getSExtValue();
-    if (!isInt<8>(C))
-      return false;
-    Off = C;
-    N = N.getOperand(0);
-  }
+  int64_t Off = peelOffset(*CurDAG, N, 8).value_or(0);
   auto *FI = dyn_cast<FrameIndexSDNode>(N);
   if (!FI)
     return false;

@@ -398,7 +398,7 @@ def bnabs : ComplexPattern<i16, 1, "SelectBignumAbs",
 // is a frame index. A frame index is not paired with another index or with
 // an absolute: those encodings have no 16-bit twin, and a slot past simm8
 // would need a scavenged register.
-def blkabs : ComplexPattern<i16, 1, "SelectBlkAbs",
+def blkabs : ComplexPattern<i16, 1, "SelectBignumAbs",
                             [globaladdr, externalsym, blockaddress], [], 10>;
 def blkidx : ComplexPattern<i16, 2, "SelectBlkIdx", [add, or], [], 10>;
 def blkframe : ComplexPattern<i16, 2, "SelectBlkFrame",
