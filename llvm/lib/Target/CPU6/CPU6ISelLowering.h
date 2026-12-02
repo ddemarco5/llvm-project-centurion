@@ -158,6 +158,13 @@ private:
                           SelectionDAG &DAG) const;
 };
 
+namespace CPU6 {
+// The flags a compare left in Glue as a value of type VT: 1 when the branch
+// Br would be taken and 0 otherwise, or the other way round when Inverted.
+SDValue flagsToBool(SelectionDAG &DAG, const SDLoc &DL, unsigned Br,
+                    SDValue Glue, EVT VT, bool Inverted = false);
+} // namespace CPU6
+
 } // namespace llvm
 
 #endif

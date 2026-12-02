@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "CPU6SelectionDAGInfo.h"
+#include "CPU6ISelLowering.h"
 #include "MCTargetDesc/CPU6MCTargetDesc.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/CodeGen/SelectionDAG.h"
@@ -188,10 +189,9 @@ emitOrderedCompare(SelectionDAG &DAG, const SDLoc &DL, SDValue Chain,
                               R.getValue(1));
     return {Res, Out};
   }
-  unsigned Len = N == 4 ? 3 : 7;
   SDValue Cmp =
       DAG.getNode(CPU6ISD::BN_CMP, DL, DAG.getVTList(MVT::Other, MVT::Glue),
-                  Chain, Rhs, Lhs, DAG.getTargetConstant(Len, DL, MVT::i8));
+                  Chain, Rhs, Lhs, DAG.getTargetConstant(N - 1, DL, MVT::i8));
   SDValue Res = DAG.getNode(CPU6ISD::CMP_RES, DL, MVT::i16,
                             DAG.getTargetConstant(CPU6::BNL, DL, MVT::i16),
                             Cmp.getValue(1));
@@ -205,16 +205,13 @@ emitBlockCompare(SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue Lhs,
   SDValue Cmp =
       DAG.getNode(CPU6ISD::BLK_CMP, DL, DAG.getVTList(MVT::Other, MVT::Glue),
                   Chain, Rhs, Lhs, DAG.getTargetConstant(N - 1, DL, MVT::i8));
-  SDValue Res;
-  if (EqOnly)
-    Res = DAG.getNode(
-        CPU6ISD::SELECT_CC, DL, MVT::i16, DAG.getConstant(0, DL, MVT::i16),
-        DAG.getConstant(1, DL, MVT::i16),
-        DAG.getTargetConstant(CPU6::BZ, DL, MVT::i16), Cmp.getValue(1));
-  else
-    Res = DAG.getNode(CPU6ISD::CMP_RES, DL, MVT::i16,
-                      DAG.getTargetConstant(CPU6::BM, DL, MVT::i16),
-                      Cmp.getValue(1));
+  // Equality is 0 when the buffers match.
+  SDValue Res =
+      EqOnly ? CPU6::flagsToBool(DAG, DL, CPU6::BZ, Cmp.getValue(1), MVT::i16,
+                                 /*Inverted=*/true)
+             : DAG.getNode(CPU6ISD::CMP_RES, DL, MVT::i16,
+                           DAG.getTargetConstant(CPU6::BM, DL, MVT::i16),
+                           Cmp.getValue(1));
   return {Res, Cmp};
 }
 

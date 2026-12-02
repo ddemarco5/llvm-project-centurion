@@ -548,14 +548,17 @@ bool bnCommutes(unsigned Op) { return Op == ISD::ADD || Op == ISD::MUL; }
 // 0x000000FF + 1 carries to 0x100, 0 + 0xFF is -1, and 0 - 0xFF is 1. A
 // constant outside -128..127 is a different value, so it stays the carry
 // chain. The returned byte is the encoding of that signed value.
+std::optional<unsigned> signedByte(int64_t S) {
+  if (S < -128 || S > 127)
+    return std::nullopt;
+  return static_cast<unsigned>(static_cast<uint8_t>(S));
+}
+
 std::optional<unsigned> literalByte(SDValue V) {
   auto *C = dyn_cast<ConstantSDNode>(V);
   if (!C)
     return std::nullopt;
-  int64_t S = C->getSExtValue();
-  if (S < -128 || S > 127)
-    return std::nullopt;
-  return static_cast<unsigned>(static_cast<uint8_t>(S));
+  return signedByte(C->getSExtValue());
 }
 
 // store (add/sub (load P), C), P with C in -128..127. Add commutes. Subtract
@@ -860,6 +863,37 @@ SDValue CPU6TargetLowering::combineBignumRem(StoreSDNode *St,
   return bn(DAG, CPU6ISD::BN_MOV, DL, Chain, Slot, St->getBasePtr(), *Len);
 }
 
+// The branch taken exactly when LHS CC RHS holds, after a compare that left
+// the flags of LHS - RHS: Value for == and !=, and Link (no borrow) for >=
+// and < unsigned. 0 for any other condition. <= and > are those with the
+// operands swapped (ISD::getSetCCSwappedOperands).
+static unsigned unsignedBranchFor(ISD::CondCode CC) {
+  switch (CC) {
+  case ISD::SETEQ:
+    return CPU6::BZ;
+  case ISD::SETNE:
+    return CPU6::BNZ;
+  case ISD::SETUGE:
+    return CPU6::BL;
+  case ISD::SETULT:
+    return CPU6::BNL;
+  default:
+    return 0;
+  }
+}
+
+SDValue CPU6::flagsToBool(SelectionDAG &DAG, const SDLoc &DL, unsigned Br,
+                          SDValue Glue, EVT VT, bool Inverted) {
+  SDValue One = DAG.getConstant(1, DL, MVT::i16);
+  SDValue Zero = DAG.getConstant(0, DL, MVT::i16);
+  if (Inverted)
+    std::swap(One, Zero);
+  SDValue Sel =
+      DAG.getNode(CPU6ISD::SELECT_CC, DL, MVT::i16, One, Zero,
+                  DAG.getTargetConstant(Br, DL, MVT::i16), Glue);
+  return VT == MVT::i16 ? Sel : DAG.getNode(ISD::TRUNCATE, DL, VT, Sel);
+}
+
 // setcc (load A), (load B) -> BNC, then a branch on the flags it sets.
 // BNC src,dest sets the flags of Dest - Src, and Link set means no borrow. So
 // Dest is the left operand of >= and <, and the right operand of > and <=,
@@ -906,40 +940,19 @@ static SDValue foldLiteralCompare(SDNode *N, SelectionDAG &DAG, unsigned Len) {
     ++S;
     CC = ISD::SETUGE;
   }
-  if (S < -128 || S > 127)
+  std::optional<unsigned> Byte = signedByte(S);
+  // A negative byte is not the unsigned constant of the same bits.
+  if (!Byte || (S < 0 && CC != ISD::SETEQ && CC != ISD::SETNE))
     return SDValue();
-  unsigned Br;
-  switch (CC) {
-  case ISD::SETEQ:
-    Br = CPU6::BZ;
-    break;
-  case ISD::SETNE:
-    Br = CPU6::BNZ;
-    break;
-  case ISD::SETUGE:
-  case ISD::SETULT:
-    // A negative byte is not the unsigned constant of the same bits.
-    if (S < 0)
-      return SDValue();
-    Br = CC == ISD::SETUGE ? CPU6::BL : CPU6::BNL;
-    break;
-  default:
-    return SDValue();
-  }
-  unsigned Byte = static_cast<unsigned>(static_cast<uint8_t>(S));
 
   SDLoc DL(N);
   SDValue Cmp =
       DAG.getNode(CPU6ISD::BN_CMP_LIT, DL, DAG.getVTList(MVT::Other, MVT::Glue),
-                  Ld->getChain(), DAG.getTargetConstant(Byte, DL, MVT::i8),
+                  Ld->getChain(), DAG.getTargetConstant(*Byte, DL, MVT::i8),
                   Ld->getBasePtr(), DAG.getTargetConstant(Len, DL, MVT::i8));
   DAG.ReplaceAllUsesOfValueWith(SDValue(Ld, 1), Cmp.getValue(0));
-  SDValue Sel = DAG.getNode(
-      CPU6ISD::SELECT_CC, DL, MVT::i16, DAG.getConstant(1, DL, MVT::i16),
-      DAG.getConstant(0, DL, MVT::i16), DAG.getTargetConstant(Br, DL, MVT::i16),
-      Cmp.getValue(1));
-  EVT ResVT = N->getValueType(0);
-  return ResVT == MVT::i16 ? Sel : DAG.getNode(ISD::TRUNCATE, DL, ResVT, Sel);
+  return CPU6::flagsToBool(DAG, DL, unsignedBranchFor(CC), Cmp.getValue(1),
+                           N->getValueType(0));
 }
 
 SDValue CPU6TargetLowering::combineBignumSetCC(SDNode *N,
@@ -954,31 +967,14 @@ SDValue CPU6TargetLowering::combineBignumSetCC(SDNode *N,
     return foldLiteralCompare(N, DAG, *Len);
 
   LoadSDNode *Dest = LHS, *Src = RHS;
-  unsigned Br;
-  switch (cast<CondCodeSDNode>(N->getOperand(2))->get()) {
-  case ISD::SETEQ:
-    Br = CPU6::BZ;
-    break;
-  case ISD::SETNE:
-    Br = CPU6::BNZ;
-    break;
-  case ISD::SETUGE:
-    Br = CPU6::BL;
-    break;
-  case ISD::SETULT:
-    Br = CPU6::BNL;
-    break;
-  case ISD::SETULE:
+  ISD::CondCode CC = cast<CondCodeSDNode>(N->getOperand(2))->get();
+  if (CC == ISD::SETULE || CC == ISD::SETUGT) {
     std::swap(Dest, Src);
-    Br = CPU6::BL;
-    break;
-  case ISD::SETUGT:
-    std::swap(Dest, Src);
-    Br = CPU6::BNL;
-    break;
-  default:
-    return SDValue();
+    CC = ISD::getSetCCSwappedOperands(CC);
   }
+  unsigned Br = unsignedBranchFor(CC);
+  if (!Br)
+    return SDValue();
 
   SDLoc DL(N);
   SDValue Cmp =
@@ -990,13 +986,7 @@ SDValue CPU6TargetLowering::combineBignumSetCC(SDNode *N,
   DAG.ReplaceAllUsesOfValueWith(SDValue(LHS, 1), Cmp.getValue(0));
   if (RHS != LHS)
     DAG.ReplaceAllUsesOfValueWith(SDValue(RHS, 1), Cmp.getValue(0));
-
-  SDValue Sel = DAG.getNode(
-      CPU6ISD::SELECT_CC, DL, MVT::i16, DAG.getConstant(1, DL, MVT::i16),
-      DAG.getConstant(0, DL, MVT::i16), DAG.getTargetConstant(Br, DL, MVT::i16),
-      Cmp.getValue(1));
-  EVT ResVT = N->getValueType(0);
-  return ResVT == MVT::i16 ? Sel : DAG.getNode(ISD::TRUNCATE, DL, ResVT, Sel);
+  return CPU6::flagsToBool(DAG, DL, Br, Cmp.getValue(1), N->getValueType(0));
 }
 
 // add x, (select_cc 1, 0, B) -> x + 1 unless the opposite branch is taken
@@ -1062,19 +1052,15 @@ static SDValue combineMemcmpTest(SDNode *N, SelectionDAG &DAG) {
     return SDValue();
   ISD::CondCode CC = cast<CondCodeSDNode>(N->getOperand(2))->get();
   SDLoc DL(N);
-  SDValue Sel;
+  EVT ResVT = N->getValueType(0);
   if (CC == ISD::SETEQ) {
     if (!X.hasOneUse())
       return SDValue();
-    Sel = DAG.getNode(
-        CPU6ISD::SELECT_CC, DL, MVT::i16, DAG.getConstant(1, DL, MVT::i16),
-        DAG.getConstant(0, DL, MVT::i16), X.getOperand(2), X.getOperand(3));
-  } else if (CC == ISD::SETNE)
-    Sel = X;
-  else
+    return CPU6::flagsToBool(DAG, DL, CPU6::BZ, X.getOperand(3), ResVT);
+  }
+  if (CC != ISD::SETNE)
     return SDValue();
-  EVT ResVT = N->getValueType(0);
-  return ResVT == MVT::i16 ? Sel : DAG.getNode(ISD::TRUNCATE, DL, ResVT, Sel);
+  return ResVT == MVT::i16 ? X : DAG.getNode(ISD::TRUNCATE, DL, ResVT, X);
 }
 
 SDValue CPU6TargetLowering::PerformDAGCombine(SDNode *N,
@@ -1558,22 +1544,8 @@ static SDValue emitCmp(SDValue LHS, SDValue RHS, ISD::CondCode CC,
     std::swap(LHS, RHS);
     CC = ISD::getSetCCSwappedOperands(CC);
   }
-  switch (CC) {
-  case ISD::SETEQ:
-    Opc = CPU6::BZ;
-    break;
-  case ISD::SETNE:
-    Opc = CPU6::BNZ;
-    break;
-  case ISD::SETUGE:
-    Opc = CPU6::BL;
-    break;
-  case ISD::SETULT:
-    Opc = CPU6::BNL;
-    break;
-  default:
-    llvm_unreachable("not an integer condition");
-  }
+  Opc = unsignedBranchFor(CC);
+  assert(Opc && "not an integer condition");
   return DAG.getNode(CPU6ISD::CMP, DL, DAG.getVTList(VT, MVT::Glue), LHS, RHS)
       .getValue(1);
 }
