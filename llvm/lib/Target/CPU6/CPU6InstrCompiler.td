@@ -158,14 +158,22 @@ def MULlohi : CPU6CustomPseudo<(outs GPR:$lo, GPR:$hi), (ins GPR:$a, GPR:$b),
                                "#MULLOHI", "$lo,$hi,$a,$b"> {
   let Pattern = [(set GPR:$lo, GPR:$hi, (umullohi GPR:$a, GPR:$b))];
 }
-// Bits [15:8] of an unsigned 8x8 product. EmitMulhu zero-extends both bytes
-// and shifts the word MUL. An i16 mulhu would be bits [31:16] of a 32-bit
-// product, and those are zero for a pair of zero-extended bytes. The
-// expansion (ANDimm, MUL, SRR) writes all four flags.
-let Defs = FLMV in
-def MULHUb : CPU6CustomPseudo<(outs GPRB:$dst), (ins GPRB:$a, GPRB:$b),
-                              "#MULHUb", "$dst,$a,$b">;
-def : Pat<(mulhu GPRB:$a, GPRB:$b), (MULHUb GPRB:$a, GPRB:$b)>;
+// Bits [15:8] of an unsigned 8x8 product: both bytes zero-extended, the
+// word MUL, and SRR by 8 (the count nibble is the distance minus one). An
+// i16 mulhu would be bits [31:16] of a 32-bit product, and those are zero
+// for a pair of zero-extended bytes. The sign bits SRR writes above bit 7
+// are dropped with the byte extract.
+class ZExtByte<dag byte> {
+  dag Val = (ANDimm (REG_SEQUENCE GPR, byte, sub_lo,
+                                  (i8 (IMPLICIT_DEF)), sub_hi),
+                    255);
+}
+def : Pat<(mulhu GPRB:$a, GPRB:$b),
+          (EXTRACT_SUBREG
+               (SRR (MULlo ZExtByte<(i8 GPRB:$a)>.Val,
+                           ZExtByte<(i8 GPRB:$b)>.Val),
+                    7),
+               sub_lo)>;
 
 def : Pat<(mul GPR:$src, (i16 imm:$imm)), (MULimmLo GPR:$src, imm:$imm)>;
 def : Pat<(udiv GPR:$src, (i16 imm:$imm)), (DIVimmLo GPR:$src, imm:$imm)>;

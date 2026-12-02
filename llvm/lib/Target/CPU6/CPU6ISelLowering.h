@@ -131,7 +131,6 @@ private:
   // Variable shifts and rotates, one bit per pass of a loop.
   MachineBasicBlock *EmitOneBitLoop(MachineInstr &MI,
                                     MachineBasicBlock *BB) const;
-  MachineBasicBlock *EmitMulhu(MachineInstr &MI, MachineBasicBlock *BB) const;
   MachineBasicBlock *EmitMulLow(MachineInstr &MI, MachineBasicBlock *BB) const;
   MachineBasicBlock *EmitDiv(MachineInstr &MI, MachineBasicBlock *BB) const;
   MachineBasicBlock *EmitMulLoHi(MachineInstr &MI, MachineBasicBlock *BB) const;
