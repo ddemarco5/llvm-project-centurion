@@ -113,7 +113,6 @@ private:
   // Folds a shift by zero, and one by the whole width or more. Any other
   // constant is left for the SLR/SRR patterns, and a variable count for the
   // one-bit loop in EmitOneBitLoop.
-  SDValue LowerShift(SDValue Op, SelectionDAG &DAG) const;
 
   // N-word variable shift. The same inserter serves every width.
   MachineBasicBlock *EmitWideShift(MachineInstr &MI,

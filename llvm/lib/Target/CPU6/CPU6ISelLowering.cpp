@@ -143,11 +143,11 @@ CPU6TargetLowering::CPU6TargetLowering(const TargetMachine &TM,
   for (MVT VT : {MVT::i8, MVT::i16}) {
     setOperationAction({ISD::BR_CC, ISD::SELECT_CC}, VT, Custom);
     setOperationAction({ISD::SETCC, ISD::SELECT}, VT, Expand);
-    // SLR and SRR take an immediate count, so a constant shift stays a
-    // pattern. Returning the node from LowerShift leaves that pattern in
-    // place. A variable count has no instruction; the pseudo it matches is
-    // a one-bit loop. Expanding a scalar shift is not available here.
-    setOperationAction({ISD::SHL, ISD::SRA, ISD::SRL}, VT, Custom);
+    // SHL, SRA and SRL stay Legal. A constant count of 1..width-1 is SLR or
+    // SRR (srl adds a mask), and a variable count is the one-bit loop pseudo.
+    // getNode folds a count of 0 or of the width or more before either is
+    // tried. srl must stay its own node: rewriting it as sra plus an AND
+    // makes the combiner rebuild the srl, and legalization never finishes.
     // No count-leading-zeros or popcount opcode. Both expand to shifts and
     // adds. Soft-float counts leading zeros of a word and of a widened
     // integer, so leaving either Legal is a node nothing selects.
@@ -1531,35 +1531,6 @@ static SDValue emitCmp(SDValue LHS, SDValue RHS, ISD::CondCode CC,
       .getValue(1);
 }
 
-// SRR sign-fills, and there is no logical right shift of more than one bit
-// in a single instruction. A constant in range is left for the SRR-plus-mask
-// pattern. Rewriting it here to an arithmetic shift and an AND makes the
-// combiner rebuild the logical shift, and legalization never finishes. Zero
-// and an amount past the width never match the 1..width-1 patterns. A
-// variable count is returned unchanged so the one-bit loop can match it.
-SDValue CPU6TargetLowering::LowerShift(SDValue Op, SelectionDAG &DAG) const {
-  SDValue Amt = Op.getOperand(1);
-  auto *C = dyn_cast<ConstantSDNode>(Amt);
-  if (!C)
-    return Op;
-  EVT VT = Op.getValueType();
-  unsigned Bits = VT.getSizeInBits();
-  uint64_t N = C->getZExtValue();
-  if (N == 0)
-    return Op.getOperand(0);
-  if (N >= Bits) {
-    // The IR leaves this undefined. Shifting all the bits out is the result
-    // a longer arithmetic or logical shift produces, and a left shift of the
-    // whole width is zero.
-    SDLoc DL(Op);
-    if (Op.getOpcode() == ISD::SRA)
-      return DAG.getNode(ISD::SRA, DL, VT, Op.getOperand(0),
-                         DAG.getConstant(Bits - 1, DL, Amt.getValueType()));
-    return DAG.getConstant(0, DL, VT);
-  }
-  return Op;
-}
-
 // 0 is a left shift, 1 a logical right shift, 2 an arithmetic right shift.
 // EmitWideShift reads the same immediate off the pseudo.
 enum { WShiftLeft = 0, WShiftLRight = 1, WShiftARight = 2 };
@@ -1709,10 +1680,6 @@ SDValue CPU6TargetLowering::LowerOperation(SDValue Op,
   SDLoc DL(Op);
   unsigned Opc;
   switch (Op.getOpcode()) {
-  case ISD::SHL:
-  case ISD::SRA:
-  case ISD::SRL:
-    return LowerShift(Op, DAG);
   case ISD::SDIV:
   case ISD::SREM:
     return LowerDivRem(Op, DAG);
