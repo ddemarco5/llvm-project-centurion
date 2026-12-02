@@ -447,6 +447,13 @@ bool provenDisjoint(const MemSDNode *Src, const StoreSDNode *Dest,
          argsAreDisjoint(Src, Dest);
 }
 
+// Whether the instruction that replaces St can read Ld's bytes in place: only
+// loads stand between Ld's chain and St, and Ld is not a partial overlap.
+bool canFoldSource(LoadSDNode *Ld, StoreSDNode *St, SelectionDAG &DAG) {
+  return onlyLoadsJoinChain(St->getChain(), Ld->getChain()) &&
+         classifyOverlap(Ld, St, DAG) != Overlap::Partial;
+}
+
 SDValue bn(SelectionDAG &DAG, unsigned Opc, const SDLoc &DL, SDValue Chain,
            SDValue Src, SDValue Dst, unsigned Len, SDValue Glue = {}) {
   SDValue L = DAG.getTargetConstant(Len, DL, MVT::i8);
@@ -586,10 +593,8 @@ SDValue foldLiteralBignum(StoreSDNode *St, SelectionDAG &DAG, unsigned Op,
     Ld = getBignumLoad(LHS, VT);
     Byte = literalByte(RHS);
   }
-  if (!Ld || !Byte || addressDelta(Ld, St, DAG) != 0)
-    return SDValue();
-  if (!onlyLoadsJoinChain(St->getChain(), Ld->getChain()) ||
-      classifyOverlap(Ld, St, DAG) == Overlap::Partial)
+  if (!Ld || !Byte || addressDelta(Ld, St, DAG) != 0 ||
+      !canFoldSource(Ld, St, DAG))
     return SDValue();
   unsigned Opc = Op == ISD::ADD ? CPU6ISD::BN_ADD_LIT : CPU6ISD::BN_SUB_LIT;
   SDLoc DL(St);
@@ -757,8 +762,7 @@ SDValue CPU6TargetLowering::combineBignumStore(StoreSDNode *St,
     return combineBignumRem(St, DAG);
 
   if (LoadSDNode *Ld = getBignumLoad(Val, VT)) {
-    if (!onlyLoadsJoinChain(St->getChain(), Ld->getChain()) ||
-        classifyOverlap(Ld, St, DAG) == Overlap::Partial)
+    if (!canFoldSource(Ld, St, DAG))
       return SDValue();
     return bn(DAG, CPU6ISD::BN_MOV, DL, St->getChain(), Ld->getBasePtr(), Dest,
               *Len);
@@ -767,8 +771,7 @@ SDValue CPU6TargetLowering::combineBignumStore(StoreSDNode *St,
   if (Val.getOpcode() == ISD::SUB && isNullConstant(Val.getOperand(0))) {
     SDValue SrcV = Val.getOperand(1);
     if (LoadSDNode *Ld = getBignumLoad(SrcV, VT)) {
-      if (!onlyLoadsJoinChain(St->getChain(), Ld->getChain()) ||
-          classifyOverlap(Ld, St, DAG) == Overlap::Partial)
+      if (!canFoldSource(Ld, St, DAG))
         return SDValue();
       return bn(DAG, CPU6ISD::BN_NEG, DL, St->getChain(), Ld->getBasePtr(),
                 Dest, *Len);
@@ -788,8 +791,7 @@ SDValue CPU6TargetLowering::combineBignumStore(StoreSDNode *St,
   LoadSDNode *L0 = getBignumLoad(LHS, VT);
   LoadSDNode *L1 = getBignumLoad(RHS, VT);
   if (L0 && L1) {
-    if (!loadsShareMemoryState({L0, L1}) ||
-        !onlyLoadsJoinChain(St->getChain(), L0->getChain()))
+    if (!loadsShareMemoryState({L0, L1}))
       return SDValue();
     unsigned Opc = bnOpcode(Op);
     LoadSDNode *Src = nullptr;
@@ -798,12 +800,11 @@ SDValue CPU6TargetLowering::combineBignumStore(StoreSDNode *St,
     else if (bnCommutes(Op) && addressDelta(L1, St, DAG) == 0)
       Src = L0;
     if (Src) {
-      if (classifyOverlap(Src, St, DAG) == Overlap::Partial)
+      if (!canFoldSource(Src, St, DAG))
         return SDValue();
       return bn(DAG, Opc, DL, St->getChain(), Src->getBasePtr(), Dest, *Len);
     }
-    if (classifyOverlap(L0, St, DAG) == Overlap::Partial ||
-        classifyOverlap(L1, St, DAG) == Overlap::Partial)
+    if (!canFoldSource(L0, St, DAG) || !canFoldSource(L1, St, DAG))
       return SDValue();
     if (provenDisjoint(L0, St, DAG) && provenDisjoint(L1, St, DAG))
       return emitBinary(DAG, DL, Opc, St->getChain(), L0->getBasePtr(),
