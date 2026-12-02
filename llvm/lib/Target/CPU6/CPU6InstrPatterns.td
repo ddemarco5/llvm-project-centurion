@@ -247,18 +247,45 @@ def imm8_as_16 : SDNodeXForm<imm, [{
 defvar ByteInWord = (REG_SEQUENCE GPR, GPRB:$src, sub_lo,
                                   (i8 (IMPLICIT_DEF)), sub_hi);
 
+// The word in $src with its two bytes exchanged. The halves are already byte
+// registers, and XFRB copies any one to any other. The i8 casts are what
+// give the extracts a type: without them TableGen drops the pattern.
+defvar SwapHalves = (REG_SEQUENCE GPR,
+                         (i8 (EXTRACT_SUBREG GPR:$src, sub_lo)), sub_hi,
+                         (i8 (EXTRACT_SUBREG GPR:$src, sub_hi)), sub_lo);
+
+// The byte result of an AND with a word literal: the mask is applied to a
+// word that holds the byte in its low half. The high half is undefined and
+// the extract keeps only the byte.
+class AndInWord<dag byte, dag mask> {
+  dag Val = (EXTRACT_SUBREG
+                (ANDimm (REG_SEQUENCE GPR, byte, sub_lo,
+                                      (i8 (IMPLICIT_DEF)), sub_hi),
+                        mask),
+                sub_lo);
+}
+
 def imm8_1to16 : ImmLeaf<i8, [{ return Imm >= 1 && Imm <= 16; }]>;
 def imm8_m16tom1 : ImmLeaf<i8, [{ return Imm >= -16 && Imm <= -1; }]>;
 def imm8_0to15 : ImmLeaf<i8, [{ return Imm >= 0 && Imm <= 15; }]>;
 // i8 shift amounts are i16, the pointer width. 8 and up are poison.
 def shamt8_1to7 : ImmLeaf<i16, [{ return Imm >= 1 && Imm <= 7; }]>;
 
-// Byte ALU with a literal: run the word op on the containing register and
-// keep the low byte. The carry out of bit 7 lands in the upper half, which
+// A commutative ALU op (add, and, or, xor) on words and bytes.
+// Register/register ALU is two-address: `ADD B,X` reads and writes X. The
+// first operand is the source nibble, the second the destination's incoming
+// value. With a literal, mode 2 writes dst = src op imm. A byte with a
+// literal runs the word literal form on the containing register and keeps
+// the low byte; the carry out of bit 7 lands in the upper half, which
 // nothing reads.
-class ByteImmPat<SDNode op, Instruction inst>
-    : Pat<(op GPRB:$src, (i8 imm:$imm)),
-          (EXTRACT_SUBREG (inst ByteInWord, (imm8_as_16 imm:$imm)), sub_lo)>;
+multiclass AluPats<SDNode op, Instruction rr, Instruction rrB,
+                   Instruction rimm> {
+  def : Pat<(op GPR:$a, GPR:$b), (rr GPR:$a, GPR:$b)>;
+  def : Pat<(op GPRB:$a, GPRB:$b), (rrB GPRB:$a, GPRB:$b)>;
+  def : Pat<(op GPR:$src, (i16 imm:$imm)), (rimm GPR:$src, imm:$imm)>;
+  def : Pat<(op GPRB:$src, (i8 imm:$imm)),
+            (EXTRACT_SUBREG (rimm ByteInWord, (imm8_as_16 imm:$imm)), sub_lo)>;
+}
 
 //===----------------------------------------------------------------------===//
 // Control
@@ -317,13 +344,12 @@ def : Pat<(brind GPR:$r), (JMP_5_0 GPR:$r)>;
 // A select becomes a branch around nothing and a PHI
 // (CPU6TargetLowering::EmitInstrWithCustomInserter). $cc is the branch
 // opcode, taken to keep $t.
-let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0, Uses = FLMV in {
-def SELECT : CenturionInst<(outs GPR:$dst), (ins GPR:$t, GPR:$f, i16imm:$cc),
-                           "#SELECT", "$dst,$t,$f,$cc">;
-def SELECTB : CenturionInst<(outs GPRB:$dst),
-                            (ins GPRB:$t, GPRB:$f, i16imm:$cc),
-                            "#SELECTB", "$dst,$t,$f,$cc">;
+let Uses = FLMV in {
+def SELECT : CPU6CustomPseudo<(outs GPR:$dst), (ins GPR:$t, GPR:$f, i16imm:$cc),
+                              "#SELECT", "$dst,$t,$f,$cc">;
+def SELECTB : CPU6CustomPseudo<(outs GPRB:$dst),
+                               (ins GPRB:$t, GPRB:$f, i16imm:$cc),
+                               "#SELECTB", "$dst,$t,$f,$cc">;
 }
 def : Pat<(CPU6selectcc GPR:$t, GPR:$f, timm:$cc),
           (SELECT GPR:$t, GPR:$f, timm:$cc)>;
@@ -333,11 +359,10 @@ def : Pat<(CPU6selectcc GPRB:$t, GPRB:$f, timm:$cc),
 // A step is a branch around an ADDimm
 // (CPU6TargetLowering::EmitInstrWithCustomInserter). $skip is the branch
 // opcode, taken to leave $x as it is.
-let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0, Uses = FLMV in
-def STEPCC : CenturionInst<(outs GPR:$dst),
-                           (ins GPR:$x, i16imm:$delta, i16imm:$skip),
-                           "#STEPCC", "$dst,$x,$delta,$skip">;
+let Uses = FLMV in
+def STEPCC : CPU6CustomPseudo<(outs GPR:$dst),
+                              (ins GPR:$x, i16imm:$delta, i16imm:$skip),
+                              "#STEPCC", "$dst,$x,$delta,$skip">;
 def : Pat<(CPU6stepcc GPR:$x, timm:$delta, timm:$skip),
           (STEPCC GPR:$x, timm:$delta, timm:$skip)>;
 
@@ -379,47 +404,43 @@ def : Pat<(sext_inreg GPR:$src, i8), (SRR (SLR GPR:$src, 7), 7)>;
 def : Pat<(i16 (sext GPRB:$src)), (SRR (SLR ByteInWord, 7), 7)>;
 
 // bswap of a word exchanges the two byte halves. RLR and RRR rotate through
-// Link, so a count of 8 is a 17-bit rotate and not this. The halves are
-// already byte registers, and XFRB copies any one to any other. An i32 or
-// wider bswap is split by the type legalizer into these, with the halves
-// swapped. The combiner also rewrites (x << 8) | (x >> 8) into this node
-// while it is legal, so it has to select. The i8 casts are what give the
-// extracts a type: without them TableGen drops the pattern.
-def : Pat<(bswap GPR:$src),
-          (REG_SEQUENCE GPR,
-                        (i8 (EXTRACT_SUBREG GPR:$src, sub_lo)), sub_hi,
-                        (i8 (EXTRACT_SUBREG GPR:$src, sub_hi)), sub_lo)>;
+// Link, so a count of 8 is a 17-bit rotate and not this. An i32 or wider
+// bswap is split by the type legalizer into these, with the halves swapped.
+// The combiner also rewrites (x << 8) | (x >> 8) into this node while it is
+// legal, so it has to select.
+def : Pat<(bswap GPR:$src), SwapHalves>;
 
 //===----------------------------------------------------------------------===//
 // Word arithmetic
 //===----------------------------------------------------------------------===//
 
-// Register/register word ALU is two-address: `ADD B,X` reads and writes X.
-// The first operand is the source nibble, the second the destination's
-// incoming value. SUB is dst = src - dst, so a - b keeps b in the
-// destination.
-def : Pat<(add GPR:$a, GPR:$b), (ADD GPR:$a, GPR:$b)>;
-def : Pat<(and GPR:$a, GPR:$b), (AND GPR:$a, GPR:$b)>;
-def : Pat<(or GPR:$a, GPR:$b), (ORI GPR:$a, GPR:$b)>;
-def : Pat<(xor GPR:$a, GPR:$b), (ORE GPR:$a, GPR:$b)>;
+// A register minus a constant is an add of the negated constant; the
+// AsmPrinter emits INR/DCR when that add is in place and the magnitude is at
+// most 16. Selection keeps ADDimm so the allocator may give the result its
+// own register.
+defm : AluPats<add, ADD, ADDB, ADDimm>;
+defm : AluPats<and, AND, ANDB, ANDimm>;
+defm : AluPats<or, ORI, ORIB, ORIimm>;
+defm : AluPats<xor, ORE, OREB, OREimm>;
+// SUB is dst = src - dst, so a - b keeps b in the destination. Its literal
+// form is dst = imm - src.
 def : Pat<(sub GPR:$a, GPR:$b), (SUB GPR:$a, GPR:$b)>;
+def : Pat<(sub (i16 imm:$imm), GPR:$src), (SUBimm GPR:$src, imm:$imm)>;
 // The i16 product is the low half of the 32-bit unsigned MUL. EmitMulLow
 // copies one operand into B and uses MULB, so the written register is the
 // low half. B is fixed rather than allocated from MulLo: B and Y are the
 // only such destinations, and they are where a wider argument arrives.
-let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0, Defs = FLMV in
-def MULrr : CenturionInst<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
-                          "#MUL", "$dst,$a,$b">;
+let Defs = FLMV in
+def MULrr : CPU6CustomPseudo<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
+                             "#MUL", "$dst,$a,$b">;
 def : Pat<(mul GPR:$a, GPR:$b), (MULrr GPR:$a, GPR:$b)>;
 // The i16 quotient is the low half of the 32-bit DIV, and the remainder is
 // the high half. EmitDiv copies the dividend into B and uses DIVB, so the
 // written register is the quotient. A pair destination would leave the
 // remainder in the named register.
-let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0, Defs = FLMV in
-def DIVrr : CenturionInst<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
-                          "#DIV", "$dst,$a,$b">;
+let Defs = FLMV in
+def DIVrr : CPU6CustomPseudo<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
+                             "#DIV", "$dst,$a,$b">;
 def : Pat<(udiv GPR:$a, GPR:$b), (DIVrr GPR:$a, GPR:$b)>;
 // umul_lohi is the node the type legalizer emits when it splits a multiply
 // wider than i16. An i32 mul becomes one i16 umul_lohi of the low halves
@@ -427,32 +448,20 @@ def : Pat<(udiv GPR:$a, GPR:$b), (DIVrr GPR:$a, GPR:$b)>;
 // each of those splits again into the same node. EmitMulLoHi copies one
 // operand into A and uses MULAB, which writes the high half back to A and
 // the low half to B.
-let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0, Defs = FLMV in
-def MULlohi : CenturionInst<(outs GPR:$lo, GPR:$hi), (ins GPR:$a, GPR:$b),
-                            "#MULLOHI", "$lo,$hi,$a,$b"> {
+let Defs = FLMV in
+def MULlohi : CPU6CustomPseudo<(outs GPR:$lo, GPR:$hi), (ins GPR:$a, GPR:$b),
+                               "#MULLOHI", "$lo,$hi,$a,$b"> {
   let Pattern = [(set GPR:$lo, GPR:$hi, (umullohi GPR:$a, GPR:$b))];
 }
 // Bits [15:8] of an unsigned 8x8 product. EmitMulhu zero-extends both bytes
 // and shifts the word MUL. An i16 mulhu would be bits [31:16] of a 32-bit
 // product, and those are zero for a pair of zero-extended bytes. The
 // expansion (ANDimm, MUL, SRR) writes all four flags.
-let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0, Defs = FLMV in
-def MULHUb : CenturionInst<(outs GPRB:$dst), (ins GPRB:$a, GPRB:$b),
-                           "#MULHUb", "$dst,$a,$b">;
+let Defs = FLMV in
+def MULHUb : CPU6CustomPseudo<(outs GPRB:$dst), (ins GPRB:$a, GPRB:$b),
+                              "#MULHUb", "$dst,$a,$b">;
 def : Pat<(mulhu GPRB:$a, GPRB:$b), (MULHUb GPRB:$a, GPRB:$b)>;
 
-// Word ALU with a literal. Mode 2 writes dst = src op imm, except SUB, which
-// is dst = imm - src. A register minus a constant is an add of the negated
-// constant; the AsmPrinter emits INR/DCR when that add is in place and the
-// magnitude is at most 16. Selection keeps ADDimm so the allocator may give
-// the result its own register.
-def : Pat<(add GPR:$src, (i16 imm:$imm)), (ADDimm GPR:$src, imm:$imm)>;
-def : Pat<(sub (i16 imm:$imm), GPR:$src), (SUBimm GPR:$src, imm:$imm)>;
-def : Pat<(and GPR:$src, (i16 imm:$imm)), (ANDimm GPR:$src, imm:$imm)>;
-def : Pat<(or GPR:$src, (i16 imm:$imm)), (ORIimm GPR:$src, imm:$imm)>;
-def : Pat<(xor GPR:$src, (i16 imm:$imm)), (OREimm GPR:$src, imm:$imm)>;
 def : Pat<(mul GPR:$src, (i16 imm:$imm)), (MULimmLo GPR:$src, imm:$imm)>;
 def : Pat<(udiv GPR:$src, (i16 imm:$imm)), (DIVimmLo GPR:$src, imm:$imm)>;
 
@@ -485,36 +494,18 @@ def : Pat<(rotr GPR:$r, shamt16_1to15:$n),
 // rotl and rotr by 8 are a byte exchange, the same node as bswap. This has
 // to beat the shift-or above, which also matches a count of 8.
 let AddedComplexity = 16 in {
-def : Pat<(rotl GPR:$src, (i16 8)),
-          (REG_SEQUENCE GPR,
-                        (i8 (EXTRACT_SUBREG GPR:$src, sub_lo)), sub_hi,
-                        (i8 (EXTRACT_SUBREG GPR:$src, sub_hi)), sub_lo)>;
-def : Pat<(rotr GPR:$src, (i16 8)),
-          (REG_SEQUENCE GPR,
-                        (i8 (EXTRACT_SUBREG GPR:$src, sub_lo)), sub_hi,
-                        (i8 (EXTRACT_SUBREG GPR:$src, sub_hi)), sub_lo)>;
+def : Pat<(rotl GPR:$src, (i16 8)), SwapHalves>;
+def : Pat<(rotr GPR:$src, (i16 8)), SwapHalves>;
 }
 
 //===----------------------------------------------------------------------===//
 // Byte arithmetic
 //===----------------------------------------------------------------------===//
 
-// Byte register/register ALU. The first operand is the source nibble, the
-// second is the destination nibble's incoming value.
-def : Pat<(add GPRB:$a, GPRB:$b), (ADDB GPRB:$a, GPRB:$b)>;
-def : Pat<(and GPRB:$a, GPRB:$b), (ANDB GPRB:$a, GPRB:$b)>;
-def : Pat<(or GPRB:$a, GPRB:$b), (ORIB GPRB:$a, GPRB:$b)>;
-def : Pat<(xor GPRB:$a, GPRB:$b), (OREB GPRB:$a, GPRB:$b)>;
-// SUBB is dst = src - dst, so a - b keeps b in the destination.
+// add, and, or and xor are AluPats above. SUBB is dst = src - dst, so a - b
+// keeps b in the destination. SUB's literal form on the containing register
+// is a constant minus a byte.
 def : Pat<(sub GPRB:$a, GPRB:$b), (SUBB GPRB:$a, GPRB:$b)>;
-
-// Past the count nibble, the word literal form runs on the containing
-// register. SUB's literal form is dst = imm - src, which is a constant
-// minus a byte.
-def : ByteImmPat<add, ADDimm>;
-def : ByteImmPat<and, ANDimm>;
-def : ByteImmPat<or, ORIimm>;
-def : ByteImmPat<xor, OREimm>;
 def : Pat<(sub (i8 imm:$imm), GPRB:$src),
           (EXTRACT_SUBREG (SUBimm ByteInWord, (imm8_as_16 imm:$imm)), sub_lo)>;
 
@@ -529,34 +520,16 @@ def : Pat<(add GPRB:$r, imm8_m16tom1:$n),
 def : Pat<(not GPRB:$r), (IVRB GPRB:$r)>;
 def : Pat<(shl GPRB:$r, shamt8_1to7:$n), (SLRB GPRB:$r, (count_minus1 $n))>;
 def : Pat<(sra GPRB:$r, shamt8_1to7:$n), (SRRB GPRB:$r, (count_minus1 $n))>;
-// The mask is applied to the word that holds the byte. The high half is
-// undefined and the extract keeps only the shifted byte.
 def : Pat<(srl GPRB:$r, shamt8_1to7:$n),
-          (EXTRACT_SUBREG
-              (ANDimm (REG_SEQUENCE GPR,
-                                    (SRRB GPRB:$r, (count_minus1 $n)), sub_lo,
-                                    (i8 (IMPLICIT_DEF)), sub_hi),
-                      (srl_mask8 $n)),
-              sub_lo)>;
-// Same shift-or as a word, on the byte. The mask is applied to the word
-// that holds the arithmetic shift, and the extract keeps that byte.
+          AndInWord<(SRRB GPRB:$r, (count_minus1 $n)), (srl_mask8 $n)>.Val>;
+// Same shift-or as a word, on the byte.
 def : Pat<(rotl GPRB:$r, shamt8_1to7:$n),
           (ORIB (SLRB GPRB:$r, (count_minus1 $n)),
-                (EXTRACT_SUBREG
-                    (ANDimm (REG_SEQUENCE GPR,
-                                          (SRRB GPRB:$r, (rot8_other_count $n)),
-                                          sub_lo,
-                                          (i8 (IMPLICIT_DEF)), sub_hi),
-                            (rot_low_mask $n)),
-                    sub_lo))>;
+                AndInWord<(SRRB GPRB:$r, (rot8_other_count $n)),
+                          (rot_low_mask $n)>.Val)>;
 def : Pat<(rotr GPRB:$r, shamt8_1to7:$n),
-          (ORIB (EXTRACT_SUBREG
-                     (ANDimm (REG_SEQUENCE GPR,
-                                           (SRRB GPRB:$r, (count_minus1 $n)),
-                                           sub_lo,
-                                           (i8 (IMPLICIT_DEF)), sub_hi),
-                             (srl_mask8 $n)),
-                     sub_lo),
+          (ORIB AndInWord<(SRRB GPRB:$r, (count_minus1 $n)),
+                          (srl_mask8 $n)>.Val,
                 (SLRB GPRB:$r, (rot8_other_count $n)))>;
 }
 
@@ -565,67 +538,54 @@ def : Pat<(rotr GPRB:$r, shamt8_1to7:$n),
 // getShiftAmountTy on this target. A constant count is an immediate, so it
 // matches SLR/SRR above and not these. The loop's shifts, TST and DCR write
 // all four flags.
-let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0, Defs = FLMV in {
-def SHLrr : CenturionInst<(outs GPR:$dst), (ins GPR:$src, GPR:$cnt),
-                          "#SHLrr", "$dst,$src,$cnt">;
-def SRArr : CenturionInst<(outs GPR:$dst), (ins GPR:$src, GPR:$cnt),
-                          "#SRArr", "$dst,$src,$cnt">;
-def SRLrr : CenturionInst<(outs GPR:$dst), (ins GPR:$src, GPR:$cnt),
-                          "#SRLrr", "$dst,$src,$cnt">;
-def SHLbr : CenturionInst<(outs GPRB:$dst), (ins GPRB:$src, GPR:$cnt),
-                          "#SHLbr", "$dst,$src,$cnt">;
-def SRAbr : CenturionInst<(outs GPRB:$dst), (ins GPRB:$src, GPR:$cnt),
-                          "#SRAbr", "$dst,$src,$cnt">;
-def SRLbr : CenturionInst<(outs GPRB:$dst), (ins GPRB:$src, GPR:$cnt),
-                          "#SRLbr", "$dst,$src,$cnt">;
-def ROTLrr : CenturionInst<(outs GPR:$dst), (ins GPR:$src, GPR:$cnt),
-                           "#ROTLrr", "$dst,$src,$cnt">;
-def ROTRrr : CenturionInst<(outs GPR:$dst), (ins GPR:$src, GPR:$cnt),
-                           "#ROTRrr", "$dst,$src,$cnt">;
-def ROTLbr : CenturionInst<(outs GPRB:$dst), (ins GPRB:$src, GPR:$cnt),
-                           "#ROTLbr", "$dst,$src,$cnt">;
-def ROTRbr : CenturionInst<(outs GPRB:$dst), (ins GPRB:$src, GPR:$cnt),
-                           "#ROTRbr", "$dst,$src,$cnt">;
+class VarShift<string name, SDNode node> {
+  string Name = name;
+  SDNode Node = node;
 }
-def : Pat<(shl GPR:$src, GPR:$cnt), (SHLrr GPR:$src, GPR:$cnt)>;
-def : Pat<(sra GPR:$src, GPR:$cnt), (SRArr GPR:$src, GPR:$cnt)>;
-def : Pat<(srl GPR:$src, GPR:$cnt), (SRLrr GPR:$src, GPR:$cnt)>;
-def : Pat<(shl GPRB:$src, GPR:$cnt), (SHLbr GPRB:$src, GPR:$cnt)>;
-def : Pat<(sra GPRB:$src, GPR:$cnt), (SRAbr GPRB:$src, GPR:$cnt)>;
-def : Pat<(srl GPRB:$src, GPR:$cnt), (SRLbr GPRB:$src, GPR:$cnt)>;
-def : Pat<(rotl GPR:$src, GPR:$cnt), (ROTLrr GPR:$src, GPR:$cnt)>;
-def : Pat<(rotr GPR:$src, GPR:$cnt), (ROTRrr GPR:$src, GPR:$cnt)>;
-def : Pat<(rotl GPRB:$src, GPR:$cnt), (ROTLbr GPRB:$src, GPR:$cnt)>;
-def : Pat<(rotr GPRB:$src, GPR:$cnt), (ROTRbr GPRB:$src, GPR:$cnt)>;
+// SHLrr, SRArr, SRLrr, ROTLrr, ROTRrr and the br byte forms.
+foreach S = [VarShift<"SHL", shl>, VarShift<"SRA", sra>,
+             VarShift<"SRL", srl>, VarShift<"ROTL", rotl>,
+             VarShift<"ROTR", rotr>] in {
+  let Defs = FLMV in {
+    def S.Name # "rr" : CPU6CustomPseudo<(outs GPR:$dst),
+                                         (ins GPR:$src, GPR:$cnt),
+                                         "#" # S.Name # "rr", "$dst,$src,$cnt">;
+    def S.Name # "br" : CPU6CustomPseudo<(outs GPRB:$dst),
+                                         (ins GPRB:$src, GPR:$cnt),
+                                         "#" # S.Name # "br", "$dst,$src,$cnt">;
+  }
+  def : Pat<(S.Node GPR:$src, GPR:$cnt),
+            (!cast<Instruction>(S.Name # "rr") GPR:$src, GPR:$cnt)>;
+  def : Pat<(S.Node GPRB:$src, GPR:$cnt),
+            (!cast<Instruction>(S.Name # "br") GPRB:$src, GPR:$cnt)>;
+}
 
 // Variable shift of a value wider than a word. Words are low to high.
 // $k is 0 for left, 1 for logical right, 2 for arithmetic right.
 // EmitWideShift walks the defs, so every width shares one loop. Its shifts,
 // rotates, TST and DCR write all four flags.
-let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0, Defs = FLMV in {
-def WSHIFT2 : CenturionInst<(outs GPR:$d0, GPR:$d1),
-                            (ins GPR:$s0, GPR:$s1, GPR:$c, i16imm:$k),
-                            "#WSHIFT2", ""> {
+let Defs = FLMV in {
+def WSHIFT2 : CPU6CustomPseudo<(outs GPR:$d0, GPR:$d1),
+                               (ins GPR:$s0, GPR:$s1, GPR:$c, i16imm:$k),
+                               "#WSHIFT2", ""> {
   let Pattern = [(set GPR:$d0, GPR:$d1,
                       (CPU6wshift2 GPR:$s0, GPR:$s1, GPR:$c,
                                    (i16 timm:$k)))];
 }
-def WSHIFT4 : CenturionInst<(outs GPR:$d0, GPR:$d1, GPR:$d2, GPR:$d3),
-                            (ins GPR:$s0, GPR:$s1, GPR:$s2, GPR:$s3, GPR:$c,
-                                 i16imm:$k),
-                            "#WSHIFT4", ""> {
+def WSHIFT4 : CPU6CustomPseudo<(outs GPR:$d0, GPR:$d1, GPR:$d2, GPR:$d3),
+                               (ins GPR:$s0, GPR:$s1, GPR:$s2, GPR:$s3, GPR:$c,
+                                    i16imm:$k),
+                               "#WSHIFT4", ""> {
   let Pattern = [(set GPR:$d0, GPR:$d1, GPR:$d2, GPR:$d3,
                       (CPU6wshift4 GPR:$s0, GPR:$s1, GPR:$s2, GPR:$s3,
                                    GPR:$c, (i16 timm:$k)))];
 }
-def WSHIFT8 : CenturionInst<(outs GPR:$d0, GPR:$d1, GPR:$d2, GPR:$d3,
-                                  GPR:$d4, GPR:$d5, GPR:$d6, GPR:$d7),
-                            (ins GPR:$s0, GPR:$s1, GPR:$s2, GPR:$s3,
-                                 GPR:$s4, GPR:$s5, GPR:$s6, GPR:$s7,
-                                 GPR:$c, i16imm:$k),
-                            "#WSHIFT8", ""> {
+def WSHIFT8 : CPU6CustomPseudo<(outs GPR:$d0, GPR:$d1, GPR:$d2, GPR:$d3,
+                                     GPR:$d4, GPR:$d5, GPR:$d6, GPR:$d7),
+                               (ins GPR:$s0, GPR:$s1, GPR:$s2, GPR:$s3,
+                                    GPR:$s4, GPR:$s5, GPR:$s6, GPR:$s7,
+                                    GPR:$c, i16imm:$k),
+                               "#WSHIFT8", ""> {
   let Pattern = [(set GPR:$d0, GPR:$d1, GPR:$d2, GPR:$d3,
                       GPR:$d4, GPR:$d5, GPR:$d6, GPR:$d7,
                       (CPU6wshift8 GPR:$s0, GPR:$s1, GPR:$s2, GPR:$s3,
@@ -714,13 +674,12 @@ defm BB : AccMemory<0xC0, 0xE0, AccBL>;
 // Operands match LDABfi, so eliminateFrameIndex treats a frame index alike.
 // Five bytes covers LDAB plus an XFRB when the destination is neither
 // accumulator. The expanded load sets Minus and Value, so the pseudo does too.
-let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 0, Defs = MV,
-    Size = 5 in {
+let Defs = MV, Size = 5 in {
 let mayLoad = 1, mayStore = 0 in {
-def LDBYTEfi : CenturionInst<(outs GPRB:$dst), (ins GPR:$base, i16imm:$disp),
-                             "#LDBYTE", "(${base}),$dst,$disp">;
-def LDBYTEabs : CenturionInst<(outs GPRB:$dst), (ins abs16:$addr),
-                              "#LDBYTE", "(${addr}),$dst">;
+def LDBYTEfi : CPU6Pseudo<(outs GPRB:$dst), (ins GPR:$base, i16imm:$disp),
+                          "#LDBYTE", "(${base}),$dst,$disp">;
+def LDBYTEabs : CPU6Pseudo<(outs GPRB:$dst), (ins abs16:$addr),
+                           "#LDBYTE", "(${addr}),$dst">;
 }
 }
 
@@ -736,35 +695,34 @@ def LDBYTEabs : CenturionInst<(outs GPRB:$dst), (ins abs16:$addr),
 // branch relaxed against the pseudo still reaches: a word fallback is XFR
 // plus INR (6); a byte both-live expansion parks the accumulator, does the
 // opcode, and swaps back (14).
-let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 0,
-    Defs = FLMV in {
+let Defs = FLMV in {
 let mayLoad = 1, mayStore = 0, Constraints = "$wb = $base,@earlyclobber $dst",
     Size = 6 in {
-def LDW_POST : CenturionInst<(outs GPR:$dst, GPR:$wb), (ins GPR:$base),
-                             "#LDW_I", "$dst,(${base})">;
-def LDW_PRE : CenturionInst<(outs GPR:$dst, GPR:$wb), (ins GPR:$base),
-                            "#LDW_D", "$dst,(${base})">;
+def LDW_POST : CPU6Pseudo<(outs GPR:$dst, GPR:$wb), (ins GPR:$base),
+                          "#LDW_I", "$dst,(${base})">;
+def LDW_PRE : CPU6Pseudo<(outs GPR:$dst, GPR:$wb), (ins GPR:$base),
+                         "#LDW_D", "$dst,(${base})">;
 }
 let mayLoad = 1, mayStore = 0, Constraints = "$wb = $base,@earlyclobber $dst",
     Size = 14 in {
-def LDB_POST : CenturionInst<(outs GPRB:$dst, GPR:$wb), (ins GPR:$base),
-                             "#LDB_I", "$dst,(${base})">;
-def LDB_PRE : CenturionInst<(outs GPRB:$dst, GPR:$wb), (ins GPR:$base),
-                            "#LDB_D", "$dst,(${base})">;
+def LDB_POST : CPU6Pseudo<(outs GPRB:$dst, GPR:$wb), (ins GPR:$base),
+                          "#LDB_I", "$dst,(${base})">;
+def LDB_PRE : CPU6Pseudo<(outs GPRB:$dst, GPR:$wb), (ins GPR:$base),
+                         "#LDB_D", "$dst,(${base})">;
 }
 let mayLoad = 0, mayStore = 1, Constraints = "$wb = $base,@earlyclobber $wb",
     Size = 6 in {
-def STW_POST : CenturionInst<(outs GPR:$wb), (ins GPR:$base, GPR:$val),
-                             "#STW_I", "$val,(${base})">;
-def STW_PRE : CenturionInst<(outs GPR:$wb), (ins GPR:$base, GPR:$val),
-                            "#STW_D", "$val,(${base})">;
+def STW_POST : CPU6Pseudo<(outs GPR:$wb), (ins GPR:$base, GPR:$val),
+                          "#STW_I", "$val,(${base})">;
+def STW_PRE : CPU6Pseudo<(outs GPR:$wb), (ins GPR:$base, GPR:$val),
+                         "#STW_D", "$val,(${base})">;
 }
 let mayLoad = 0, mayStore = 1, Constraints = "$wb = $base,@earlyclobber $wb",
     Size = 14 in {
-def STB_POST : CenturionInst<(outs GPR:$wb), (ins GPR:$base, GPRB:$val),
-                             "#STB_I", "$val,(${base})">;
-def STB_PRE : CenturionInst<(outs GPR:$wb), (ins GPR:$base, GPRB:$val),
-                            "#STB_D", "$val,(${base})">;
+def STB_POST : CPU6Pseudo<(outs GPR:$wb), (ins GPR:$base, GPRB:$val),
+                          "#STB_I", "$val,(${base})">;
+def STB_PRE : CPU6Pseudo<(outs GPR:$wb), (ins GPR:$base, GPRB:$val),
+                         "#STB_D", "$val,(${base})">;
 }
 }
 
@@ -828,13 +786,13 @@ def : Pat<(absaddr abs16:$a), (XFRimm abs16:$a)>;
 // eliminateFrameIndex treats them alike. They are not selected;
 // storeRegToStackSlot and loadRegFromStackSlot emit them.
 // The expanded LDAB/STAB set Minus and Value, so the pseudo does too.
-let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 0, Defs = MV in {
+let Defs = MV in {
 let mayLoad = 0, mayStore = 1 in
-def SPILLB : CenturionInst<(outs), (ins GPRB:$src, GPR:$r, i16imm:$arg),
-                           "#SPILLB", "$src,(${r}),$arg">;
+def SPILLB : CPU6Pseudo<(outs), (ins GPRB:$src, GPR:$r, i16imm:$arg),
+                        "#SPILLB", "$src,(${r}),$arg">;
 let mayLoad = 1, mayStore = 0 in
-def RELOADB : CenturionInst<(outs GPRB:$dst), (ins GPR:$r, i16imm:$arg),
-                            "#RELOADB", "(${r}),$dst,$arg">;
+def RELOADB : CPU6Pseudo<(outs GPRB:$dst), (ins GPR:$r, i16imm:$arg),
+                         "#RELOADB", "(${r}),$dst,$arg">;
 }
 
 //===----------------------------------------------------------------------===//
@@ -845,37 +803,49 @@ def RELOADB : CenturionInst<(outs GPRB:$dst), (ins GPR:$r, i16imm:$arg),
 // A single-use absolute or indexed address folds into the instruction. Two
 // frame indexes stay here: there is no disp16 form of two indexes. Added
 // complexity keeps the folded form ahead of materializing the address.
-def : Pat<(CPU6blkcopy GPR:$src, GPR:$dst, (i8 timm:$cnt)),
-          (MVF_RR timm:$cnt, GPR:$src, GPR:$dst)>;
+multiclass BlkPats<SDNode node, string inst> {
+  def : Pat<(node GPR:$src, GPR:$dst, (i8 timm:$cnt)),
+            (!cast<Instruction>(inst # "_RR") timm:$cnt, GPR:$src, GPR:$dst)>;
+  let AddedComplexity = 8 in {
+    def : Pat<(node (blkabs abs16:$src), (blkabs abs16:$dst), (i8 timm:$cnt)),
+              (!cast<Instruction>(inst # "_DD") timm:$cnt, abs16:$src,
+               abs16:$dst)>;
+    def : Pat<(node (blkabs abs16:$src), GPR:$dst, (i8 timm:$cnt)),
+              (!cast<Instruction>(inst # "_DR") timm:$cnt, abs16:$src,
+               GPR:$dst)>;
+    def : Pat<(node GPR:$src, (blkabs abs16:$dst), (i8 timm:$cnt)),
+              (!cast<Instruction>(inst # "_RD") timm:$cnt, GPR:$src,
+               abs16:$dst)>;
+    def : Pat<(node (blkidx GPR:$sb, simm8:$sd), (blkidx GPR:$db, simm8:$dd),
+                    (i8 timm:$cnt)),
+              (!cast<Instruction>(inst # "_I8I8") timm:$cnt, GPR:$sb,
+               simm8:$sd, GPR:$db, simm8:$dd)>;
+    def : Pat<(node (blkidx GPR:$sb, simm8:$sd), GPR:$dst, (i8 timm:$cnt)),
+              (!cast<Instruction>(inst # "_I8R") timm:$cnt, GPR:$sb,
+               simm8:$sd, GPR:$dst)>;
+    def : Pat<(node GPR:$src, (blkidx GPR:$db, simm8:$dd), (i8 timm:$cnt)),
+              (!cast<Instruction>(inst # "_RI8") timm:$cnt, GPR:$src,
+               GPR:$db, simm8:$dd)>;
+    def : Pat<(node (blkidx GPR:$sb, simm8:$sd), (blkabs abs16:$dst),
+                    (i8 timm:$cnt)),
+              (!cast<Instruction>(inst # "_I8D") timm:$cnt, GPR:$sb,
+               simm8:$sd, abs16:$dst)>;
+    def : Pat<(node (blkabs abs16:$src), (blkidx GPR:$db, simm8:$dd),
+                    (i8 timm:$cnt)),
+              (!cast<Instruction>(inst # "_DI8") timm:$cnt, abs16:$src,
+               GPR:$db, simm8:$dd)>;
+    def : Pat<(node (blkframe GPR:$sb, simm8:$sd), GPR:$dst, (i8 timm:$cnt)),
+              (!cast<Instruction>(inst # "_I8R") timm:$cnt, GPR:$sb,
+               simm8:$sd, GPR:$dst)>;
+    def : Pat<(node GPR:$src, (blkframe GPR:$db, simm8:$dd), (i8 timm:$cnt)),
+              (!cast<Instruction>(inst # "_RI8") timm:$cnt, GPR:$src,
+               GPR:$db, simm8:$dd)>;
+  }
+}
+defm : BlkPats<CPU6blkcopy, "MVF">;
 def : Pat<(CPU6blkfill (i8 timm:$byte), GPR:$dst, (i8 timm:$cnt)),
           (FIL_R timm:$cnt, timm:$byte, GPR:$dst)>;
 let AddedComplexity = 8 in {
-  def : Pat<(CPU6blkcopy (blkabs abs16:$src), (blkabs abs16:$dst),
-                         (i8 timm:$cnt)),
-            (MVF_DD timm:$cnt, abs16:$src, abs16:$dst)>;
-  def : Pat<(CPU6blkcopy (blkabs abs16:$src), GPR:$dst, (i8 timm:$cnt)),
-            (MVF_DR timm:$cnt, abs16:$src, GPR:$dst)>;
-  def : Pat<(CPU6blkcopy GPR:$src, (blkabs abs16:$dst), (i8 timm:$cnt)),
-            (MVF_RD timm:$cnt, GPR:$src, abs16:$dst)>;
-  def : Pat<(CPU6blkcopy (blkidx GPR:$sb, simm8:$sd),
-                         (blkidx GPR:$db, simm8:$dd), (i8 timm:$cnt)),
-            (MVF_I8I8 timm:$cnt, GPR:$sb, simm8:$sd, GPR:$db, simm8:$dd)>;
-  def : Pat<(CPU6blkcopy (blkidx GPR:$sb, simm8:$sd), GPR:$dst, (i8 timm:$cnt)),
-            (MVF_I8R timm:$cnt, GPR:$sb, simm8:$sd, GPR:$dst)>;
-  def : Pat<(CPU6blkcopy GPR:$src, (blkidx GPR:$db, simm8:$dd), (i8 timm:$cnt)),
-            (MVF_RI8 timm:$cnt, GPR:$src, GPR:$db, simm8:$dd)>;
-  def : Pat<(CPU6blkcopy (blkidx GPR:$sb, simm8:$sd), (blkabs abs16:$dst),
-                         (i8 timm:$cnt)),
-            (MVF_I8D timm:$cnt, GPR:$sb, simm8:$sd, abs16:$dst)>;
-  def : Pat<(CPU6blkcopy (blkabs abs16:$src), (blkidx GPR:$db, simm8:$dd),
-                         (i8 timm:$cnt)),
-            (MVF_DI8 timm:$cnt, abs16:$src, GPR:$db, simm8:$dd)>;
-  def : Pat<(CPU6blkcopy (blkframe GPR:$sb, simm8:$sd), GPR:$dst,
-                         (i8 timm:$cnt)),
-            (MVF_I8R timm:$cnt, GPR:$sb, simm8:$sd, GPR:$dst)>;
-  def : Pat<(CPU6blkcopy GPR:$src, (blkframe GPR:$db, simm8:$dd),
-                         (i8 timm:$cnt)),
-            (MVF_RI8 timm:$cnt, GPR:$src, GPR:$db, simm8:$dd)>;
   def : Pat<(CPU6blkfill (i8 timm:$byte), (blkabs abs16:$dst), (i8 timm:$cnt)),
             (FIL timm:$cnt, timm:$byte, abs16:$dst)>;
   def : Pat<(CPU6blkfill (i8 timm:$byte), (blkidx GPR:$b, simm8:$d),
@@ -886,39 +856,9 @@ let AddedComplexity = 8 in {
             (FIL_I8 timm:$cnt, timm:$byte, GPR:$b, simm8:$d)>;
 }
 
-// CPF count,src,dst. The address folds are the MVF ones: a single-use
-// absolute or a register plus a signed byte. Two frame indexes stay RR.
-// count-1 is the immediate, so 4 bytes is CPF 3.
-def : Pat<(CPU6blkcmp GPR:$src, GPR:$dst, (i8 timm:$cnt)),
-          (CPF_RR timm:$cnt, GPR:$src, GPR:$dst)>;
-let AddedComplexity = 8 in {
-  def : Pat<(CPU6blkcmp (blkabs abs16:$src), (blkabs abs16:$dst),
-                         (i8 timm:$cnt)),
-            (CPF_DD timm:$cnt, abs16:$src, abs16:$dst)>;
-  def : Pat<(CPU6blkcmp (blkabs abs16:$src), GPR:$dst, (i8 timm:$cnt)),
-            (CPF_DR timm:$cnt, abs16:$src, GPR:$dst)>;
-  def : Pat<(CPU6blkcmp GPR:$src, (blkabs abs16:$dst), (i8 timm:$cnt)),
-            (CPF_RD timm:$cnt, GPR:$src, abs16:$dst)>;
-  def : Pat<(CPU6blkcmp (blkidx GPR:$sb, simm8:$sd),
-                        (blkidx GPR:$db, simm8:$dd), (i8 timm:$cnt)),
-            (CPF_I8I8 timm:$cnt, GPR:$sb, simm8:$sd, GPR:$db, simm8:$dd)>;
-  def : Pat<(CPU6blkcmp (blkidx GPR:$sb, simm8:$sd), GPR:$dst, (i8 timm:$cnt)),
-            (CPF_I8R timm:$cnt, GPR:$sb, simm8:$sd, GPR:$dst)>;
-  def : Pat<(CPU6blkcmp GPR:$src, (blkidx GPR:$db, simm8:$dd), (i8 timm:$cnt)),
-            (CPF_RI8 timm:$cnt, GPR:$src, GPR:$db, simm8:$dd)>;
-  def : Pat<(CPU6blkcmp (blkidx GPR:$sb, simm8:$sd), (blkabs abs16:$dst),
-                        (i8 timm:$cnt)),
-            (CPF_I8D timm:$cnt, GPR:$sb, simm8:$sd, abs16:$dst)>;
-  def : Pat<(CPU6blkcmp (blkabs abs16:$src), (blkidx GPR:$db, simm8:$dd),
-                        (i8 timm:$cnt)),
-            (CPF_DI8 timm:$cnt, abs16:$src, GPR:$db, simm8:$dd)>;
-  def : Pat<(CPU6blkcmp (blkframe GPR:$sb, simm8:$sd), GPR:$dst,
-                        (i8 timm:$cnt)),
-            (CPF_I8R timm:$cnt, GPR:$sb, simm8:$sd, GPR:$dst)>;
-  def : Pat<(CPU6blkcmp GPR:$src, (blkframe GPR:$db, simm8:$dd),
-                        (i8 timm:$cnt)),
-            (CPF_RI8 timm:$cnt, GPR:$src, GPR:$db, simm8:$dd)>;
-}
+// CPF count,src,dst. The address folds are the MVF ones. count-1 is the
+// immediate, so 4 bytes is CPF 3.
+defm : BlkPats<CPU6blkcmp, "CPF">;
 
 // A run-time length (CPU6TargetLowering::EmitMemLoop). A zero count skips
 // the copy. Otherwise it is MVFR with count-1 in AL, 256 bytes at a time,
@@ -927,15 +867,13 @@ let AddedComplexity = 8 in {
 // copies from the top down, a byte at a time with pre-decremented pointers.
 // MEMSETLOOP stores the byte at dst and copies forward from dst to dst+1,
 // which repeats it. A is the count or the byte in flight.
-let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0, mayLoad = 1, mayStore = 1,
-    Defs = [rA, rF, rL, rM, rV] in {
-def MEMCPYLOOP : CenturionInst<(outs), (ins GPR:$src, GPR:$dst, GPR:$n),
-                               "#MEMCPYLOOP", "$src,$dst,$n">;
-def MEMMOVELOOP : CenturionInst<(outs), (ins GPR:$src, GPR:$dst, GPR:$n),
-                                "#MEMMOVELOOP", "$src,$dst,$n">;
-def MEMSETLOOP : CenturionInst<(outs), (ins GPR:$dst, GPRB:$byte, GPR:$n),
-                               "#MEMSETLOOP", "$dst,$byte,$n">;
+let mayLoad = 1, mayStore = 1, Defs = [rA, rF, rL, rM, rV] in {
+def MEMCPYLOOP : CPU6CustomPseudo<(outs), (ins GPR:$src, GPR:$dst, GPR:$n),
+                                  "#MEMCPYLOOP", "$src,$dst,$n">;
+def MEMMOVELOOP : CPU6CustomPseudo<(outs), (ins GPR:$src, GPR:$dst, GPR:$n),
+                                   "#MEMMOVELOOP", "$src,$dst,$n">;
+def MEMSETLOOP : CPU6CustomPseudo<(outs), (ins GPR:$dst, GPRB:$byte, GPR:$n),
+                                  "#MEMSETLOOP", "$dst,$byte,$n">;
 }
 def : Pat<(CPU6memcpyloop GPR:$src, GPR:$dst, GPR:$n),
           (MEMCPYLOOP GPR:$src, GPR:$dst, GPR:$n)>;
@@ -947,19 +885,17 @@ def : Pat<(CPU6memsetloop GPR:$dst, GPRB:$byte, GPR:$n),
 // -1/0/1 from the compare glued to this (EmitCmpRes). $less is the branch
 // taken when the first buffer is less. CLR of the result happens after
 // that branch: CLR itself clears Link.
-let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0, Uses = FLMV in
-def CMPRES : CenturionInst<(outs GPR:$dst), (ins i16imm:$less),
-                           "#CMPRES", "$dst,$less">;
+let Uses = FLMV in
+def CMPRES : CPU6CustomPseudo<(outs GPR:$dst), (ins i16imm:$less),
+                              "#CMPRES", "$dst,$less">;
 def : Pat<(CPU6cmpres timm:$less), (CMPRES timm:$less)>;
 
 // EmitMemCmpLoop. Kind 0 is 0/1, kind 1 is -1/0/1. A holds the CPFR count.
-let usesCustomInserter = 1, isPseudo = 1, isCodeGenOnly = 1,
-    hasSideEffects = 0, mayLoad = 1, mayStore = 0,
-    Defs = [rA, rF, rL, rM, rV] in
-def MEMCMPLOOP : CenturionInst<(outs GPR:$dst),
-                               (ins GPR:$lhs, GPR:$rhs, GPR:$n, i16imm:$kind),
-                               "#MEMCMPLOOP", "$lhs,$rhs,$n,$kind">;
+let mayLoad = 1, mayStore = 0, Defs = [rA, rF, rL, rM, rV] in
+def MEMCMPLOOP : CPU6CustomPseudo<(outs GPR:$dst),
+                                  (ins GPR:$lhs, GPR:$rhs, GPR:$n,
+                                       i16imm:$kind),
+                                  "#MEMCMPLOOP", "$lhs,$rhs,$n,$kind">;
 def : Pat<(CPU6memcmploop GPR:$lhs, GPR:$rhs, GPR:$n, timm:$kind),
           (MEMCMPLOOP GPR:$lhs, GPR:$rhs, GPR:$n, timm:$kind)>;
 
@@ -972,16 +908,17 @@ def : Pat<(CPU6callseq_start timm:$amt1, timm:$amt2),
 def : Pat<(CPU6callseq_end timm:$amt1, timm:$amt2),
           (ADJCALLSTACKUP timm:$amt1, timm:$amt2)>;
 
-// Direct JSR. A named function is a target global or an external symbol.
-// A numeric address is the same encoding with an immediate.
-def : Pat<(CPU6call (i16 tglobaladdr:$dst)), (JSR_1 tglobaladdr:$dst)>;
-def : Pat<(CPU6call (i16 texternalsym:$dst)), (JSR_1 texternalsym:$dst)>;
-def : Pat<(CPU6call (i16 imm:$dst)), (JSR_1 imm:$dst)>;
+// A direct target: a named function is a target global or an external
+// symbol, and a numeric address is the same encoding with an immediate.
+multiclass CallTargets<SDNode node, Instruction inst> {
+  def : Pat<(node (i16 tglobaladdr:$dst)), (inst tglobaladdr:$dst)>;
+  def : Pat<(node (i16 texternalsym:$dst)), (inst texternalsym:$dst)>;
+  def : Pat<(node (i16 imm:$dst)), (inst imm:$dst)>;
+}
+defm : CallTargets<CPU6call, JSR_1>;
 // Direct tail call. Indirect stays a JSR: the address register would be
 // the one a callee-saved POP in front of the jump reloads.
-def : Pat<(CPU6tcret (i16 tglobaladdr:$dst)), (TAILJMP tglobaladdr:$dst)>;
-def : Pat<(CPU6tcret (i16 texternalsym:$dst)), (TAILJMP texternalsym:$dst)>;
-def : Pat<(CPU6tcret (i16 imm:$dst)), (TAILJMP imm:$dst)>;
+defm : CallTargets<CPU6tcret, TAILJMP>;
 // Indirect. webCenREE's indexed form with M' = 0 reads the word register
 // and does not modify it. `JSR (X)` encodes as 7D 40.
 def : Pat<(CPU6call GPR:$dst), (JSR_5_0 GPR:$dst)>;

@@ -191,3 +191,20 @@ class MemIdx24<bits<8> op, bits<4> mprime, dag outs, dag ins, string opstr,
     bits<8> arg;
     let Inst = {op, r, mprime, arg};
 }
+
+//-----------  Pseudos  --------------//
+// An instruction that only exists before emission: expandPostRAPseudo or
+// the frame code replaces it with real ones.
+class CPU6Pseudo<dag outs, dag ins, string opstr, string argstr>
+      : CenturionInst<outs, ins, opstr, argstr> {
+    let isPseudo = 1;
+    let isCodeGenOnly = 1;
+    let hasSideEffects = 0;
+}
+
+// A pseudo that CPU6TargetLowering::EmitInstrWithCustomInserter expands
+// into blocks and real instructions right after selection.
+class CPU6CustomPseudo<dag outs, dag ins, string opstr, string argstr>
+      : CPU6Pseudo<outs, ins, opstr, argstr> {
+    let usesCustomInserter = 1;
+}
