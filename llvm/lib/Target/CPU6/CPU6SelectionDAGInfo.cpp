@@ -40,28 +40,20 @@ static bool fitsInBlocks(uint64_t Size) {
   return Size <= MaxBlocks * BlockBytes;
 }
 
-// The copy runs from the lowest address up, one byte at a time, so a
-// destination one byte above the source repeats the first byte. memset
-// depends on that.
-static SDValue copyBlocks(SelectionDAG &DAG, const SDLoc &DL, SDValue Chain,
-                          SDValue Src, SDValue Dst, uint64_t Size) {
+// One BLK_COPY or BLK_FILL per 256 bytes. Src is the source pointer of a
+// copy, stepped with Dst, or the byte constant of a fill. The copy runs from
+// the lowest address up, one byte at a time, so a destination one byte above
+// the source repeats the first byte. memset depends on that.
+static SDValue emitBlocks(SelectionDAG &DAG, const SDLoc &DL, unsigned Opc,
+                          SDValue Chain, SDValue Src, SDValue Dst,
+                          uint64_t Size) {
+  bool Fill = Opc == CPU6ISD::BLK_FILL;
   for (uint64_t Off = 0; Off < Size; Off += BlockBytes) {
     uint64_t N = std::min(BlockBytes, Size - Off);
-    SDValue S = DAG.getMemBasePlusOffset(Src, TypeSize::getFixed(Off), DL);
+    SDValue S =
+        Fill ? Src : DAG.getMemBasePlusOffset(Src, TypeSize::getFixed(Off), DL);
     SDValue D = DAG.getMemBasePlusOffset(Dst, TypeSize::getFixed(Off), DL);
-    Chain = DAG.getNode(CPU6ISD::BLK_COPY, DL, MVT::Other, Chain, S, D,
-                        DAG.getTargetConstant(N - 1, DL, MVT::i8));
-  }
-  return Chain;
-}
-
-static SDValue fillBlocks(SelectionDAG &DAG, const SDLoc &DL, SDValue Chain,
-                          uint8_t Byte, SDValue Dst, uint64_t Size) {
-  for (uint64_t Off = 0; Off < Size; Off += BlockBytes) {
-    uint64_t N = std::min(BlockBytes, Size - Off);
-    SDValue D = DAG.getMemBasePlusOffset(Dst, TypeSize::getFixed(Off), DL);
-    Chain = DAG.getNode(CPU6ISD::BLK_FILL, DL, MVT::Other, Chain,
-                        DAG.getTargetConstant(Byte, DL, MVT::i8), D,
+    Chain = DAG.getNode(Opc, DL, MVT::Other, Chain, S, D,
                         DAG.getTargetConstant(N - 1, DL, MVT::i8));
   }
   return Chain;
@@ -73,7 +65,8 @@ SDValue CPU6SelectionDAGInfo::EmitTargetCodeForMemcpy(
     MachinePointerInfo) const {
   if (auto *C = dyn_cast<ConstantSDNode>(Size))
     if (fitsInBlocks(C->getZExtValue()))
-      return copyBlocks(DAG, DL, Chain, Src, Dst, C->getZExtValue());
+      return emitBlocks(DAG, DL, CPU6ISD::BLK_COPY, Chain, Src, Dst,
+                        C->getZExtValue());
   return DAG.getNode(CPU6ISD::MEMCPY_LOOP, DL, MVT::Other, Chain, Src, Dst,
                      DAG.getZExtOrTrunc(Size, DL, MVT::i16));
 }
@@ -134,12 +127,14 @@ SDValue CPU6SelectionDAGInfo::EmitTargetCodeForMemset(
                        DAG.getZExtOrTrunc(Size, DL, MVT::i16));
   uint64_t N = C->getZExtValue();
   if (auto *B = dyn_cast<ConstantSDNode>(Val))
-    return fillBlocks(DAG, DL, Chain, B->getZExtValue(), Dst, N);
+    return emitBlocks(DAG, DL, CPU6ISD::BLK_FILL, Chain,
+                      DAG.getTargetConstant(B->getZExtValue(), DL, MVT::i8),
+                      Dst, N);
   Chain = DAG.getStore(Chain, DL, Val, Dst, DstPtrInfo);
   if (N == 1)
     return Chain;
   SDValue Next = DAG.getMemBasePlusOffset(Dst, TypeSize::getFixed(1), DL);
-  return copyBlocks(DAG, DL, Chain, Dst, Next, N - 1);
+  return emitBlocks(DAG, DL, CPU6ISD::BLK_COPY, Chain, Dst, Next, N - 1);
 }
 
 // memcmp. A constant 2 or 4 bytes compared only with zero is left to the
@@ -155,21 +150,27 @@ SDValue CPU6SelectionDAGInfo::EmitTargetCodeForMemset(
 // order is -1, 0, or 1. An equality test wants 0 when the buffers match,
 // and the icmp eq 0 of that folds back onto the same flags.
 
-static SDValue loadBytes(SelectionDAG &DAG, const SDLoc &DL, EVT VT,
-                         SDValue Chain, SDValue Ptr) {
-  return DAG.getLoad(VT, DL, Chain, Ptr, MachinePointerInfo(), Align(1));
+// Both buffers loaded as one VT each, from the same memory state. Out joins
+// the two loads' chains.
+struct LoadPair {
+  SDValue L, R, Out;
+};
+
+static LoadPair loadPair(SelectionDAG &DAG, const SDLoc &DL, EVT VT,
+                         SDValue Chain, SDValue Lhs, SDValue Rhs) {
+  SDValue L = DAG.getLoad(VT, DL, Chain, Lhs, MachinePointerInfo(), Align(1));
+  SDValue R = DAG.getLoad(VT, DL, Chain, Rhs, MachinePointerInfo(), Align(1));
+  SDValue Out = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, L.getValue(1),
+                            R.getValue(1));
+  return {L, R, Out};
 }
 
 static std::pair<SDValue, SDValue> emitWideEquality(SelectionDAG &DAG,
                                                     const SDLoc &DL,
                                                     SDValue Chain, SDValue Lhs,
                                                     SDValue Rhs) {
-  SDValue L = loadBytes(DAG, DL, MVT::i64, Chain, Lhs);
-  SDValue R = loadBytes(DAG, DL, MVT::i64, Chain, Rhs);
-  SDValue Cmp = DAG.getSetCC(DL, MVT::i1, L, R, ISD::SETNE);
-  SDValue Out = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, L.getValue(1),
-                            R.getValue(1));
-  return {Cmp, Out};
+  auto [L, R, Out] = loadPair(DAG, DL, MVT::i64, Chain, Lhs, Rhs);
+  return {DAG.getSetCC(DL, MVT::i1, L, R, ISD::SETNE), Out};
 }
 
 // Flags of lhs - rhs, then -1/0/1. Two bytes are a word SUB. Four and eight
@@ -178,15 +179,12 @@ static std::pair<SDValue, SDValue>
 emitOrderedCompare(SelectionDAG &DAG, const SDLoc &DL, SDValue Chain,
                    SDValue Lhs, SDValue Rhs, uint64_t N) {
   if (N == 2) {
-    SDValue L = loadBytes(DAG, DL, MVT::i16, Chain, Lhs);
-    SDValue R = loadBytes(DAG, DL, MVT::i16, Chain, Rhs);
+    auto [L, R, Out] = loadPair(DAG, DL, MVT::i16, Chain, Lhs, Rhs);
     SDValue Cmp =
         DAG.getNode(CPU6ISD::CMP, DL, DAG.getVTList(MVT::i16, MVT::Glue), L, R);
     SDValue Res = DAG.getNode(CPU6ISD::CMP_RES, DL, MVT::i16,
                               DAG.getTargetConstant(CPU6::BNL, DL, MVT::i16),
                               Cmp.getValue(1));
-    SDValue Out = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, L.getValue(1),
-                              R.getValue(1));
     return {Res, Out};
   }
   SDValue Cmp =
