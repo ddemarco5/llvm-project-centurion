@@ -65,7 +65,7 @@ def DLY : OneByteOp<0x0E, "DLY">;     // Delay
 // not fall through.
 let isReturn = 1, isTerminator = 1, isBarrier = 1, hasSideEffects = 1,
     mayLoad = 1 in
-def RSV: OneByteOp<0x0F, "RSV">;    // Return from JSYS using stack
+def RSV : OneByteOp<0x0F, "RSV">;     // Return from JSYS using stack
 
 //===----------------------------------------------------------------------===//
 // Branches
@@ -80,7 +80,8 @@ def RSV: OneByteOp<0x0F, "RSV">;    // Return from JSYS using stack
 // displacement = 8 bits
 //------------------------------------//
 class Branch<bits<8> opcode, string opstr>
-      : SingleArg16<opcode, (outs), (ins brtarget:$argbyte), opstr, "$argbyte"> {
+      : SingleArg16<opcode, (outs), (ins brtarget:$argbyte), opstr,
+                    "$argbyte"> {
   let hasSideEffects = 0;
   let mayLoad = 0;
   let mayStore = 0;
@@ -91,32 +92,33 @@ class Branch<bits<8> opcode, string opstr>
 let isBranch = 1, isTerminator = 1 in {
 let Uses = [rL] in {
 def BL : Branch<0x10, "BL">;    // Branch if Link Set
-def BNL: Branch<0x11, "BNL">;   // Branch if Link Not Set
+def BNL : Branch<0x11, "BNL">;  // Branch if Link Not Set
 }
 let Uses = [rF] in {
 def BF : Branch<0x12, "BF">;    // Branch if Fault Set
-def BNF: Branch<0x13, "BNF">;    // Branch if Fault Not Set
+def BNF : Branch<0x13, "BNF">;  // Branch if Fault Not Set
 }
 let Uses = [rV] in {
 def BZ : Branch<0x14, "BZ">;    // Branch if Equal to Zero
-def BNZ: Branch<0x15, "BNZ">;   // Branch if Not Equal to Zero
+def BNZ : Branch<0x15, "BNZ">;  // Branch if Not Equal to Zero
 }
 let Uses = [rM] in {
 def BM : Branch<0x16, "BM">;    // Branch if Minus Set
 def BP : Branch<0x17, "BP">;    // Branch on Plus
 }
 let Uses = MV in {
-def BGZ: Branch<0x18, "BGZ">;   // Branch if Greater than Zero
-def BLE: Branch<0x19, "BLE">;   // Branch if Less Than or Equal to Zero
+def BGZ : Branch<0x18, "BGZ">;  // Branch if Greater than Zero
+def BLE : Branch<0x19, "BLE">;  // Branch if Less Than or Equal to Zero
 }
 // The sense switches and the interrupt state are not registers here.
 let hasSideEffects = 1 in {
-def BS1: Branch<0x1A, "BS1">;   // Branch if Sense Switch 1 Set
-def BS2: Branch<0x1B, "BS2">;   // Branch if Sense Switch 2 Set
-def BS3: Branch<0x1C, "BS3">;   // Branch if Sense Switch 3 Set
-def BS4: Branch<0x1D, "BS4">;   // Branch if Sense Switch 4 Set
-def BI: Branch<0x1E, "BI">;   // Branch on interrupts enabled
-def BCK: Branch<0x1F, "BCK">;   // Branch on AH at interrupt level 1 bit 0 set (probably)
+def BS1 : Branch<0x1A, "BS1">;  // Branch if Sense Switch 1 Set
+def BS2 : Branch<0x1B, "BS2">;  // Branch if Sense Switch 2 Set
+def BS3 : Branch<0x1C, "BS3">;  // Branch if Sense Switch 3 Set
+def BS4 : Branch<0x1D, "BS4">;  // Branch if Sense Switch 4 Set
+def BI : Branch<0x1E, "BI">;    // Branch on interrupts enabled
+// BCK: branch on AH at interrupt level 1 bit 0 set (probably).
+def BCK : Branch<0x1F, "BCK">;
 }
 }
 
@@ -146,7 +148,8 @@ def CPU6OppositeBranchTable : GenericTable {
 // The byte is a service number, not a displacement. CenREE: SVC 9 at 0x103
 // and SVC 200 at 0x101 go to the same place.
 let hasSideEffects = 1, mayLoad = 0, mayStore = 0 in
-def SVC : SingleArg16<0x66, (outs), (ins uimm8:$argbyte), "SVC", "$argbyte">; // System call
+def SVC : SingleArg16<0x66, (outs), (ins uimm8:$argbyte), "SVC",
+                      "$argbyte">; // System call
 
 //===----------------------------------------------------------------------===//
 // Jumps and calls

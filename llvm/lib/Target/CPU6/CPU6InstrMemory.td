@@ -33,65 +33,27 @@ def POP : SingleArg16HL<0x7F, (outs GPR:$arghnibble),
 // Memory
 //===----------------------------------------------------------------------===//
 
-//------------------------------------//
-// Memory reference instructions in CPU6 are a bit strange. They range from
-// 3 instruction lengths. 8, 16, and 24 bits. They are separated in the EE200
-// book as 4 bit opcodes and an M code. The M code will dictate the 
-// possible length of instructions (there can be multiple), as well as
-// how to interpret the operands. The M codes are as follows:
-//  ----------   M -------------
-// 0 - Literal "op"; Operand is an immediate and is 16 bits
-// 1 - Direct "(op)"; Operand is a 16 bit address pointer, and as such is 16 bits
-// 2 - Indirect "((op))"; Operand is a 16 bit address pointer that will be dereferenced.
-//               Meaning the address we're pointing to will be followed once more
-//               and data will be read from there. It's also 16 bits in length
-// 3 - Relative "(PC)+b"; Operand is an 8 bit address that is treated as a displacement to
-//               be applied to the program counter
-// 4 - Relative Indirect; "((PC)+b)"; Same as above, but the data at address+displacement 
-//                        will be treated as a pointer which will be accessed.
-// 5 - Indexed Addressing; This is how all register addressing and modes
-//                         of doing so are defined. The layout looks like this.
-// | opcode  |   5    |   r   |    M'   |   displacement   |
-// |    upper byte    |    middle byte  |    lower byte    |
-// 
-//         ----------   M' -------------
-//         r is the register operand and M' is as follows:
-//         0 "(r)" - Use register directly as address
-//         1 "(r)" - Use register as address and increment after use
-//         2 "(r-dec)" - Decrement register and use as address
-//         3 - Unused
-//         4 "((r))" - Use register as indirect address
-//         5 "((r)), inc" - Use register as indirect address and increment after use
-//         6 "((r-dec))" - Decrement register and use as indirect address
-//         7 - Not used
-//		--- 16 bit instructions above, 24 bit below
-//         8 "(r+disp)" - Add displacement byte to register and use as direct address
-//         9 "(r+disp), inc" - Add displacement byte and use as direct address, then increment register
-//         A "(r-dec+disp)" - Decrement register, add displacement byte, and use as direct address
-//         B - Not used
-//         C "((r+disp))" - Add displacement byte to register, and use as indirect address
-//         D "((r+disp)), inc" - Add displacement to register, and use as indirect address, the increment register after
-//         E "((r-dec+disp))" - Decrement register, add displacement byte, and use as indirect address
-//         F - Not used
-//     webCenREE lea_mod: bit 3 of m' adds the displacement byte, bit 2 reads
-//     the address from memory (a word), and the low two bits step the
-//     register (1 increment after, 2 decrement before). CenREE: mode C on X
-//     loaded through the word at X+disp and left X unchanged.
-//     !!IMPORTANT!! - Inc/decrementing will be by 1 or 2, depending on if instruction
-//                     is used in byte or word mode
-// 
-// 8 - Register addressing; Operation layout is as follows
-// | opcode | 8-F  |        The low order nibble is used as follows:
-// |     byte      |            8 - A Register
-//                              9 - B Register
-//                              A - X Register
-//                              B - Y Register
-//                              C - Z Register
-//                              D - S Register
-//                              E - C Register
-//                              F - P Register
-//  
-//------------------------------------//
+// A memory reference instruction is a 4-bit opcode and a mode nibble M, and
+// is 8, 16 or 24 bits long plus any address word. The EE200 book's M codes:
+//   0  Literal          op          the operand follows (8 or 16 bits)
+//   1  Direct           (op)        a 16-bit address
+//   2  Indirect         ((op))      a 16-bit address of the operand's address
+//   3  Relative         (PC)+b      an 8-bit signed displacement from PC
+//   4  Relative ind.    ((PC)+b)    the word at PC+b is the address
+//   5  Indexed          a second byte | r | M' |, then a displacement byte
+//                       when M' has bit 3 set
+//   8-F Register direct the low nibble names A, B, X, Y, Z, S, C or P
+//
+// Indexed M' (r is the index register):
+//   0 (r)        1 (r)+         2 -(r)        3 unused
+//   4 ((r))      5 ((r))+       6 (-(r))      7 unused
+//   8 (r+d)      9 (r+d)+       A (-(r)+d)    B unused
+//   C ((r+d))    D ((r+d))+     E ((-(r)+d))  F unused
+// webCenREE lea_mod: bit 3 adds the displacement byte, bit 2 reads the
+// address from memory (a word), and the low two bits step the register
+// (1 increment after, 2 decrement before); the step size is below. CenREE:
+// mode C on X loaded through the word at X+disp and left X unchanged.
+//
 // Loads and stores through A and B. Byte: LDAB 0x8x and STAB 0xAx move AL,
 // LDBB 0xCx and STBB 0xEx move BL. Word: LDA 0x9x, STA 0xBx, LDB 0xDx and
 // STB 0xFx move A and B (webCenREE dr/sr: REG.AL, REG.BL, REG.A, REG.B). The
@@ -109,17 +71,17 @@ def POP : SingleArg16HL<0x7F, (outs GPR:$arghnibble),
 // store through them loads as well.
 // Opcode is the opcode byte with M = 0.
 class DataMemop<string name, int opc, Register reg, bit isload, bit isword> {
-    string Name = name;
-    int Opcode = opc;
-    Register Reg = reg;
-    bit IsLoad = isload;
-    bit IsWord = isword;
+  string Name = name;
+  int Opcode = opc;
+  Register Reg = reg;
+  bit IsLoad = isload;
+  bit IsWord = isword;
 }
 // 0x88-0x8F style: the address is the named word register.
 class RegDirect<string sfx, Register reg, bits<4> m> {
-    string Sfx = sfx;
-    Register Reg = reg;
-    bits<4> M = m;
+  string Sfx = sfx;
+  Register Reg = reg;
+  bits<4> M = m;
 }
 
 foreach OP = [
@@ -208,7 +170,7 @@ def STRidx : RRW32<0xD6, (outs), (ins GPR:$src, GPR:$base, i16imm:$disp),
 }
 
 let Defs = MV, hasSideEffects = 0, mayLoad = 0, mayStore = 1 in {
-def STRReg : CenturionInst16<(outs), (ins GPR:$src, GPR:$dst), "STR",
+def STRReg : CPU6Inst16<(outs), (ins GPR:$src, GPR:$dst), "STR",
                              "$src,$dst"> {
   bits<4> src;
   bits<4> dst;

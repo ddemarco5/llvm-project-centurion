@@ -36,39 +36,39 @@
 //===----------------------------------------------------------------------===//
 
 class ImmAsmOperand<string prefix, int width, string suffix> : AsmOperandClass {
-    let Name = prefix # "Imm" # width # suffix;
-    let RenderMethod = "addImmOperands";
-    let DiagnosticType = !strconcat("Invalid", Name);
+  let Name = prefix # "Imm" # width # suffix;
+  let RenderMethod = "addImmOperands";
+  let DiagnosticType = !strconcat("Invalid", Name);
 }
 
 class UImmAsmOperand<int width, string suffix = "">
-    : ImmAsmOperand<"U", width, suffix> {
+      : ImmAsmOperand<"U", width, suffix> {
 }
 class SImmAsmOperand<int width, string suffix = "">
-    : ImmAsmOperand<"S", width, suffix> {
+      : ImmAsmOperand<"S", width, suffix> {
 }
 
 // Define operands that don't derive definitions elsewhere
 // unsigned 4 bit immediate. The parser class limits it to 0-15; the i8 type
 // is what instruction selection builds the constant as.
 def uimm4 : Operand<i8> {
-    let ParserMatchClass = UImmAsmOperand<4>;
-    let DecoderMethod = "decodeUImmOperand<4>";
+  let ParserMatchClass = UImmAsmOperand<4>;
+  let DecoderMethod = "decodeUImmOperand<4>";
 }
 // unsigned 8 bit immediate
 def uimm8 : Operand<i8> {
-    let ParserMatchClass = UImmAsmOperand<8>;
-    let DecoderMethod = "decodeUImmOperand<8>";
+  let ParserMatchClass = UImmAsmOperand<8>;
+  let DecoderMethod = "decodeUImmOperand<8>";
 }
 // signed 8 bit immediate
 def simm8 : Operand<i8> {
-    let ParserMatchClass = SImmAsmOperand<8>;
-    let DecoderMethod = "decodeSImmOperand<8>";
+  let ParserMatchClass = SImmAsmOperand<8>;
+  let DecoderMethod = "decodeSImmOperand<8>";
 }
 // signed 16 bit immediate
 def simm16 : Operand<i16> {
-    let ParserMatchClass = SImmAsmOperand<16>;
-    let DecoderMethod = "decodeSImmOperand<16>";
+  let ParserMatchClass = SImmAsmOperand<16>;
+  let DecoderMethod = "decodeSImmOperand<16>";
 }
 
 // A branch target or other PC-relative byte. A symbol is fixup_cpu6_pcrel_8:
@@ -77,36 +77,36 @@ def simm16 : Operand<i16> {
 // OtherVT lets selection put a basic block here. OPERAND_PCREL tells the
 // machine outliner the displacement does not survive being moved.
 def BRTargetAsmOperand : AsmOperandClass {
-    let Name = "BRTarget";
-    let RenderMethod = "addImmOperands";
-    let DiagnosticType = "InvalidBRTarget";
+  let Name = "BRTarget";
+  let RenderMethod = "addImmOperands";
+  let DiagnosticType = "InvalidBRTarget";
 }
 def brtarget : Operand<OtherVT> {
-    let ParserMatchClass = BRTargetAsmOperand;
-    let EncoderMethod = "getPCRel8OpValue";
-    let DecoderMethod = "decodeSImmOperand<8>";
-    let OperandType = "OPERAND_PCREL";
+  let ParserMatchClass = BRTargetAsmOperand;
+  let EncoderMethod = "getPCRel8OpValue";
+  let DecoderMethod = "decodeSImmOperand<8>";
+  let OperandType = "OPERAND_PCREL";
 }
 // (PC)+b accepts the same signed range and also the unsigned byte the
 // numeric tests already use (LDA (PC),205 is the bit pattern of -51).
 // OtherVT for the same reason as brtarget: JMP (PC),b is the short jump.
 def PCOff8AsmOperand : AsmOperandClass {
-    let Name = "PCOff8";
-    let RenderMethod = "addImmOperands";
-    let DiagnosticType = "InvalidPCOff8";
+  let Name = "PCOff8";
+  let RenderMethod = "addImmOperands";
+  let DiagnosticType = "InvalidPCOff8";
 }
 def pcoff8 : Operand<OtherVT> {
-    let ParserMatchClass = PCOff8AsmOperand;
-    let EncoderMethod = "getPCRel8OpValue";
-    let DecoderMethod = "decodeUImmOperand<8>";
-    let OperandType = "OPERAND_PCREL";
+  let ParserMatchClass = PCOff8AsmOperand;
+  let EncoderMethod = "getPCRel8OpValue";
+  let DecoderMethod = "decodeUImmOperand<8>";
+  let OperandType = "OPERAND_PCREL";
 }
 // Big-endian address or address immediate. A symbol is fixup_cpu6_abs_16,
 // placed by the Abs16Operand's tail (below).
 def Abs16AsmOperand : AsmOperandClass {
-    let Name = "Abs16";
-    let RenderMethod = "addImmOperands";
-    let DiagnosticType = "InvalidAbs16";
+  let Name = "Abs16";
+  let RenderMethod = "addImmOperands";
+  let DiagnosticType = "InvalidAbs16";
 }
 // A 16-bit absolute address word. Tail is how many bytes of the instruction
 // follow the word, which is where a symbol's relocation has to point. Most
@@ -115,8 +115,8 @@ def Abs16AsmOperand : AsmOperandClass {
 // register byte (1), a second address or a base and byte displacement
 // (2), a base and word displacement (3).
 class Abs16Operand<int tail> : Operand<i16> {
-    let ParserMatchClass = Abs16AsmOperand;
-    let EncoderMethod = "getAbs16OpValue<" # tail # ">";
+  let ParserMatchClass = Abs16AsmOperand;
+  let EncoderMethod = "getAbs16OpValue<" # tail # ">";
 }
 def abs16 : Abs16Operand<0>;
 def abs16_t1 : Abs16Operand<1>;
@@ -206,7 +206,7 @@ def SDT_CPU6Bignum : SDTypeProfile<0, 3,
     [SDTCisVT<0, iPTR>, SDTCisVT<1, iPTR>, SDTCisVT<2, i8>]>;
 // A bignum op that reads both operands and writes the destination.
 class CPU6BNNode<string Name, list<SDNodeProperty> Extra = []>
-    : CPU6SDNode<Name, SDT_CPU6Bignum,
+      : CPU6SDNode<Name, SDT_CPU6Bignum,
                  !listconcat([SDNPHasChain], Extra,
                              [SDNPMayLoad, SDNPMayStore, SDNPMemOperand])>;
 def CPU6bnmov : CPU6BNNode<"BN_MOV">; // ZAD
@@ -289,7 +289,7 @@ def CPU6memsetloop : CPU6SDNode<"MEMSET_LOOP",
 // direction (0 shl, 1 lshr, 2 ashr). N is 2 for an i32, 4 for an i64, and 8
 // for an i128. Every value is an i16. See EmitWideShift.
 class SDT_CPU6WShift<int N>
-    : SDTypeProfile<N, !add(N, 2),
+      : SDTypeProfile<N, !add(N, 2),
                     !foreach(I, !range(!add(N, N, 2)), SDTCisVT<I, i16>)>;
 def CPU6wshift2 : CPU6SDNode<"WSHIFT2", SDT_CPU6WShift<2>>;
 def CPU6wshift4 : CPU6SDNode<"WSHIFT4", SDT_CPU6WShift<4>>;

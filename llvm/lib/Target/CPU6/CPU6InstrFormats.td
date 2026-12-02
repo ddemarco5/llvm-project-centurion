@@ -10,22 +10,20 @@
 // forms, and more for the 0x46 bignum and 0x47 block operations.
 
 // Generic Centurion instruction
-class CenturionInst<dag outs, dag ins, string opstr, string argstr> : Instruction {
-    let Namespace = "CPU6";
+class CPU6Inst<dag outs, dag ins, string opstr, string argstr> : Instruction {
+  let Namespace = "CPU6";
 
-    dag OutOperandList = outs;
-    dag InOperandList = ins;
-    let AsmString = opstr # "\t" # argstr;
+  dag OutOperandList = outs;
+  dag InOperandList = ins;
+  let AsmString = opstr # "\t" # argstr;
 }
 
-
 // A one byte instruction
-class CenturionInst8<dag outs, dag ins, string opstr>
-      : CenturionInst<outs, ins, opstr, ""> {
+class CPU6Inst8<dag outs, dag ins, string opstr>
+      : CPU6Inst<outs, ins, opstr, ""> {
+  field bits<8> Inst;
 
-    field bits<8> Inst;
-
-    let Size = 1;
+  let Size = 1;
 }
 
 // Instruction: <|opcode|>
@@ -35,38 +33,35 @@ class CenturionInst8<dag outs, dag ins, string opstr>
 // accumulator and A-to-register forms, and the register-direct loads and
 // stores. Each def states its registers and whether it has side effects.
 class OneByteOp<bits<8> opcode, string opstr>
-        : CenturionInst8<(outs), (ins), opstr> {
-    let Inst{7-0} = opcode;
-    let mayLoad = 0;
-    let mayStore = 0;
+      : CPU6Inst8<(outs), (ins), opstr> {
+  let Inst{7-0} = opcode;
+  let mayLoad = 0;
+  let mayStore = 0;
 }
 
 // A two byte instruction
-class CenturionInst16<dag outs, dag ins, string opstr, string argstr>
-      : CenturionInst<outs, ins, opstr, argstr> {
+class CPU6Inst16<dag outs, dag ins, string opstr, string argstr>
+      : CPU6Inst<outs, ins, opstr, argstr> {
+  field bits<16> Inst;
 
-    field bits<16> Inst;
-
-    let Size = 2;
+  let Size = 2;
 }
 
 // And three byte instruction
-class CenturionInst24<dag outs, dag ins, string opstr, string argstr>
-      : CenturionInst<outs, ins, opstr, argstr> {
+class CPU6Inst24<dag outs, dag ins, string opstr, string argstr>
+      : CPU6Inst<outs, ins, opstr, argstr> {
+  field bits<24> Inst;
 
-    field bits<24> Inst;
-
-    let Size = 3;
+  let Size = 3;
 }
 
 // Four byte instruction. 5x literal ADD and XFR are an opcode, a
 // register byte, and a big-endian imm16.
-class CenturionInst32<dag outs, dag ins, string opstr, string argstr>
-      : CenturionInst<outs, ins, opstr, argstr> {
+class CPU6Inst32<dag outs, dag ins, string opstr, string argstr>
+      : CPU6Inst<outs, ins, opstr, argstr> {
+  field bits<32> Inst;
 
-    field bits<32> Inst;
-
-    let Size = 4;
+  let Size = 4;
 }
 
 // An opcode, a register byte, and a big-endian word. The register byte is a
@@ -74,96 +69,82 @@ class CenturionInst32<dag outs, dag ins, string opstr, string argstr>
 // the word is an address, a literal, or a displacement. Users set Hi, Lo and
 // Word from their operands.
 class RRW32<bits<8> op, dag outs, dag ins, string opstr, string argstr>
-      : CenturionInst32<outs, ins, opstr, argstr> {
-    bits<4> Hi;
-    bits<4> Lo;
-    bits<16> Word;
-    let Inst = {op, Hi, Lo, Word};
+      : CPU6Inst32<outs, ins, opstr, argstr> {
+  bits<4> Hi;
+  bits<4> Lo;
+  bits<16> Word;
+  let Inst = {op, Hi, Lo, Word};
 }
 
 // Five-byte instruction. webCenREE's page and block-move tails use this
 // width. The emitter writes Inst big-endian.
-class CenturionInst40<dag outs, dag ins, string opstr, string argstr>
-      : CenturionInst<outs, ins, opstr, argstr> {
+class CPU6Inst40<dag outs, dag ins, string opstr, string argstr>
+      : CPU6Inst<outs, ins, opstr, argstr> {
+  field bits<40> Inst;
 
-    field bits<40> Inst;
-
-    let Size = 5;
+  let Size = 5;
 }
 
 // Six-byte instruction. The emitter writes Inst big-endian.
-class CenturionInst48<dag outs, dag ins, string opstr, string argstr>
-      : CenturionInst<outs, ins, opstr, argstr> {
+class CPU6Inst48<dag outs, dag ins, string opstr, string argstr>
+      : CPU6Inst<outs, ins, opstr, argstr> {
+  field bits<48> Inst;
 
-    field bits<48> Inst;
-
-    let Size = 6;
+  let Size = 6;
 }
 
 // Seven-byte instruction. BIGNUM uses this for the 3-byte prefix plus
 // two 2-byte operand tails. The emitter writes Inst big-endian.
-class CenturionInst56<dag outs, dag ins, string opstr, string argstr>
-      : CenturionInst<outs, ins, opstr, argstr> {
+class CPU6Inst56<dag outs, dag ins, string opstr, string argstr>
+      : CPU6Inst<outs, ins, opstr, argstr> {
+  field bits<56> Inst;
 
-    field bits<56> Inst;
-
-    let Size = 7;
+  let Size = 7;
 }
 
 class SingleArg16<bits<8> op, dag outs, dag ins, string opstr, string argstr>
-      : CenturionInst16<outs, ins, opstr, argstr> {
-
-
-    bits<8> argbyte;
-    let Inst{15-8} = op;
-    let Inst{7-0} = argbyte;
+      : CPU6Inst16<outs, ins, opstr, argstr> {
+  bits<8> argbyte;
+  let Inst{15-8} = op;
+  let Inst{7-0} = argbyte;
 }
 
-class SingleArg16DMA<bits<8> op, bits<4> sel, dag outs, dag ins, string opstr, string argstr>
-      : CenturionInst16<outs, ins, opstr, argstr> {
-
-
-    bits<4> argnib;
-    let Inst{15-8} = op;
-    let Inst{7-4} = argnib;
-    let Inst{3-0} = sel;
+class SingleArg16DMA<bits<8> op, bits<4> sel, dag outs, dag ins,
+                     string opstr, string argstr>
+      : CPU6Inst16<outs, ins, opstr, argstr> {
+  bits<4> argnib;
+  let Inst{15-8} = op;
+  let Inst{7-4} = argnib;
+  let Inst{3-0} = sel;
 }
 
-
-// A 16 bit opcode, where the high and low nibble of our 2nd byte are the arguments
+// A 16 bit instruction whose second byte holds two nibble arguments.
 class SingleArg16HL<bits<8> op, dag outs, dag ins, string opstr, string argstr>
-      : CenturionInst16<outs, ins, opstr, argstr> {
-
-
-    bits<4> arghnibble;
-    bits<4> arglnibble;
-    let Inst{15-8} = op;
-    let Inst{7-4} = arghnibble;
-    let Inst{3-0} = arglnibble;
+      : CPU6Inst16<outs, ins, opstr, argstr> {
+  bits<4> arghnibble;
+  bits<4> arglnibble;
+  let Inst{15-8} = op;
+  let Inst{7-4} = arghnibble;
+  let Inst{3-0} = arglnibble;
 }
 
-// A 16 bit opcode, where the high and low nibble of our 2nd byte are the arguments
+// A 16 bit instruction whose argument is the high nibble of the second byte.
 class SingleArg16H<bits<8> op, dag outs, dag ins, string opstr, string argstr>
-      : CenturionInst16<outs, ins, opstr, argstr> {
-
-
-    bits<4> arghnibble;
-    let Inst{15-8} = op;
-    let Inst{7-4} = arghnibble;
+      : CPU6Inst16<outs, ins, opstr, argstr> {
+  bits<4> arghnibble;
+  let Inst{15-8} = op;
+  let Inst{7-4} = arghnibble;
 }
 
 // A 24 bit opcode with two 8 bit args
 class DoubleArg24<bits<8> op, dag outs, dag ins, string opstr, string argstr>
-      : CenturionInst24<outs, ins, opstr, argstr> {
-
-
-    bits<8> arg1;
-    bits<8> arg2;
-    let Inst{23-16} = op;
-    let Inst{15-8} = arg1;
-    let Inst{7-0} = arg2;
+      : CPU6Inst24<outs, ins, opstr, argstr> {
+  bits<8> arg1;
+  bits<8> arg2;
+  let Inst{23-16} = op;
+  let Inst{15-8} = arg1;
+  let Inst{7-0} = arg2;
 }
-
 
 //-----------  Memory  --------------//
 // Memory reference instructions access an operand in addressable memory, as
@@ -176,33 +157,33 @@ class DoubleArg24<bits<8> op, dag outs, dag ins, string opstr, string argstr>
 // The opcode byte and a byte operand: a literal or a PC-relative
 // displacement.
 class MemOp16<bits<8> op, dag outs, dag ins, string opstr, string argstr>
-      : CenturionInst16<outs, ins, opstr, argstr> {
-    bits<8> arg;
-    let Inst = {op, arg};
+      : CPU6Inst16<outs, ins, opstr, argstr> {
+  bits<8> arg;
+  let Inst = {op, arg};
 }
 
 // The opcode byte and a word operand: a literal or an address.
 class MemOp24<bits<8> op, dag outs, dag ins, string opstr, string argstr>
-      : CenturionInst24<outs, ins, opstr, argstr> {
-    bits<16> arg;
-    let Inst = {op, arg};
+      : CPU6Inst24<outs, ins, opstr, argstr> {
+  bits<16> arg;
+  let Inst = {op, arg};
 }
 
 // M = 5: the second byte is the index register and m', the indexed mode.
 class MemIdx16<bits<8> op, bits<4> mprime, dag outs, dag ins, string opstr,
                string argstr>
-      : CenturionInst16<outs, ins, opstr, argstr> {
-    bits<4> arg;
-    let Inst = {op, arg, mprime};
+      : CPU6Inst16<outs, ins, opstr, argstr> {
+  bits<4> arg;
+  let Inst = {op, arg, mprime};
 }
 
 // The same with a displacement byte after it.
 class MemIdx24<bits<8> op, bits<4> mprime, dag outs, dag ins, string opstr,
                string argstr>
-      : CenturionInst24<outs, ins, opstr, argstr> {
-    bits<4> r;
-    bits<8> arg;
-    let Inst = {op, r, mprime, arg};
+      : CPU6Inst24<outs, ins, opstr, argstr> {
+  bits<4> r;
+  bits<8> arg;
+  let Inst = {op, r, mprime, arg};
 }
 
 // The direct and indexed modes of one opcode: M 1-5 and every m'. Base is
@@ -359,7 +340,7 @@ class ExtDstR {
 
 // Two registers in one byte, for the groups with no count or length.
 class ExtRR<bits<8> op, bits<4> sel, string name>
-      : CenturionInst24<(outs), (ins GPR:$sreg, GPR:$dreg), name,
+      : CPU6Inst24<(outs), (ins GPR:$sreg, GPR:$dreg), name,
                         "$sreg,$dreg"> {
   bits<4> sreg;
   bits<4> dreg;
@@ -370,77 +351,77 @@ class ExtRR<bits<8> op, bits<4> sel, string name>
 // pair of the A, X8, X16 and R sides except register-register (ExtRR) and
 // X16 on both sides.
 multiclass ExtMem<bits<8> op, bits<4> sel, string name> {
-  def _RD : CenturionInst40<(outs), (ins), name, "">, ExtSrcR, ExtDstA {
+  def _RD : CPU6Inst40<(outs), (ins), name, "">, ExtSrcR, ExtDstA {
     let Inst = {op, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(SIns, DIns);
     let AsmString = name # "\t" # SAsm # "," # DAsm;
   }
-  def _DR : CenturionInst40<(outs), (ins), name, "">, ExtSrcA<abs16_t1>,
+  def _DR : CPU6Inst40<(outs), (ins), name, "">, ExtSrcA<abs16_t1>,
             ExtDstR {
     let Inst = {op, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(SIns, DIns);
     let AsmString = name # "\t" # SAsm # "," # DAsm;
   }
-  def _DD : CenturionInst48<(outs), (ins), name, "">, ExtSrcA<abs16_t2>,
+  def _DD : CPU6Inst48<(outs), (ins), name, "">, ExtSrcA<abs16_t2>,
             ExtDstA {
     let Inst = {op, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(SIns, DIns);
     let AsmString = name # "\t" # SAsm # "," # DAsm;
   }
-  def _I8R : CenturionInst40<(outs), (ins), name, "">, ExtSrcX8, ExtDstR {
+  def _I8R : CPU6Inst40<(outs), (ins), name, "">, ExtSrcX8, ExtDstR {
     let Inst = {op, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(SIns, DIns);
     let AsmString = name # "\t" # SAsm # "," # DAsm;
   }
-  def _RI8 : CenturionInst40<(outs), (ins), name, "">, ExtSrcR, ExtDstX8 {
+  def _RI8 : CPU6Inst40<(outs), (ins), name, "">, ExtSrcR, ExtDstX8 {
     let Inst = {op, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(SIns, DIns);
     let AsmString = name # "\t" # SAsm # "," # DAsm;
   }
-  def _I8D : CenturionInst48<(outs), (ins), name, "">, ExtSrcX8, ExtDstA {
+  def _I8D : CPU6Inst48<(outs), (ins), name, "">, ExtSrcX8, ExtDstA {
     let Inst = {op, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(SIns, DIns);
     let AsmString = name # "\t" # SAsm # "," # DAsm;
   }
-  def _DI8 : CenturionInst48<(outs), (ins), name, "">, ExtSrcA<abs16_t2>,
+  def _DI8 : CPU6Inst48<(outs), (ins), name, "">, ExtSrcA<abs16_t2>,
              ExtDstX8 {
     let Inst = {op, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(SIns, DIns);
     let AsmString = name # "\t" # SAsm # "," # DAsm;
   }
-  def _I8I8 : CenturionInst48<(outs), (ins), name, "">, ExtSrcX8, ExtDstX8 {
+  def _I8I8 : CPU6Inst48<(outs), (ins), name, "">, ExtSrcX8, ExtDstX8 {
     let Inst = {op, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(SIns, DIns);
     let AsmString = name # "\t" # SAsm # "," # DAsm;
   }
-  def _I16R : CenturionInst48<(outs), (ins), name, "">, ExtSrcX16, ExtDstR {
+  def _I16R : CPU6Inst48<(outs), (ins), name, "">, ExtSrcX16, ExtDstR {
     let Inst = {op, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(SIns, DIns);
     let AsmString = name # "\t" # SAsm # "," # DAsm;
   }
-  def _RI16 : CenturionInst48<(outs), (ins), name, "">, ExtSrcR, ExtDstX16 {
+  def _RI16 : CPU6Inst48<(outs), (ins), name, "">, ExtSrcR, ExtDstX16 {
     let Inst = {op, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(SIns, DIns);
     let AsmString = name # "\t" # SAsm # "," # DAsm;
   }
-  def _I16D : CenturionInst56<(outs), (ins), name, "">, ExtSrcX16, ExtDstA {
+  def _I16D : CPU6Inst56<(outs), (ins), name, "">, ExtSrcX16, ExtDstA {
     let Inst = {op, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(SIns, DIns);
     let AsmString = name # "\t" # SAsm # "," # DAsm;
   }
-  def _DI16 : CenturionInst56<(outs), (ins), name, "">, ExtSrcA<abs16_t3>,
+  def _DI16 : CPU6Inst56<(outs), (ins), name, "">, ExtSrcA<abs16_t3>,
               ExtDstX16 {
     let Inst = {op, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(SIns, DIns);
     let AsmString = name # "\t" # SAsm # "," # DAsm;
   }
-  def _I8I16 : CenturionInst56<(outs), (ins), name, "">, ExtSrcX8,
+  def _I8I16 : CPU6Inst56<(outs), (ins), name, "">, ExtSrcX8,
                ExtDstX16 {
     let Inst = {op, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(SIns, DIns);
     let AsmString = name # "\t" # SAsm # "," # DAsm;
   }
-  def _I16I8 : CenturionInst56<(outs), (ins), name, "">, ExtSrcX16,
+  def _I16I8 : CPU6Inst56<(outs), (ins), name, "">, ExtSrcX16,
                ExtDstX8 {
     let Inst = {op, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(SIns, DIns);
@@ -451,25 +432,25 @@ multiclass ExtMem<bits<8> op, bits<4> sel, string name> {
 // A literal source byte into each destination side, for 0x2E and 0x67. The
 // defs are NAME followed by D, R, I8 or I16.
 multiclass ExtLit<bits<8> op, bits<4> sel, string name, DAGOperand lit> {
-  def NAME # "D" : CenturionInst40<(outs), (ins), name, "">, ExtSrcL<lit>,
+  def NAME # "D" : CPU6Inst40<(outs), (ins), name, "">, ExtSrcL<lit>,
                    ExtDstA {
     let Inst = {op, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(SIns, DIns);
     let AsmString = name # "\t" # SAsm # "," # DAsm;
   }
-  def NAME # "R" : CenturionInst32<(outs), (ins), name, "">, ExtSrcL<lit>,
+  def NAME # "R" : CPU6Inst32<(outs), (ins), name, "">, ExtSrcL<lit>,
                    ExtDstR {
     let Inst = {op, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(SIns, DIns);
     let AsmString = name # "\t" # SAsm # "," # DAsm;
   }
-  def NAME # "I8" : CenturionInst40<(outs), (ins), name, "">, ExtSrcL<lit>,
+  def NAME # "I8" : CPU6Inst40<(outs), (ins), name, "">, ExtSrcL<lit>,
                     ExtDstX8 {
     let Inst = {op, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(SIns, DIns);
     let AsmString = name # "\t" # SAsm # "," # DAsm;
   }
-  def NAME # "I16" : CenturionInst48<(outs), (ins), name, "">, ExtSrcL<lit>,
+  def NAME # "I16" : CPU6Inst48<(outs), (ins), name, "">, ExtSrcL<lit>,
                      ExtDstX16 {
     let Inst = {op, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(SIns, DIns);
@@ -481,15 +462,15 @@ multiclass ExtLit<bits<8> op, bits<4> sel, string name, DAGOperand lit> {
 // An instruction that only exists before emission: expandPostRAPseudo or
 // the frame code replaces it with real ones.
 class CPU6Pseudo<dag outs, dag ins, string opstr, string argstr>
-      : CenturionInst<outs, ins, opstr, argstr> {
-    let isPseudo = 1;
-    let isCodeGenOnly = 1;
-    let hasSideEffects = 0;
+      : CPU6Inst<outs, ins, opstr, argstr> {
+  let isPseudo = 1;
+  let isCodeGenOnly = 1;
+  let hasSideEffects = 0;
 }
 
 // A pseudo that CPU6TargetLowering::EmitInstrWithCustomInserter expands
 // into blocks and real instructions right after selection.
 class CPU6CustomPseudo<dag outs, dag ins, string opstr, string argstr>
       : CPU6Pseudo<outs, ins, opstr, argstr> {
-    let usesCustomInserter = 1;
+  let usesCustomInserter = 1;
 }

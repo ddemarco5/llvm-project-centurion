@@ -39,67 +39,67 @@ class Blk47Count {
   dag CountIns = (ins uimm8:$count);
 }
 multiclass Blk47Mem<bits<4> sel, string name> {
-  def _RR : CenturionInst32<(outs), (ins uimm8:$count, GPR:$sreg, GPR:$dreg),
+  def _RR : CPU6Inst32<(outs), (ins uimm8:$count, GPR:$sreg, GPR:$dreg),
                             name, "$count,$sreg,$dreg">, Blk47Count {
     bits<4> sreg;
     bits<4> dreg;
     let Inst = {Op, sel, 0b10, 0b10, count, sreg, dreg};
   }
-  def _RD : CenturionInst48<(outs), (ins), name, "">, Blk47Count, ExtSrcR,
+  def _RD : CPU6Inst48<(outs), (ins), name, "">, Blk47Count, ExtSrcR,
             ExtDstA {
     let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
     let InOperandList = !con(CountIns, SIns, DIns);
     let AsmString = name # "\t$count," # SAsm # "," # DAsm;
   }
-  def _DR : CenturionInst48<(outs), (ins), name, "">, Blk47Count,
+  def _DR : CPU6Inst48<(outs), (ins), name, "">, Blk47Count,
             ExtSrcA<abs16_t1>, ExtDstR {
     let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
     let InOperandList = !con(CountIns, SIns, DIns);
     let AsmString = name # "\t$count," # SAsm # "," # DAsm;
   }
-  def _DD : CenturionInst56<(outs), (ins), name, "">, Blk47Count,
+  def _DD : CPU6Inst56<(outs), (ins), name, "">, Blk47Count,
             ExtSrcA<abs16_t2>, ExtDstA {
     let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
     let InOperandList = !con(CountIns, SIns, DIns);
     let AsmString = name # "\t$count," # SAsm # "," # DAsm;
   }
-  def _I8D : CenturionInst56<(outs), (ins), name, "">, Blk47Count, ExtSrcX8,
+  def _I8D : CPU6Inst56<(outs), (ins), name, "">, Blk47Count, ExtSrcX8,
              ExtDstA {
     let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
     let InOperandList = !con(CountIns, SIns, DIns);
     let AsmString = name # "\t$count," # SAsm # "," # DAsm;
   }
-  def _DI8 : CenturionInst56<(outs), (ins), name, "">, Blk47Count,
+  def _DI8 : CPU6Inst56<(outs), (ins), name, "">, Blk47Count,
              ExtSrcA<abs16_t2>, ExtDstX8 {
     let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
     let InOperandList = !con(CountIns, SIns, DIns);
     let AsmString = name # "\t$count," # SAsm # "," # DAsm;
   }
-  def _I8I8 : CenturionInst56<(outs), (ins), name, "">, Blk47Count, ExtSrcX8,
+  def _I8I8 : CPU6Inst56<(outs), (ins), name, "">, Blk47Count, ExtSrcX8,
               ExtDstX8 {
     let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
     let InOperandList = !con(CountIns, SIns, DIns);
     let AsmString = name # "\t$count," # SAsm # "," # DAsm;
   }
-  def _I8R : CenturionInst48<(outs), (ins), name, "">, Blk47Count, ExtSrcX8,
+  def _I8R : CPU6Inst48<(outs), (ins), name, "">, Blk47Count, ExtSrcX8,
              ExtDstR {
     let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
     let InOperandList = !con(CountIns, SIns, DIns);
     let AsmString = name # "\t$count," # SAsm # "," # DAsm;
   }
-  def _RI8 : CenturionInst48<(outs), (ins), name, "">, Blk47Count, ExtSrcR,
+  def _RI8 : CPU6Inst48<(outs), (ins), name, "">, Blk47Count, ExtSrcR,
              ExtDstX8 {
     let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
     let InOperandList = !con(CountIns, SIns, DIns);
     let AsmString = name # "\t$count," # SAsm # "," # DAsm;
   }
-  def _I16R : CenturionInst56<(outs), (ins), name, "">, Blk47Count,
+  def _I16R : CPU6Inst56<(outs), (ins), name, "">, Blk47Count,
               ExtSrcX16, ExtDstR {
     let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
     let InOperandList = !con(CountIns, SIns, DIns);
     let AsmString = name # "\t$count," # SAsm # "," # DAsm;
   }
-  def _RI16 : CenturionInst56<(outs), (ins), name, "">, Blk47Count, ExtSrcR,
+  def _RI16 : CPU6Inst56<(outs), (ins), name, "">, Blk47Count, ExtSrcR,
               ExtDstX16 {
     let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
     let InOperandList = !con(CountIns, SIns, DIns);
@@ -110,19 +110,19 @@ multiclass Blk47Mem<bits<4> sel, string name> {
 // A literal byte (FIL's fill byte) into a register or an indexed destination.
 // The address destination is FIL itself, below.
 multiclass Blk47Lit<bits<4> sel, string name> {
-  def _R : CenturionInst40<(outs), (ins), name, "">, Blk47Count,
+  def _R : CPU6Inst40<(outs), (ins), name, "">, Blk47Count,
            ExtSrcL<i8imm>, ExtDstR {
     let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
     let InOperandList = !con(CountIns, SIns, DIns);
     let AsmString = name # "\t$count," # SAsm # "," # DAsm;
   }
-  def _I8 : CenturionInst48<(outs), (ins), name, "">, Blk47Count,
+  def _I8 : CPU6Inst48<(outs), (ins), name, "">, Blk47Count,
             ExtSrcL<i8imm>, ExtDstX8 {
     let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
     let InOperandList = !con(CountIns, SIns, DIns);
     let AsmString = name # "\t$count," # SAsm # "," # DAsm;
   }
-  def _I16 : CenturionInst56<(outs), (ins), name, "">, Blk47Count,
+  def _I16 : CPU6Inst56<(outs), (ins), name, "">, Blk47Count,
              ExtSrcL<i8imm>, ExtDstX16 {
     let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
     let InOperandList = !con(CountIns, SIns, DIns);
@@ -132,7 +132,7 @@ multiclass Blk47Lit<bits<4> sel, string name> {
 
 // A literal byte into an address, with count-1: MVF and FIL.
 class Blk47LitD<bits<4> sel, string name>
-      : CenturionInst48<(outs), (ins), name, "">, Blk47Count, ExtSrcL<i8imm>,
+      : CPU6Inst48<(outs), (ins), name, "">, Blk47Count, ExtSrcL<i8imm>,
         ExtDstA {
   let Inst = {Op, sel, SMode, DMode, count, STail, DTail};
   let InOperandList = !con(CountIns, SIns, DIns);

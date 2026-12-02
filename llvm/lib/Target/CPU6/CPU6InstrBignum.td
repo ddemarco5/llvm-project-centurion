@@ -79,13 +79,14 @@
 
 // The prefix shared by every layout: opcode, lengths, selector, modes.
 class BNHead<bits<4> sel, bits<2> sm, bits<2> dm> {
+  bits<8> Op = 0x46;
   bits<4> l;
   bits<4> k;
-  bits<24> Head = {0b01000110, l, k, sel, sm, dm};
+  bits<24> Head = {Op, l, k, sel, sm, dm};
 }
 
 class BN_AA<bits<4> sel, string name>
-      : CenturionInst56<(outs),
+      : CPU6Inst56<(outs),
           (ins uimm4:$l, uimm4:$k, abs16_t2:$src, abs16:$dst),
           name, "$l,$k,(${src}),(${dst})">,
         BNHead<sel, 0, 0> {
@@ -97,7 +98,7 @@ class BN_AA<bits<4> sel, string name>
 }
 
 class BN_AX<bits<4> sel, string name>
-      : CenturionInst56<(outs),
+      : CPU6Inst56<(outs),
           (ins uimm4:$l, uimm4:$k, abs16_t2:$src, GPR:$dbase, simm8:$ddisp),
           name, "$l,$k,(${src}),(${dbase}),$ddisp">,
         BNHead<sel, 0, 1> {
@@ -110,7 +111,7 @@ class BN_AX<bits<4> sel, string name>
 }
 
 class BN_AR<bits<4> sel, string name>
-      : CenturionInst48<(outs),
+      : CPU6Inst48<(outs),
           (ins uimm4:$l, uimm4:$k, abs16_t1:$src, GPR:$dst),
           name, "$l,$k,(${src}),$dst">,
         BNHead<sel, 0, 2> {
@@ -122,7 +123,7 @@ class BN_AR<bits<4> sel, string name>
 }
 
 class BN_XA<bits<4> sel, string name>
-      : CenturionInst56<(outs),
+      : CPU6Inst56<(outs),
           (ins uimm4:$l, uimm4:$k, GPR:$sbase, simm8:$sdisp, abs16:$dst),
           name, "$l,$k,(${sbase}),$sdisp,(${dst})">,
         BNHead<sel, 1, 0> {
@@ -135,7 +136,7 @@ class BN_XA<bits<4> sel, string name>
 }
 
 class BN_XX<bits<4> sel, string name>
-      : CenturionInst56<(outs),
+      : CPU6Inst56<(outs),
           (ins uimm4:$l, uimm4:$k, GPR:$sbase, simm8:$sdisp,
                GPR:$dbase, simm8:$ddisp),
           name, "$l,$k,(${sbase}),$sdisp,(${dbase}),$ddisp">,
@@ -150,7 +151,7 @@ class BN_XX<bits<4> sel, string name>
 }
 
 class BN_XR<bits<4> sel, string name>
-      : CenturionInst48<(outs),
+      : CPU6Inst48<(outs),
           (ins uimm4:$l, uimm4:$k, GPR:$sbase, simm8:$sdisp, GPR:$dst),
           name, "$l,$k,(${sbase}),$sdisp,$dst">,
         BNHead<sel, 1, 2> {
@@ -163,7 +164,7 @@ class BN_XR<bits<4> sel, string name>
 }
 
 class BN_RA<bits<4> sel, string name>
-      : CenturionInst48<(outs),
+      : CPU6Inst48<(outs),
           (ins uimm4:$l, uimm4:$k, GPR:$src, abs16:$dst),
           name, "$l,$k,$src,(${dst})">,
         BNHead<sel, 2, 0> {
@@ -175,7 +176,7 @@ class BN_RA<bits<4> sel, string name>
 }
 
 class BN_RX<bits<4> sel, string name>
-      : CenturionInst48<(outs),
+      : CPU6Inst48<(outs),
           (ins uimm4:$l, uimm4:$k, GPR:$src, GPR:$dbase, simm8:$ddisp),
           name, "$l,$k,$src,(${dbase}),$ddisp">,
         BNHead<sel, 2, 1> {
@@ -188,7 +189,7 @@ class BN_RX<bits<4> sel, string name>
 }
 
 class BN_RR<bits<4> sel, string name>
-      : CenturionInst32<(outs),
+      : CPU6Inst32<(outs),
           (ins uimm4:$l, uimm4:$k, GPR:$src, GPR:$dst),
           name, "$l,$k,$src,$dst">,
         BNHead<sel, 2, 2> {
@@ -272,25 +273,25 @@ class BNLitLen {
 // The lengths byte (source length 0, destination k), the selector and modes,
 // the literal, then the destination.
 multiclass BNLit<bits<4> sel, string name> {
-  def _LitD : CenturionInst48<(outs), (ins), name, "">, BNLitLen,
+  def _LitD : CPU6Inst48<(outs), (ins), name, "">, BNLitLen,
               ExtSrcL<i8imm>, ExtDstA {
     let Inst = {Op, 0b0000, k, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(KIns, SIns, DIns);
     let AsmString = name # "\t$k," # SAsm # "," # DAsm;
   }
-  def _LitI8 : CenturionInst48<(outs), (ins), name, "">, BNLitLen,
+  def _LitI8 : CPU6Inst48<(outs), (ins), name, "">, BNLitLen,
                ExtSrcL<i8imm>, ExtDstX8 {
     let Inst = {Op, 0b0000, k, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(KIns, SIns, DIns);
     let AsmString = name # "\t$k," # SAsm # "," # DAsm;
   }
-  def _LitR : CenturionInst40<(outs), (ins), name, "">, BNLitLen,
+  def _LitR : CPU6Inst40<(outs), (ins), name, "">, BNLitLen,
               ExtSrcL<i8imm>, ExtDstR {
     let Inst = {Op, 0b0000, k, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(KIns, SIns, DIns);
     let AsmString = name # "\t$k," # SAsm # "," # DAsm;
   }
-  def _LitI16 : CenturionInst56<(outs), (ins), name, "">, BNLitLen,
+  def _LitI16 : CPU6Inst56<(outs), (ins), name, "">, BNLitLen,
                 ExtSrcL<i8imm>, ExtDstX16 {
     let Inst = {Op, 0b0000, k, sel, SMode, DMode, STail, DTail};
     let InOperandList = !con(KIns, SIns, DIns);

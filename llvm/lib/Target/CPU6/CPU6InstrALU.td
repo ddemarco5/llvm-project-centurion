@@ -25,51 +25,68 @@
 // and CountIdx32 below) and writes the result back to it. The count is the
 // low nibble plus the opcode's bias: 1 for INR, DCR, SRR, SLR, RRR, RLR.
 // IVR ignores it.
-let Constraints = "$arghnibble = $src", hasSideEffects = 0, mayLoad = 0,
-    mayStore = 0 in
 class SingleReg16<bits<8> opcode, string opstr>
       : SingleArg16HL<opcode, (outs GPR:$arghnibble),
                       (ins GPR:$src, uimm4:$arglnibble),
-                      opstr, "$arghnibble,$arglnibble"> { }
+                      opstr, "$arghnibble,$arglnibble"> {
+  let Constraints = "$arghnibble = $src";
+  let hasSideEffects = 0;
+  let mayLoad = 0;
+  let mayStore = 0;
+}
 
 // CLR has no bias: CLR r,n writes n (0-15), as CLRB does. It also writes
 // all four flags (AOP.CLR), so it cannot be rematerialized: a second copy
 // would clobber flags the first one produced.
-let hasSideEffects = 0, mayLoad = 0, mayStore = 0, isMoveImm = 1,
-    isAsCheapAsAMove = 1 in
 class SingleReg16W<bits<8> opcode, string opstr>
       : SingleArg16HL<opcode, (outs GPR:$arghnibble), (ins uimm4:$arglnibble),
-                      opstr, "$arghnibble,$arglnibble"> { }
+                      opstr, "$arghnibble,$arglnibble"> {
+  let hasSideEffects = 0;
+  let mayLoad = 0;
+  let mayStore = 0;
+  let isMoveImm = 1;
+  let isAsCheapAsAMove = 1;
+}
 
 // Byte operation flavor. webCenREE rcfetchb reads the byte register in the
 // high nibble, adds the opcode's bias to the low nibble (1 for INRB, DCRB,
 // SRRB, SLRB, RRRB, RLRB; 0 for CLRB), and writes the result back to the
 // same register. $src is the register's incoming value.
-let Constraints = "$arghnibble = $src", hasSideEffects = 0, mayLoad = 0,
-    mayStore = 0 in
-class SingleReg16_B<bits<8> opcode, string opstr>
+class SingleReg16B<bits<8> opcode, string opstr>
       : SingleArg16HL<opcode, (outs GPRB:$arghnibble),
                       (ins GPRB:$src, uimm4:$arglnibble),
-                      opstr, "$arghnibble,$arglnibble"> { }
+                      opstr, "$arghnibble,$arglnibble"> {
+  let Constraints = "$arghnibble = $src";
+  let hasSideEffects = 0;
+  let mayLoad = 0;
+  let mayStore = 0;
+}
 
 // CLRB r,n writes n (0-15) into r without reading it: AOP.CLR stores the
 // count field. Same flag write as CLR, so not rematerializable.
-let hasSideEffects = 0, mayLoad = 0, mayStore = 0, isMoveImm = 1,
-    isAsCheapAsAMove = 1 in
-class SingleReg16W_B<bits<8> opcode, string opstr>
+class SingleReg16WB<bits<8> opcode, string opstr>
       : SingleArg16HL<opcode, (outs GPRB:$arghnibble), (ins uimm4:$arglnibble),
-                      opstr, "$arghnibble,$arglnibble"> { }
+                      opstr, "$arghnibble,$arglnibble"> {
+  let hasSideEffects = 0;
+  let mayLoad = 0;
+  let mayStore = 0;
+  let isMoveImm = 1;
+  let isAsCheapAsAMove = 1;
+}
 
-let Constraints = "$arghnibble = $src", hasSideEffects = 0, mayLoad = 0,
-    mayStore = 0 in
-class SingleReg16H_B<bits<8> opcode, string opstr>
+class SingleReg16HB<bits<8> opcode, string opstr>
       : SingleArg16H<opcode, (outs GPRB:$arghnibble), (ins GPRB:$src),
-                     opstr, "$arghnibble"> { }
+                     opstr, "$arghnibble"> {
+  let Constraints = "$arghnibble = $src";
+  let hasSideEffects = 0;
+  let mayLoad = 0;
+  let mayStore = 0;
+}
 
 // A count op on a word register (0x3n) and its byte twin (0x2n).
 multiclass CountOp<bits<4> lo, string name> {
   def NAME : SingleReg16<{0b0011, lo}, name>;
-  def NAME # "B" : SingleReg16_B<{0b0010, lo}, name # "B">;
+  def NAME # "B" : SingleReg16B<{0b0010, lo}, name # "B">;
 }
 
 // CenREE microcode (word forms): INR and DCR set Fault, Minus and Value as
@@ -87,12 +104,12 @@ defm DCR : CountOp<0x1, "DCR">;          // Decrement Register
 // CLR writes Fault and Link as 0 and sets Minus and Value from the result.
 let Defs = FLMV in {
 def CLR : SingleReg16W<0x32, "CLR">;     // Clear Register
-def CLRB: SingleReg16W_B<0x22, "CLRB">;  // Clear Register (Byte mode)
+def CLRB : SingleReg16WB<0x22, "CLRB">;  // Clear Register (Byte mode)
 }
 // NOT only updates Minus and Value (flags_*vm keeps Fault and Link).
 let Defs = MV in {
 def IVR : SingleReg16<0x33, "IVR">;      // Invert Register
-def IVRB: SingleReg16H_B<0x23, "IVRB">;  // Invert Register (Byte mode)
+def IVRB : SingleReg16HB<0x23, "IVRB">;  // Invert Register (Byte mode)
 }
 // Shifts compute a new Fault and Link from the data and write all four bits.
 // They do not read the old flags. SLR shifts left and SRR shifts right
@@ -124,20 +141,24 @@ defm RLR : CountOp<0x7, "RLR">;          // Rotate Register Left
 // The low nibble is the same count field as the register form.
 // A 2-byte def only matches an even register, so it does not swallow these.
 // They read, modify and write the memory word; CLR only writes it.
-let hasSideEffects = 0, mayLoad = 1, mayStore = 1 in
 class CountMem32<bits<8> opcode, string opstr>
       : RRW32<opcode, (outs), (ins abs16:$addr, uimm4:$count), opstr,
               "(${addr}),$count"> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
   bits<16> addr;
   bits<4> count;
   let Hi = 0b0001;
   let Lo = count;
   let Word = addr;
 }
-let hasSideEffects = 0, mayLoad = 1, mayStore = 1 in
 class CountIdx32<bits<8> opcode, string opstr>
       : RRW32<opcode, (outs), (ins GPR:$base, i16imm:$disp, uimm4:$count),
               opstr, "(${base}),$disp,$count"> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
   bits<4> base;
   bits<16> disp;
   bits<4> count;
@@ -196,12 +217,13 @@ multiclass AccUnary<bits<4> lo, string name, Instruction wordOp,
 }
 defm INA : AccUnary<0x8, "INA", INR, INRB, FLMV>;  // Increment Accumulator by 1
 defm DCA : AccUnary<0x9, "DCA", DCR, DCRB, FLMV>;  // Decrement Accumulator by 1
-defm CLA : AccUnary<0xA, "CLA", CLR, CLRB, FLMV, /*reads=*/0>; // Clear Accumulator
+// Clear Accumulator
+defm CLA : AccUnary<0xA, "CLA", CLR, CLRB, FLMV, /*reads=*/0>;
 // IVRB has no count field.
 let Uses = [rA], Defs = [rA, rM, rV], hasSideEffects = 0 in
 def IVA : OneByteOp<0x3B, "IVA">;        // Invert Accumulator
 let Uses = [rAL], Defs = [rAL, rM, rV], hasSideEffects = 0 in
-def IVAB: OneByteOp<0x2B, "IVAB">;       // Invert Accumulator (Byte mode)
+def IVAB : OneByteOp<0x2B, "IVAB">;      // Invert Accumulator (Byte mode)
 let isCompressOnly = true in {
 def : CompressPat<(IVR rA, 0), (IVA)>;
 def : CompressPat<(IVRB rAL), (IVAB)>;
@@ -237,32 +259,38 @@ class DoubleReg16<bits<8> opcode, string opstr>
                      opstr, "$arghnibble,$arglnibble"> { }
 // Word ALU ops read the destination too, with the same operand order as the
 // byte forms: SUB src,dst is dst = src - dst.
-let Constraints = "$arglnibble = $base", hasSideEffects = 0,
-    mayLoad = 0, mayStore = 0 in
 class DoubleReg16RMW<bits<8> opcode, string opstr>
       : SingleArg16HL<opcode, (outs GPR:$arglnibble),
                       (ins GPR:$arghnibble, GPR:$base),
-                      opstr, "$arghnibble,$arglnibble"> { }
+                      opstr, "$arghnibble,$arglnibble"> {
+  let Constraints = "$arglnibble = $base";
+  let hasSideEffects = 0;
+  let mayLoad = 0;
+  let mayStore = 0;
+}
 // Byte operation flavor. webCenREE rrfetchb reads both nibbles as byte
 // register numbers (AL is 1, BU is 2); the byte form has no literal or
 // indexed modes, so odd nibbles are registers here.
-class DoubleReg16_B<bits<8> opcode,  string opstr>
-      : SingleArg16HL<opcode, (outs GPRB: $arglnibble), (ins GPRB: $arghnibble),
+class DoubleReg16B<bits<8> opcode, string opstr>
+      : SingleArg16HL<opcode, (outs GPRB:$arglnibble), (ins GPRB:$arghnibble),
                      opstr, "$arghnibble,$arglnibble"> { }
 // Byte ALU ops read the destination as well as writing it: dst = dst op src,
 // except SUBB, which is dst = src - dst (flags_a8vmfl(src, dst, 1)). $base is
 // the incoming value of the destination register.
-let Constraints = "$arglnibble = $base", hasSideEffects = 0,
-    mayLoad = 0, mayStore = 0 in
-class DoubleReg16_BRMW<bits<8> opcode, string opstr>
+class DoubleReg16BRMW<bits<8> opcode, string opstr>
       : SingleArg16HL<opcode, (outs GPRB:$arglnibble),
                       (ins GPRB:$arghnibble, GPRB:$base),
-                      opstr, "$arghnibble,$arglnibble"> { }
+                      opstr, "$arghnibble,$arglnibble"> {
+  let Constraints = "$arglnibble = $base";
+  let hasSideEffects = 0;
+  let mayLoad = 0;
+  let mayStore = 0;
+}
 
 // A word ALU op (0x5n) and its byte twin (0x4n).
 multiclass AluOp<bits<4> lo, string name> {
   def NAME : DoubleReg16RMW<{0b0101, lo}, name>;
-  def NAME # "B" : DoubleReg16_BRMW<{0b0100, lo}, name # "B">;
+  def NAME # "B" : DoubleReg16BRMW<{0b0100, lo}, name # "B">;
 }
 
 // The two-address pass may swap source and destination of all but SUB to
@@ -289,11 +317,14 @@ defm ORE : AluOp<0x4, "ORE">;            // OR Exclusive
 // encodings do not alias. The literal forms write the same flags as the
 // register forms.
 // DstRC narrows the destination for MULimmLo and DIVimmLo.
-let hasSideEffects = 0, mayLoad = 0, mayStore = 0, Defs = FLMV in
 class DoubleRegImm32<bits<8> opcode, string opstr,
                      RegisterClass DstRC = GPR>
       : RRW32<opcode, (outs DstRC:$dst), (ins GPR:$src, abs16:$imm), opstr,
               "$src,$dst,$imm"> {
+  let hasSideEffects = 0;
+  let mayLoad = 0;
+  let mayStore = 0;
+  let Defs = FLMV;
   bits<4> src;
   bits<4> dst;
   bits<16> imm;
@@ -320,7 +351,7 @@ def OREimm : DoubleRegImm32<0x54, "ORE">;
 let hasSideEffects = 0, mayLoad = 0, mayStore = 0, Defs = MV in
 def XFR : DoubleReg16<0x55, "XFR">;     // Transfer
 let hasSideEffects = 0, mayLoad = 0, mayStore = 0, Defs = MV in
-def XFRB: DoubleReg16_B<0x45, "XFRB">;  // Transfer (Byte mode)
+def XFRB : DoubleReg16B<0x45, "XFRB">;  // Transfer (Byte mode)
 
 // XFR literal ignores the source register. Phire writes the destination
 // into both nibbles and sets the source nibble's low bit: `55 98 f2 00`
@@ -403,9 +434,9 @@ def XFRabs : RRW32<0x55, (outs GPR:$dst), (ins abs16:$addr), "XFR",
 // three-address, like ADDimm: dst = src / imm. MULlo, MULAB, MULB, DIVB and
 // the Lo literal forms are in CPU6InstrCompiler.td.
 let Defs = FLMV, isCommutable = 1 in
-def MUL: DoubleReg16RMW<0x77, "MUL">;
+def MUL : DoubleReg16RMW<0x77, "MUL">;
 let Defs = FLMV in
-def DIV: DoubleReg16RMW<0x78, "DIV">;
+def DIV : DoubleReg16RMW<0x78, "DIV">;
 def MULimm : DoubleRegImm32<0x77, "MUL">;
 def DIVimm : DoubleRegImm32<0x78, "DIV">;
 // Odd/odd is indexed, not another imm16. load7 `78 93 00 1c` is

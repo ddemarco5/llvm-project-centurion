@@ -26,7 +26,7 @@
 // CPU6InstrInfo::analyzeBranch leaves them in place when it rewrites the
 // branches after them.
 class Test16<bits<8> op, RegisterClass RC, string opstr>
-    : CenturionInst16<(outs), (ins RC:$r), opstr, "$r,$r"> {
+      : CPU6Inst16<(outs), (ins RC:$r), opstr, "$r,$r"> {
   bits<4> r;
   let Inst{15-8} = op;
   let Inst{7-4} = r;
@@ -35,7 +35,7 @@ class Test16<bits<8> op, RegisterClass RC, string opstr>
 let isCodeGenOnly = 1, isTerminator = 1, isCompare = 1 in {
 let Defs = FLMV in {
 def CMP : DoubleReg16RMW<0x51, "SUB">;
-def CMPB : DoubleReg16_BRMW<0x41, "SUBB">;
+def CMPB : DoubleReg16BRMW<0x41, "SUBB">;
 }
 def CMPimm : DoubleRegImm32<0x51, "SUB">;
 let hasSideEffects = 0, mayLoad = 0, mayStore = 0, Defs = MV in {
@@ -97,7 +97,7 @@ def MULlo : SingleArg16HL<0x77, (outs MulLo:$arglnibble),
 // before either is written.
 let Uses = [rA], Defs = [rA, rB, rF, rL, rM, rV], isCodeGenOnly = 1,
     hasSideEffects = 0, mayLoad = 0, mayStore = 0 in
-def MULAB : CenturionInst16<(outs), (ins GPR:$src), "MUL", "$src,A"> {
+def MULAB : CPU6Inst16<(outs), (ins GPR:$src), "MUL", "$src,A"> {
   bits<4> src;
   let Inst{15-8} = 0x77;
   let Inst{7-4} = src;
@@ -107,7 +107,7 @@ def MULAB : CenturionInst16<(outs), (ins GPR:$src), "MUL", "$src,A"> {
 // half and A is left alone. B is read as the other factor.
 let Uses = [rB], Defs = [rB, rF, rL, rM, rV], isCodeGenOnly = 1,
     hasSideEffects = 0, mayLoad = 0, mayStore = 0 in
-def MULB : CenturionInst16<(outs), (ins GPR:$src), "MUL", "$src,B"> {
+def MULB : CPU6Inst16<(outs), (ins GPR:$src), "MUL", "$src,B"> {
   bits<4> src;
   let Inst{15-8} = 0x77;
   let Inst{7-4} = src;
@@ -117,7 +117,7 @@ def MULB : CenturionInst16<(outs), (ins GPR:$src), "MUL", "$src,B"> {
 // quotient and A is left alone. B is read as the dividend.
 let Uses = [rB], Defs = [rB, rF, rL, rM, rV], isCodeGenOnly = 1,
     hasSideEffects = 0, mayLoad = 0, mayStore = 0 in
-def DIVB : CenturionInst16<(outs), (ins GPR:$src), "DIV", "$src,B"> {
+def DIVB : CPU6Inst16<(outs), (ins GPR:$src), "DIV", "$src,B"> {
   bits<4> src;
   let Inst{15-8} = 0x78;
   let Inst{7-4} = src;
@@ -249,15 +249,18 @@ multiclass AccMemory<int ldBase, int stBase, RegisterClass RC> {
   let isCodeGenOnly = 1, hasSideEffects = 0, Defs = MV in {
     let mayLoad = 1, mayStore = 0 in {
       def "LD"#NAME#"fi" : MemIdx24<!add(ldBase, 5), 0x8, (outs RC:$dst),
-                               (ins GPR:$r, i16imm:$arg), "LD"#NAME, "(${r}),$arg">;
+                                    (ins GPR:$r, i16imm:$arg), "LD"#NAME,
+                                    "(${r}),$arg">;
       def "LD"#NAME#"abs" : MemOp24<!add(ldBase, 1), (outs RC:$dst),
                                     (ins abs16:$arg), "LD"#NAME, "(${arg})">;
     }
     let mayLoad = 0, mayStore = 1 in {
       def "ST"#NAME#"fi" : MemIdx24<!add(stBase, 5), 0x8, (outs),
-                               (ins RC:$src, GPR:$r, i16imm:$arg), "ST"#NAME, "(${r}),$arg">;
+                                    (ins RC:$src, GPR:$r, i16imm:$arg),
+                                    "ST"#NAME, "(${r}),$arg">;
       def "ST"#NAME#"abs" : MemOp24<!add(stBase, 1), (outs),
-                                    (ins RC:$src, abs16:$arg), "ST"#NAME, "(${arg})">;
+                                    (ins RC:$src, abs16:$arg), "ST"#NAME,
+                                    "(${arg})">;
     }
   }
 }
@@ -443,16 +446,16 @@ def : Pat<(CPU6memcmploop GPR:$lhs, GPR:$rhs, GPR:$n, timm:$kind),
 // short branch that jumps over this call measures it.
 let isReturn = 1, isTerminator = 1, isBarrier = 1, isCodeGenOnly = 1,
     isPseudo = 1, hasSideEffects = 1, mayLoad = 0, mayStore = 0, Size = 3 in
-def TAILJMP : CenturionInst<(outs), (ins abs16:$dst), "JMP", "(${dst})">,
+def TAILJMP : CPU6Inst<(outs), (ins abs16:$dst), "JMP", "(${dst})">,
               PseudoInstExpansion<(JMP_1 abs16:$dst)>;
 
 // CALLSEQ_START/END. The outgoing area is reserved in the prologue, so
 // CPU6FrameLowering::eliminateCallFramePseudoInstr deletes these.
 let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1, mayLoad = 0,
     mayStore = 0, Uses = [rS], Defs = [rS] in {
-def ADJCALLSTACKDOWN : CenturionInst<(outs), (ins i16imm:$amt1, i16imm:$amt2),
+def ADJCALLSTACKDOWN : CPU6Inst<(outs), (ins i16imm:$amt1, i16imm:$amt2),
                                     "#ADJCALLSTACKDOWN", "$amt1, $amt2">;
-def ADJCALLSTACKUP   : CenturionInst<(outs), (ins i16imm:$amt1, i16imm:$amt2),
+def ADJCALLSTACKUP   : CPU6Inst<(outs), (ins i16imm:$amt1, i16imm:$amt2),
                                     "#ADJCALLSTACKUP", "$amt1, $amt2">;
 }
 
@@ -488,11 +491,11 @@ class CPU6FrameAccess<Instruction inst, bit disp16, Instruction wide,
   bit IsStore = isStore;
 }
 class FrameWord<Instruction I, bit L = 0, bit S = 0>
-    : CPU6FrameAccess<I, 1, I, 0, L, S>;
+      : CPU6FrameAccess<I, 1, I, 0, L, S>;
 class FrameNarrow<Instruction I, Instruction W, bit L = 0, bit S = 0>
-    : CPU6FrameAccess<I, 0, W, 0, L, S>;
+      : CPU6FrameAccess<I, 0, W, 0, L, S>;
 class FrameByte<Instruction I, bit L = 0, bit S = 0>
-    : CPU6FrameAccess<I, 0, I, 1, L, S>;
+      : CPU6FrameAccess<I, 0, I, 1, L, S>;
 
 def : FrameWord<XFRidx, /*Load*/ 1>;
 def : FrameWord<STRidx, 0, /*Store*/ 1>;
