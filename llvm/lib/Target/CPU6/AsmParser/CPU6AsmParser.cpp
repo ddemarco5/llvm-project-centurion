@@ -53,6 +53,8 @@ class CPU6AsmParser : public MCTargetAsmParser {
   ParseStatus parseImmediate(OperandVector &Operands);
   ParseStatus parseRegister(OperandVector &Operands);
   ParseStatus parseRegOrImm(OperandVector &Operands);
+  ParseStatus parseInner(OperandVector &Operands);
+  ParseStatus parseClose(OperandVector &Operands, StringRef Parens);
   ParseStatus parseDirect(OperandVector &Operands);
   ParseStatus parseIndirect(OperandVector &Operands);
   ParseStatus parsePCOffset(OperandVector &Operands);
@@ -356,20 +358,11 @@ ParseStatus CPU6AsmParser::tryParseRegister(MCRegister &RegNo, SMLoc &StartLoc,
 }
 
 ParseStatus CPU6AsmParser::parseRegister(OperandVector &Operands) {
-  SMLoc S = getLoc();
-  SMLoc E = SMLoc::getFromPointer(S.getPointer() - 1);
-
-  switch (getLexer().getKind()) {
-  default:
+  MCRegister Reg;
+  SMLoc S, E;
+  if (!tryParseRegister(Reg, S, E).isSuccess())
     return ParseStatus::NoMatch;
-  case AsmToken::Identifier:
-    StringRef Name = getLexer().getTok().getIdentifier();
-    unsigned RegNo = MatchRegisterName(Name);
-    if (RegNo == 0)
-      return ParseStatus::NoMatch;
-    getLexer().Lex();
-    Operands.push_back(CPU6Operand::createReg(RegNo, S, E));
-  }
+  Operands.push_back(CPU6Operand::createReg(Reg.id(), S, E));
   return ParseStatus::Success;
 }
 
@@ -401,189 +394,112 @@ ParseStatus CPU6AsmParser::parseImmediate(OperandVector &Operands) {
   return ParseStatus::Success;
 }
 
-// helper for our indirect/direct parsing functions
 ParseStatus CPU6AsmParser::parseRegOrImm(OperandVector &Operands) {
-
-  // Attempt to parse token as a register
-  if (parseRegister(Operands).isSuccess())
-    return ParseStatus::Success;
-
-  // Attempt to parse token as an immediate
-  if (parseImmediate(Operands).isSuccess())
-    return ParseStatus::Success;
-
-  return ParseStatus::NoMatch;
+  ParseStatus R = parseRegister(Operands);
+  if (!R.isNoMatch())
+    return R;
+  return parseImmediate(Operands);
 }
 
-// Parse a direct operand, e.g. (something)
+// What sits inside an operand's parentheses: a register or an expression.
+ParseStatus CPU6AsmParser::parseInner(OperandVector &Operands) {
+  ParseStatus R = parseRegOrImm(Operands);
+  if (R.isNoMatch())
+    return Error(getLoc(), "expected a register or an expression");
+  return R;
+}
+
+// The ")" or "))" that closes an operand, as one token for the matcher.
+ParseStatus CPU6AsmParser::parseClose(OperandVector &Operands,
+                                      StringRef Parens) {
+  SMLoc Loc = getLoc();
+  for (size_t I = 0; I != Parens.size(); ++I) {
+    if (getLexer().isNot(AsmToken::RParen))
+      return Error(getLoc(), "expected ')'");
+    getParser().Lex();
+  }
+  Operands.push_back(CPU6Operand::createToken(Parens, Loc));
+  return ParseStatus::Success;
+}
+
+// (x): a register or an expression in one pair of parentheses.
 ParseStatus CPU6AsmParser::parseDirect(OperandVector &Operands) {
-
-  ParseStatus result = ParseStatus::Failure;
-
-  // only proceed if we have a left paren and something else
-  if ((getLexer().getKind() == AsmToken::LParen) &&
-      (getLexer().peekTok().getKind() != AsmToken::LParen)) {
-
-    Operands.push_back(CPU6Operand::createToken("(", getLoc()));
-    getParser().Lex(); // Eat '('
-
-    result = parseRegOrImm(Operands);
-
-    Operands.push_back(CPU6Operand::createToken(")", getLoc()));
-    getParser().Lex(); // Eat ')'
-  }
-
-  return result;
+  if (getLexer().isNot(AsmToken::LParen) ||
+      getLexer().peekTok().is(AsmToken::LParen))
+    return ParseStatus::NoMatch;
+  Operands.push_back(CPU6Operand::createToken("(", getLoc()));
+  getParser().Lex(); // '('
+  if (ParseStatus R = parseInner(Operands); !R.isSuccess())
+    return R;
+  return parseClose(Operands, ")");
 }
-// Parse an indirect operand, e.g. ((something)) or ((PC),disp).
-// Syntactically this is a direct operand nested in another direct.
+
+// ((x)) or ((x),disp): a direct operand nested in another pair.
 ParseStatus CPU6AsmParser::parseIndirect(OperandVector &Operands) {
-
-  ParseStatus result = ParseStatus::Failure;
-
-  bool is_one_arg = true;
-
-  // only proceed if we have two left parens
-  if ((getLexer().getKind() == AsmToken::LParen) &&
-      (getLexer().peekTok().getKind() == AsmToken::LParen)) {
-
-    Operands.push_back(CPU6Operand::createToken("((", getLoc()));
-    getParser().Lex(); // Eat '('
-    getParser().Lex(); // Eat '('
-
-    result = parseRegOrImm(Operands);
-
-    // There are two possibilities here, a )) to end our indirect statement,
-    // or ',i8imm)', we need to check and parse accordingly
-
-    if (getLexer().getTok().is(AsmToken::RParen) &&
-        getLexer().peekTok().is(AsmToken::Comma)) {
-      is_one_arg = false;
-      if (getLexer().peekTok().isNot(AsmToken::RParen)) {
-        Operands.push_back(CPU6Operand::createToken(")", getLoc()));
-        // If we don't see another paren, we have another arg, it will always be
-        // an immediate
-        getLexer().Lex(); // eat what is most likely a ','
-        getLexer().Lex(); // do it again so the lexer is sitting on the
-                          // immediate to be parsed
-        result = parseImmediate(Operands);
-        if (!result.isSuccess()) // non-success is a parse failure
-          return result;
-      }
-    }
-
-    if (is_one_arg) {
-      Operands.push_back(CPU6Operand::createToken("))", getLoc()));
-      getParser().Lex(); // Eat ')'
-      getParser().Lex(); // Eat ')'
-    } else {
-      Operands.push_back(CPU6Operand::createToken(")", getLoc()));
-      getParser().Lex(); // Eat ')'
-    }
-  }
-  return result;
+  if (getLexer().isNot(AsmToken::LParen) ||
+      getLexer().peekTok().isNot(AsmToken::LParen))
+    return ParseStatus::NoMatch;
+  Operands.push_back(CPU6Operand::createToken("((", getLoc()));
+  getParser().Lex(); // '('
+  getParser().Lex(); // '('
+  if (ParseStatus R = parseInner(Operands); !R.isSuccess())
+    return R;
+  if (getLexer().isNot(AsmToken::RParen) ||
+      getLexer().peekTok().isNot(AsmToken::Comma))
+    return parseClose(Operands, "))");
+  if (ParseStatus R = parseClose(Operands, ")"); !R.isSuccess())
+    return R;
+  getParser().Lex(); // ','
+  ParseStatus R = parseImmediate(Operands);
+  if (R.isNoMatch())
+    return Error(getLoc(), "expected a displacement");
+  if (!R.isSuccess())
+    return R;
+  return parseClose(Operands, ")");
 }
 
+// (PC),disp or ((PC),disp): a PC-relative operand. The displacement is the
+// last operand of the instruction.
 ParseStatus CPU6AsmParser::parsePCOffset(OperandVector &Operands) {
-  // The argument of a PC-relative operand, in both (PC),$arg and
-  // ((PC),$arg).
   SMLoc Start = getLoc();
-  bool OuterParens = false;
-
-  // If we aren't at a left paren this isn't right
   if (getLexer().isNot(AsmToken::LParen))
     return ParseStatus::NoMatch;
-
-  // Handle the case where we're wrapped in a second pair of parens
-  if (getLexer().peekTok().is(AsmToken::LParen))
-    OuterParens = true;
-
-  // paren, P, C, paren, plus
-  AsmToken::TokenKind Match[] = {AsmToken::LParen, AsmToken::Identifier,
-                                 AsmToken::RParen, AsmToken::Comma};
   AsmToken Buf[4];
-  size_t ReadCount = getLexer().peekTokens(Buf);
-
-  // If we didn't read 3 tokens, or our read tokens don't match what we expect
-  if (ReadCount != 4)
+  ArrayRef<AsmToken> Next(Buf, getLexer().peekTokens(Buf));
+  bool Outer = !Next.empty() && Next.front().is(AsmToken::LParen);
+  Next = Next.drop_front(Outer);
+  if (Next.size() < 3 || Next[0].isNot(AsmToken::Identifier) ||
+      Next[0].getString() != "PC" || Next[1].isNot(AsmToken::RParen) ||
+      Next[2].isNot(AsmToken::Comma))
     return ParseStatus::NoMatch;
-
-  // Check to make sure the peeked tokens match what we want
-  // if we detected a double left paren, check it against Match, otherwise, skip
-  // it
-  int p = 1;
-  int loop = 3;
-  if (OuterParens) {
-    p--;
-    loop++;
-  }
-  for (int i = 0; i < loop; i++) {
-    if (Buf[i].isNot(Match[i + p]))
-      return ParseStatus::NoMatch;
-  }
-
-  // Verify the identifiers are 'P' and 'C'
-  if (Buf[0 + OuterParens].getString().compare(llvm::StringRef("PC")) != 0)
-    return ParseStatus::NoMatch;
-  // If we succeeded, we're confident this is where we're meant to be, so we can
-  // lex our way through the expression to extract our arg
-  // need a +1 because we'll need to be ON the right token to parse, not have it
-  // next
-  if (!OuterParens)
-    ReadCount--;
-  while (ReadCount + 1) {
+  // '(', the outer '(', PC, ')' and ','.
+  for (unsigned I = 0, N = 4 + Outer; I != N; ++I)
     getLexer().Lex();
-    ReadCount--;
-  }
-  // And emit our token for the matcher
-  StringRef tokenstr = "(PC)";
-  if (OuterParens)
-    tokenstr = "((PC)";
-  Operands.push_back(CPU6Operand::createToken(tokenstr, Start));
+  Operands.push_back(
+      CPU6Operand::createToken(Outer ? "((PC)" : "(PC)", Start));
 
-  // parse our operand, this will also eat our right paren
-  ParseStatus result = parseRegOrImm(Operands);
-
-  // Handle the case where we're wrapped in a second pair of parens
-  if (getLexer().getTok().is(AsmToken::RParen) && OuterParens) {
-    Operands.push_back(CPU6Operand::createToken(")", getLoc()));
-    getLexer().Lex(); // Eat ')'
-  }
-
-  if (getLexer().getTok().isNot(AsmToken::EndOfStatement))
-    return ParseStatus::Failure;
-
-  // If we got this far, we're good
-  return result;
+  if (ParseStatus R = parseInner(Operands); !R.isSuccess())
+    return R;
+  if (Outer)
+    if (ParseStatus R = parseClose(Operands, ")"); !R.isSuccess())
+      return R;
+  if (getLexer().isNot(AsmToken::EndOfStatement))
+    return Error(getLoc(), "unexpected token, expected end of line");
+  return ParseStatus::Success;
 }
 
-/// Looks at a token type and creates the relevant operand from this
-/// information, adding to Operands. If operand was parsed, returns false, else
-/// true.
+// One operand, in any of its forms. A form that does not match leaves the
+// lexer where it was. A Failure has already reported its error.
 bool CPU6AsmParser::parseOperand(OperandVector &Operands) {
-  // If we try to parse operands in this fashion, make sure that each function
-  // will exit WITHOUT advancing the parser with Lex() or parsing functions,
-  // otherwise subsequent checks will not begin where indended and behavior will
-  // collapse
-
-  if (parseRegOrImm(Operands).isSuccess())
-    return false;
-
-  // Try a PC offset format
-  if (parsePCOffset(Operands).isSuccess())
-    return false;
-
-  // Try an indirect
-  if (parseIndirect(Operands).isSuccess())
-    return false;
-
-  // Try a direct
-  if (parseDirect(Operands).isSuccess())
-    return false;
-
-  // We've exhausted our options, declare defeat
-  Error(getLoc(), "unknown operand");
-  return true;
+  using ParseFn = ParseStatus (CPU6AsmParser::*)(OperandVector &);
+  for (ParseFn Parse :
+       {&CPU6AsmParser::parseRegOrImm, &CPU6AsmParser::parsePCOffset,
+        &CPU6AsmParser::parseIndirect, &CPU6AsmParser::parseDirect}) {
+    ParseStatus R = (this->*Parse)(Operands);
+    if (!R.isNoMatch())
+      return R.isFailure();
+  }
+  return Error(getLoc(), "unknown operand");
 }
 
 // full instruction parsing logic

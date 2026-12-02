@@ -49,9 +49,7 @@ static MCRegisterInfo *createCPU6MCRegisterInfo(const Triple &TT) {
   return X;
 }
 
-// CPU6Devices.td names the only processor "CPU6". Clang and llc also accept
-// "cpu6", and an empty CPU is that default.
-static StringRef getCPU6ProcessorName(StringRef CPU) {
+StringRef llvm::getCPU6ProcessorName(StringRef CPU) {
   if (CPU.empty() || CPU.equals_insensitive("cpu6"))
     return "CPU6";
   return CPU;

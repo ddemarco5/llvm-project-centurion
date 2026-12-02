@@ -30,6 +30,16 @@ void CPU6MCInstLower::lowerInstruction(const MachineInstr *MI,
   }
 }
 
+// Sym, plus the operand's offset when it has one. A basic block has none.
+MCOperand CPU6MCInstLower::lowerSymbolOperand(const MachineOperand &MO,
+                                              MCSymbol *Sym) const {
+  const MCExpr *Expr = MCSymbolRefExpr::create(Sym, Ctx);
+  if (!MO.isMBB() && MO.getOffset())
+    Expr = MCBinaryExpr::createAdd(
+        Expr, MCConstantExpr::create(MO.getOffset(), Ctx), Ctx);
+  return MCOperand::createExpr(Expr);
+}
+
 bool CPU6MCInstLower::lowerOperand(const MachineOperand &MO,
                                    MCOperand &MCOp) const {
   if (MO.isReg()) {
@@ -43,25 +53,15 @@ bool CPU6MCInstLower::lowerOperand(const MachineOperand &MO,
   } else if (MO.isGlobal()) {
     // JSR (foo). The address word is fixup_cpu6_abs_16. The text
     // printer emits the symbol either way.
-    const MCExpr *Expr =
-        MCSymbolRefExpr::create(Printer.getSymbol(MO.getGlobal()), Ctx);
-    if (MO.getOffset())
-      Expr = MCBinaryExpr::createAdd(
-          Expr, MCConstantExpr::create(MO.getOffset(), Ctx), Ctx);
-    MCOp = MCOperand::createExpr(Expr);
+    MCOp = lowerSymbolOperand(MO, Printer.getSymbol(MO.getGlobal()));
   } else if (MO.isSymbol()) {
-    MCOp = MCOperand::createExpr(MCSymbolRefExpr::create(
-        Ctx.getOrCreateSymbol(MO.getSymbolName()), Ctx));
+    MCOp = lowerSymbolOperand(
+        MO, Printer.GetExternalSymbolSymbol(MO.getSymbolName()));
   } else if (MO.isMBB()) {
-    MCOp = MCOperand::createExpr(
-        MCSymbolRefExpr::create(MO.getMBB()->getSymbol(), Ctx));
+    MCOp = lowerSymbolOperand(MO, MO.getMBB()->getSymbol());
   } else if (MO.isBlockAddress()) {
-    const MCExpr *Expr = MCSymbolRefExpr::create(
-        Printer.GetBlockAddressSymbol(MO.getBlockAddress()), Ctx);
-    if (MO.getOffset())
-      Expr = MCBinaryExpr::createAdd(
-          Expr, MCConstantExpr::create(MO.getOffset(), Ctx), Ctx);
-    MCOp = MCOperand::createExpr(Expr);
+    MCOp = lowerSymbolOperand(
+        MO, Printer.GetBlockAddressSymbol(MO.getBlockAddress()));
   } else if (MO.isRegMask()) {
     return false;
   } else {

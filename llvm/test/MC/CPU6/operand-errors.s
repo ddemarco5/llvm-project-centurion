@@ -18,3 +18,18 @@ CPFR (A),(-32769),B
 STK X,16
 # CHECK: :[[@LINE+1]]:4: error: branch target out of range for an 8-bit displacement
 BZ 200
+
+# Every parenthesized operand form has to close. Each line gives one error.
+# CHECK: :[[@LINE+1]]:11: error: expected ')'
+LDA (48879
+# CHECK: :[[@LINE+1]]:11: error: expected ')'
+LDA (48879]
+# CHECK: :[[@LINE+1]]:9: error: expected ')'
+LDA ((X)
+# CHECK: :[[@LINE+1]]:11: error: expected ')'
+LDA ((X),5
+# CHECK: :[[@LINE+1]]:14: error: expected ')'
+LDA ((PC),205
+# CHECK: :[[@LINE+1]]:13: error: unexpected token, expected end of line
+LDA (PC),205)
+# CHECK-NOT: error:

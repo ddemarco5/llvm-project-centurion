@@ -13,6 +13,7 @@
 #ifndef LLVM_LIB_TARGET_CPU6_MCTARGETDESC_CPU6MCTARGETDESC_H
 #define LLVM_LIB_TARGET_CPU6_MCTARGETDESC_CPU6MCTARGETDESC_H
 
+#include "llvm/ADT/StringRef.h"
 #include "llvm/MC/MCTargetOptions.h"
 #include "llvm/Support/DataTypes.h"
 #include <memory>
@@ -34,6 +35,11 @@ MCAsmBackend *createCPU6AsmBackend(const Target &T, const MCSubtargetInfo &STI,
                                    const MCTargetOptions &Options);
 
 std::unique_ptr<MCObjectTargetWriter> createCPU6ELFObjectWriter(uint8_t OSABI);
+
+// The only processor in CPU6Devices.td is "CPU6". An empty CPU, and the
+// "cpu6" spelling Clang and llc accept, both mean that processor. The
+// subtarget constructors look the name up, so they have to see "CPU6".
+StringRef getCPU6ProcessorName(StringRef CPU);
 } // namespace llvm
 
 // Defines symbolic names for CPU6 registers.

@@ -19,15 +19,6 @@
 
 using namespace llvm;
 
-// The only processor in CPU6Devices.td is "CPU6". An empty -mcpu, and the
-// "cpu6" spelling Clang accepts, both mean that processor. The base
-// constructor looks the name up before this runs, so it has to see "CPU6".
-static StringRef getCPU6ProcessorName(StringRef CPU) {
-  if (CPU.empty() || CPU.equals_insensitive("cpu6"))
-    return "CPU6";
-  return CPU;
-}
-
 CPU6Subtarget &CPU6Subtarget::initializeSubtargetDependencies(StringRef CPU,
                                                               StringRef FS) {
   StringRef CPUName = getCPU6ProcessorName(CPU);

@@ -23,7 +23,6 @@
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/MathExtras.h"
-#include <map>
 
 using namespace llvm;
 using namespace llvm::MCD;
@@ -57,91 +56,41 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeCPU6Disassembler() {
                                          createCPU6Disassembler);
 }
 
+// The register field: even numbers are the word registers, and within the
+// byte registers an even number is the high byte and the odd number after it
+// the low byte of the same word.
+static const MCPhysReg WordRegs[] = {CPU6::rA, CPU6::rB, CPU6::rX, CPU6::rY,
+                                     CPU6::rZ, CPU6::rS, CPU6::rC, CPU6::rP};
+static const MCPhysReg ByteRegs[] = {
+    CPU6::rAU, CPU6::rAL, CPU6::rBU, CPU6::rBL, CPU6::rXU, CPU6::rXL,
+    CPU6::rYU, CPU6::rYL, CPU6::rZU, CPU6::rZL, CPU6::rSU, CPU6::rSL,
+    CPU6::rCU, CPU6::rCL, CPU6::rPU, CPU6::rPL};
+
 static DecodeStatus DecodeGPRRegisterClass(MCInst &Inst, uint64_t RegNo,
                                            uint64_t Address,
                                            const MCDisassembler *Decoder) {
-
-  // our main registers only go up to index 14
-  if (RegNo > 14) {
+  if (RegNo > 14 || RegNo % 2)
     return MCDisassembler::Fail;
-  }
-
-  // Our main register index should NEVER be an odd number
-  if (RegNo % 2) {
-    return MCDisassembler::Fail;
-  }
-
-  std::map<uint64_t, uint16_t> regtable;
-  regtable[0] = CPU6::rA;
-  regtable[2] = CPU6::rB;
-  regtable[4] = CPU6::rX;
-  regtable[6] = CPU6::rY;
-  regtable[8] = CPU6::rZ;
-  regtable[10] = CPU6::rS;
-  regtable[12] = CPU6::rC;
-  regtable[14] = CPU6::rP;
-  LLVM_DEBUG(dbgs() << "DecodeGPR " << RegNo << "\n");
-  Inst.addOperand(MCOperand::createReg(regtable[RegNo]));
+  Inst.addOperand(MCOperand::createReg(WordRegs[RegNo / 2]));
   return MCDisassembler::Success;
 }
 
+// GPRlo: the low bytes only, the odd numbers.
 static DecodeStatus DecodeGPRloRegisterClass(MCInst &Inst, uint64_t RegNo,
                                              uint64_t Address,
                                              const MCDisassembler *Decoder) {
-
-  // Byte registers are the odd indices up to 15.
-  if (RegNo > 15) {
+  if (RegNo > 15 || RegNo % 2 == 0)
     return MCDisassembler::Fail;
-  }
-
-  // An even index is a word register.
-  if (!(RegNo % 2)) {
-    return MCDisassembler::Fail;
-  }
-
-  std::map<uint64_t, uint16_t> regtable;
-  regtable[1] = CPU6::rAL;
-  regtable[3] = CPU6::rBL;
-  regtable[5] = CPU6::rXL;
-  regtable[7] = CPU6::rYL;
-  regtable[9] = CPU6::rZL;
-  regtable[11] = CPU6::rSL;
-  regtable[13] = CPU6::rCL;
-  regtable[15] = CPU6::rPL;
-  LLVM_DEBUG(dbgs() << "DecodeGPRlo " << RegNo << "\n");
-  Inst.addOperand(MCOperand::createReg(regtable[RegNo]));
+  Inst.addOperand(MCOperand::createReg(ByteRegs[RegNo]));
   return MCDisassembler::Success;
 }
 
-// All 8 bit register flavors
 static DecodeStatus DecodeGPRBRegisterClass(MCInst &Inst, uint64_t RegNo,
                                             uint64_t Address,
                                             const MCDisassembler *Decoder) {
-
-  // our registers only go up to index 15
-  if (RegNo > 15) {
+  if (RegNo > 15)
     return MCDisassembler::Fail;
-  }
-
-  std::map<uint64_t, uint16_t> regtable;
-  regtable[1] = CPU6::rAL;
-  regtable[3] = CPU6::rBL;
-  regtable[5] = CPU6::rXL;
-  regtable[7] = CPU6::rYL;
-  regtable[9] = CPU6::rZL;
-  regtable[11] = CPU6::rSL;
-  regtable[13] = CPU6::rCL;
-  regtable[15] = CPU6::rPL;
-  regtable[0] = CPU6::rAU;
-  regtable[2] = CPU6::rBU;
-  regtable[4] = CPU6::rXU;
-  regtable[6] = CPU6::rYU;
-  regtable[8] = CPU6::rZU;
-  regtable[10] = CPU6::rSU;
-  regtable[12] = CPU6::rCU;
-  regtable[14] = CPU6::rPU;
-  LLVM_DEBUG(dbgs() << "DecodeGPRB " << RegNo << "\n");
-  Inst.addOperand(MCOperand::createReg(regtable[RegNo]));
+  Inst.addOperand(MCOperand::createReg(ByteRegs[RegNo]));
   return MCDisassembler::Success;
 }
 

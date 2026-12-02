@@ -83,59 +83,13 @@ void CPU6MCCodeEmitter::encodeInstruction(const MCInst &MI,
                                           SmallVectorImpl<char> &CB,
                                           SmallVectorImpl<MCFixup> &Fixups,
                                           const MCSubtargetInfo &STI) const {
-  const MCInstrDesc &Desc = MCII.get(MI.getOpcode());
-  // Get byte count of instruction.
-  unsigned Size = Desc.getSize();
+  // 1 to 7 bytes (a bignum is a 3-byte prefix plus two 2-byte tails), most
+  // significant first.
+  unsigned Size = MCII.get(MI.getOpcode()).getSize();
+  assert(Size >= 1 && Size <= 7 && "CPU6 instructions are 1 to 7 bytes");
   uint64_t Bits = getBinaryCodeForInstr(MI, Fixups, STI);
-
-  // 1 to 7 bytes, most significant first.
-  switch (Size) {
-  default:
-    llvm_unreachable("Unhandled encodeInstruction length!");
-  case 1:
-    CB.push_back(static_cast<char>(Bits));
-    break;
-  case 2:
-    CB.push_back(static_cast<char>(Bits >> 8));
-    CB.push_back(static_cast<char>(Bits));
-    break;
-  case 3:
-    CB.push_back(static_cast<char>(Bits >> 16));
-    CB.push_back(static_cast<char>(Bits >> 8));
-    CB.push_back(static_cast<char>(Bits));
-    break;
-  case 4:
-    CB.push_back(static_cast<char>(Bits >> 24));
-    CB.push_back(static_cast<char>(Bits >> 16));
-    CB.push_back(static_cast<char>(Bits >> 8));
-    CB.push_back(static_cast<char>(Bits));
-    break;
-  case 5:
-    CB.push_back(static_cast<char>(Bits >> 32));
-    CB.push_back(static_cast<char>(Bits >> 24));
-    CB.push_back(static_cast<char>(Bits >> 16));
-    CB.push_back(static_cast<char>(Bits >> 8));
-    CB.push_back(static_cast<char>(Bits));
-    break;
-  case 6:
-    CB.push_back(static_cast<char>(Bits >> 40));
-    CB.push_back(static_cast<char>(Bits >> 32));
-    CB.push_back(static_cast<char>(Bits >> 24));
-    CB.push_back(static_cast<char>(Bits >> 16));
-    CB.push_back(static_cast<char>(Bits >> 8));
-    CB.push_back(static_cast<char>(Bits));
-    break;
-  case 7:
-    // BIGNUM: 3-byte prefix plus two 2-byte tails.
-    CB.push_back(static_cast<char>(Bits >> 48));
-    CB.push_back(static_cast<char>(Bits >> 40));
-    CB.push_back(static_cast<char>(Bits >> 32));
-    CB.push_back(static_cast<char>(Bits >> 24));
-    CB.push_back(static_cast<char>(Bits >> 16));
-    CB.push_back(static_cast<char>(Bits >> 8));
-    CB.push_back(static_cast<char>(Bits));
-    break;
-  }
+  for (unsigned I = Size; I-- > 0;)
+    CB.push_back(static_cast<char>(Bits >> (8 * I)));
   ++MCNumEmitted; // Keep track of the # of mi's emitted.
 }
 
