@@ -78,6 +78,10 @@ public:
     return isTruncateFree(SrcVT, DestVT);
   }
 
+  // Whether LowerCall may turn this call into a tail jump; CodeGenPrepare
+  // duplicates a return into the call's block only when it might.
+  bool mayBeEmittedAsTailCall(const CallInst *CI) const override;
+
   // The modes instruction selection forms: a global plus a constant
   // (absaddr), or one register plus a constant that fits the access, a
   // signed byte for a byte and any word otherwise (addr, waddr). No

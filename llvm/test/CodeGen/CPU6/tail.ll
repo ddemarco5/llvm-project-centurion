@@ -5,6 +5,7 @@
 ; address in a register.
 ;
 ; RUN: llc -mtriple=cpu6 -O0 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=cpu6 -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefix=DUP
 
 declare i16 @ext(i16)
 declare i16 @add2(i16, i16)
@@ -124,5 +125,31 @@ define i16 @stack() nounwind {
 ; CHECK-NEXT: RSR
 define i16 @ind(ptr addrspace(1) %f, i16 %a) nounwind {
   %r = tail call i16 %f(i16 %a)
+  ret i16 %r
+}
+
+; Two calls that reach one return through a phi. At -O2 CodeGenPrepare copies
+; the return into each calling block (mayBeEmittedAsTailCall), so both
+; become jumps and the function has no RSR.
+; DUP-LABEL: pick:
+; DUP-NOT:   JSR
+; DUP-NOT:   RSR
+; DUP:       JMP (ext)
+; DUP-NOT:   RSR
+; DUP:       JMP (add2)
+; DUP-NOT:   RSR
+; DUP:       .Lfunc_end
+define i16 @pick(i16 %x) nounwind {
+entry:
+  %c = icmp eq i16 %x, 0
+  br i1 %c, label %a, label %b
+a:
+  %r1 = tail call i16 @add2(i16 %x, i16 1)
+  br label %done
+b:
+  %r2 = tail call i16 @ext(i16 %x)
+  br label %done
+done:
+  %r = phi i16 [ %r1, %a ], [ %r2, %b ]
   ret i16 %r
 }

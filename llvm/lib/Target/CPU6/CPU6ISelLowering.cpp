@@ -18,6 +18,7 @@
 #include "llvm/CodeGen/SelectionDAGAddressAnalysis.h"
 #include "llvm/IR/Argument.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/Instructions.h"
 #include "llvm/MC/MCRegister.h"
 #include "llvm/Target/TargetMachine.h"
 #include <algorithm>
@@ -1381,6 +1382,26 @@ static bool isEligibleForTailCall(const CPU6TargetLowering &TLI,
       MF.getSubtarget().getRegisterInfo()->getCallPreservedMask(MF,
                                                                 CLI.CallConv);
   return TLI.parametersInCSRMatch(MF.getRegInfo(), Mask, ArgLocs, CLI.OutVals);
+}
+
+// The IR side of isEligibleForTailCall: a direct, non-variadic call in the
+// caller's convention whose arguments fit in A and B. Arguments in Y and Z
+// qualify only when they are the caller's own incoming values, which this
+// does not try to prove.
+bool CPU6TargetLowering::mayBeEmittedAsTailCall(const CallInst *CI) const {
+  if (!CI->isTailCall() || !CI->getCalledFunction())
+    return false;
+  if (CI->getCallingConv() != CI->getFunction()->getCallingConv() ||
+      CI->getFunctionType()->isVarArg())
+    return false;
+  const DataLayout &DL = CI->getDataLayout();
+  uint64_t Words = 0;
+  for (unsigned I = 0, E = CI->arg_size(); I != E; ++I) {
+    if (CI->isByValArgument(I) || CI->paramHasAttr(I, Attribute::StructRet))
+      return false;
+    Words += divideCeil(DL.getTypeAllocSize(CI->getArgOperand(I)->getType()), 2);
+  }
+  return Words <= 2;
 }
 
 SDValue CPU6TargetLowering::LowerCall(CallLoweringInfo &CLI,
