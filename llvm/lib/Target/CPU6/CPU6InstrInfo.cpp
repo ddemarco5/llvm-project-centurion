@@ -272,7 +272,11 @@ static void liveBefore(LivePhysRegs &Live, MachineInstr &MI) {
 // reads it; the base register is read by the access, so an accumulator
 // inside it is live too. With both live, an accumulator outside the base is
 // parked in the data register and swapped back. That writes the data
-// register before the access, so it must not be part of the base.
+// register before the access, so when the data register is part of the base
+// (a load into the low byte of its own pointer, say) the accumulator's word
+// goes to the stack instead: STK, the access through the accumulator, XFRB
+// between it and the data register, POP. STK and POP leave the flags alone,
+// and the base is not S, which no byte register is part of.
 static bool expandByteAccess(const CPU6InstrInfo &TII, MachineInstr &MI) {
   MachineBasicBlock &MBB = *MI.getParent();
   const DebugLoc &DL = MI.getDebugLoc();
@@ -322,11 +326,21 @@ static bool expandByteAccess(const CPU6InstrInfo &TII, MachineInstr &MI) {
     MI.eraseFromParent();
     return true;
   }
-  if (InBase(Reg))
-    reportFatalInternalError(
-        "CPU6 byte access needs AL or BL, and its data register is part of "
-        "its base");
   Register Acc = InBase(CPU6::rAL) ? CPU6::rBL : CPU6::rAL;
+  if (InBase(Reg)) {
+    // Acc is outside the base and Reg is inside it, so Acc's word does not
+    // hold Reg and the POP cannot undo the load.
+    Register AccWord = Acc == CPU6::rAL ? CPU6::rA : CPU6::rB;
+    BuildMI(MBB, MI, DL, TII.get(CPU6::STK)).addReg(AccWord).addImm(1);
+    if (IsStore)
+      Xfrb(Acc, Reg, KillReg);
+    Emit(Acc, /*Kill=*/IsStore);
+    if (!IsStore)
+      Xfrb(Reg, Acc, /*Kill=*/true);
+    BuildMI(MBB, MI, DL, TII.get(CPU6::POP), AccWord).addImm(1);
+    MI.eraseFromParent();
+    return true;
+  }
   if (IsStore)
     swapBytes(TII, MBB, MI, DL, Reg, Acc);
   else

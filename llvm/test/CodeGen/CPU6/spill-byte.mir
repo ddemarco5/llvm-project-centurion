@@ -5,7 +5,9 @@
 # data register when it is one of them, else whichever is free, through
 # XFRB. When both are live, three OREBs swap one with the data register
 # around the access, and never one that is part of the base. OREB src,dst
-# is dst ^= src.
+# is dst ^= src. When the data register is itself part of the base, the
+# swap would change the address first, so the accumulator's word is pushed
+# with STK and popped back after the access instead.
 
 # CHECK-LABEL: name: spill_al
 # CHECK:      STABfi killed $ral, $rs, 3
@@ -157,4 +159,41 @@ body: |
     liveins: $ral, $rbl
     $rzu = LDBYTEfi $rs, 3, implicit-def $rm, implicit-def $rv
     RSR implicit $ral, implicit $rbl, implicit $rzu
+...
+
+# A load into the low byte of its own pointer with AL and BL both live
+# (the loop body of `s += buf[i + 200]`). A is pushed, the byte comes in
+# through AL, and A is popped back.
+# CHECK-LABEL: name: load_into_base
+# CHECK:      STK $ra, 1
+# CHECK-NEXT: $ral = LDABfi killed $rx, 0
+# CHECK-NEXT: $rxl = XFRB killed $ral
+# CHECK-NEXT: $ra = POP 1
+# CHECK-NEXT: RSR implicit $ra, implicit $rb, implicit $rxl
+---
+name: load_into_base
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ra, $rb, $rx
+    $rxl = LDBYTEfi killed $rx, 0, implicit-def $rm, implicit-def $rv, implicit-def $rx
+    RSR implicit $ra, implicit $rb, implicit $rxl
+...
+
+# A store of the pointer's own low byte with AL and BL both live: A is
+# pushed and the byte goes out through AL.
+# CHECK-LABEL: name: store_from_base
+# CHECK:      STK $ra, 1
+# CHECK-NEXT: $ral = XFRB $rxl
+# CHECK-NEXT: STABfi killed $ral, $rx, 0
+# CHECK-NEXT: $ra = POP 1
+# CHECK-NEXT: RSR implicit $ra, implicit $rb, implicit $rx
+---
+name: store_from_base
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ra, $rb, $rx
+    STBYTEfi $rxl, $rx, 0, implicit-def $rm, implicit-def $rv
+    RSR implicit $ra, implicit $rb, implicit $rx
 ...
