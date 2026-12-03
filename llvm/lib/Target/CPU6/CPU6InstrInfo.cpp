@@ -216,6 +216,73 @@ void CPU6InstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
   addSlotAccess(MIB, FrameIndex, MachineMemOperand::MOLoad, Flags);
 }
 
+MachineInstr *CPU6InstrInfo::foldMemoryOperandImpl(
+    MachineFunction &MF, MachineInstr &MI, ArrayRef<unsigned> Ops,
+    int FrameIndex, MachineInstr *&CopyMI, LiveIntervals *LIS,
+    VirtRegMap *VRM) const {
+  // CenREE (memfold-ops.s): the memory forms compute what the register forms
+  // do, with the same count field: INR, DCR and SRR by n + 1, CLR writes n,
+  // IVR inverts. CLR reads nothing; the others read the slot they write.
+  unsigned MemOpc;
+  bool ReadsSlot = true;
+  int64_t Count = -1;
+  switch (MI.getOpcode()) {
+  case CPU6::ADDimm: {
+    // Before CPU6ShrinkInstrs an increment is ADD r,r,k. Its source and
+    // result are separate operands; both have to be the spilled register.
+    const MachineOperand &K = MI.getOperand(2);
+    if (!K.isImm() || K.getImm() == 0 || K.getImm() < -16 || K.getImm() > 16)
+      return nullptr;
+    if (!is_contained(Ops, 0u) || !is_contained(Ops, 1u))
+      return nullptr;
+    MemOpc = K.getImm() > 0 ? CPU6::INRidx : CPU6::DCRidx;
+    Count = (K.getImm() > 0 ? K.getImm() : -K.getImm()) - 1;
+    break;
+  }
+  case CPU6::INR:
+    MemOpc = CPU6::INRidx;
+    break;
+  case CPU6::DCR:
+    MemOpc = CPU6::DCRidx;
+    break;
+  case CPU6::IVR:
+    MemOpc = CPU6::IVRidx;
+    break;
+  case CPU6::SRR:
+    MemOpc = CPU6::SRRidx;
+    break;
+  case CPU6::CLR:
+    MemOpc = CPU6::CLRidx;
+    ReadsSlot = false;
+    break;
+  default:
+    return nullptr;
+  }
+  // Operand 0 is the result. INR, DCR, IVR and SRR read operand 1, which is
+  // tied to it and so is the same register: the spiller passes only the
+  // result (a tied use is left out), and folding it folds both. A source
+  // folded without the result would leave the result in a register.
+  auto Foldable = [&](unsigned Op) { return Op == 0 || (ReadsSlot && Op == 1); };
+  if (!all_of(Ops, Foldable) || !is_contained(Ops, 0u))
+    return nullptr;
+  // The flags then come from the slot's value instead of a register's, which
+  // is the same value; the fold is still left out when a flag is read.
+  for (const MachineOperand &MO : MI.implicit_operands())
+    if (MO.isReg() && MO.isDef() && !MO.isDead())
+      return nullptr;
+  if (Count < 0)
+    Count = MI.getOperand(ReadsSlot ? 2 : 1).getImm();
+  MachineInstrBuilder MIB =
+      BuildMI(*MI.getParent(), MI, MI.getDebugLoc(), get(MemOpc))
+          .addFrameIndex(FrameIndex)
+          .addImm(0)
+          .addImm(Count);
+  for (MachineOperand &MO : MIB->implicit_operands())
+    if (MO.isReg() && MO.isDef())
+      MO.setIsDead();
+  return MIB;
+}
+
 // Every frame-slot access is the data register, the frame index as base, and
 // a displacement. Only a zero displacement is the slot itself.
 static Register frameSlotAccess(const MachineInstr &MI, int &FrameIndex) {

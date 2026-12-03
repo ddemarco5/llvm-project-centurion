@@ -96,6 +96,23 @@ void CPU6FrameLowering::determineCalleeSaves(MachineFunction &MF,
       SavedRegs.set(CPU6::rY);
 }
 
+static bool anyFlagLiveAt(const MachineBasicBlock &MBB,
+                          MachineBasicBlock::const_iterator I) {
+  return any_of(std::initializer_list<MCRegister>{CPU6::rF, CPU6::rL, CPU6::rM,
+                                                  CPU6::rV},
+                [&](MCRegister Flag) {
+                  return CPU6InstrInfo::isFlagLiveAt(MBB, I, Flag);
+                });
+}
+
+bool CPU6FrameLowering::canUseAsPrologue(const MachineBasicBlock &MBB) const {
+  return !anyFlagLiveAt(MBB, MBB.begin());
+}
+
+bool CPU6FrameLowering::canUseAsEpilogue(const MachineBasicBlock &MBB) const {
+  return !anyFlagLiveAt(MBB, MBB.getFirstTerminator());
+}
+
 void CPU6FrameLowering::emitPrologue(MachineFunction &MF,
                                      MachineBasicBlock &MBB) const {
   // STK is already at the top of the block and has lowered S by the

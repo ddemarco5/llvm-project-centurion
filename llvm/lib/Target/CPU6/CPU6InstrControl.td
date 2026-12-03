@@ -39,9 +39,12 @@ def CL : OneByteOp<0x08, "CL">;       // Complement Link
 // isReturn marks the function exit. isTerminator and isBarrier tell the
 // machine verifier that control does not fall out of the block. The
 // CPU6retglue pattern below selects this opcode. It pops the X that JSR
-// saved.
-let isReturn = 1, isTerminator = 1, isBarrier = 1, hasSideEffects = 0,
-    mayLoad = 1 in
+// saved, from the caller's side of S, after the epilogue has given back this
+// function's frame. That pop is not marked mayLoad, as a return's own pop is
+// not on other targets: shrink wrapping takes a load with no memory operand
+// for a frame access, and the restore could then never come before the
+// return.
+let isReturn = 1, isTerminator = 1, isBarrier = 1, hasSideEffects = 0 in
 def RSR : OneByteOp<0x09, "RSR">;     // Return from Subroutine
 // RI is marked FLMV: returning from an interrupt restores the flags. It is not
 // a terminator. Each interrupt level keeps its own PC, so a handler's code

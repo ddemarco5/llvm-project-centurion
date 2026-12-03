@@ -1,0 +1,233 @@
+# RUN: llc -mtriple=cpu6 -run-pass=shrink-wrap -verify-machineinstrs -o - %s | FileCheck %s
+
+# Shrink wrapping. g1 keeps its argument in Z across a call only on the slow
+# path, so the save and restore of Z go in that block and the early return
+# runs neither.
+#
+# g1f's slow block ends in a branch on V from its last ADD. The epilogue goes
+# before the block's first terminator, between that ADD and the branch, and
+# can write flags, so canUseAsEpilogue refuses the block and the save stays
+# in the entry (no save or restore point).
+
+# CHECK-LABEL: name: g1
+# CHECK:       savePoint:
+# CHECK-NEXT:  - point: '%bb.1'
+# CHECK:       restorePoint:
+# CHECK-NEXT:  - point: '%bb.1'
+
+# CHECK-LABEL: name: g1f
+# CHECK-NOT:   savePoint:
+# CHECK-NOT:   restorePoint:
+# CHECK:       body:
+
+--- |
+  ; ModuleID = 'C:/Users/Dominic/AppData/Local/Temp/claude/582b5000b9416f2e/3a5c54b1-1f23-41f2-bcdb-2104da33dc16/scratchpad/o32/g1.ll'
+  source_filename = "C:/Users/Dominic/AppData/Local/Temp/claude/582b5000b9416f2e/3a5c54b1-1f23-41f2-bcdb-2104da33dc16/scratchpad/o32/g1.ll"
+  target datalayout = "E-P1-p:16:8-i8:8-i16:8-i32:8-i64:8-i128:8-f32:8-f64:8-n8-a:8"
+  target triple = "cpu6"
+  
+  declare i16 @heavy(i16, i16) addrspace(1)
+  
+  ; Function Attrs: nounwind
+  define i16 @g1(i16 %a) addrspace(1) #0 {
+  entry:
+    %z = icmp eq i16 %a, 0
+    br i1 %z, label %ret, label %slow
+  
+  slow:                                             ; preds = %entry
+    %b = add i16 %a, 1
+    %x = call addrspace(1) i16 @heavy(i16 %a, i16 %b)
+    %r = add i16 %x, %a
+    ret i16 %r
+  
+  ret:                                              ; preds = %entry
+    ret i16 0
+  }
+  
+  attributes #0 = { nounwind }
+  define i16 @g1f(i16 %a) addrspace(1) #0 {
+  entry:
+    %z = icmp eq i16 %a, 0
+    br i1 %z, label %ret, label %slow
+  
+  slow:                                             ; preds = %entry
+    %b = add i16 %a, 1
+    %x = call addrspace(1) i16 @heavy(i16 %a, i16 %b)
+    %r = add i16 %x, %a
+    ret i16 %r
+  
+  ret:                                              ; preds = %entry
+    ret i16 0
+  }
+...
+---
+name:            g1
+alignment:       1
+exposesReturnsTwice: false
+legalized:       false
+regBankSelected: false
+selected:        false
+failedISel:      false
+tracksRegLiveness: true
+hasWinCFI:       false
+noPhis:          true
+isSSA:           false
+noVRegs:         true
+hasFakeUses:     false
+callsEHReturn:   false
+callsUnwindInit: false
+hasEHContTarget: false
+hasEHScopes:     false
+hasEHFunclets:   false
+isOutlined:      false
+debugInstrRef:   false
+failsVerification: false
+tracksDebugUserValues: true
+registers:       []
+liveins:
+  - { reg: '$ra', virtual-reg: '' }
+calleeSavedRegisters: [ '$rz', '$ry', '$rx' ]
+frameInfo:
+  isFrameAddressTaken: false
+  isReturnAddressTaken: false
+  hasStackMap:     false
+  hasPatchPoint:   false
+  stackSize:       0
+  offsetAdjustment: 0
+  maxAlignment:    1
+  adjustsStack:    true
+  hasCalls:        true
+  framePointerPolicy: none
+  stackProtector:  ''
+  functionContext: ''
+  maxCallFrameSize: 4294967295
+  cvBytesOfCalleeSavedRegisters: 0
+  hasOpaqueSPAdjustment: false
+  hasVAStart:      false
+  hasMustTailInVarArgFunc: false
+  hasTailCall:     false
+  isCalleeSavedInfoValid: false
+  localFrameSize:  0
+fixedStack:      []
+stack:           []
+entry_values:    []
+callSites:       []
+debugValueSubstitutions: []
+constants:       []
+machineFunctionInfo: {}
+body:             |
+  bb.0.entry:
+    successors: %bb.2(0x30000000), %bb.1(0x50000000)
+    liveins: $ra
+  
+    TST $ra, implicit-def dead $rm, implicit-def $rv
+    BZ %bb.2, implicit $rv
+    JMP_3 %bb.1
+  
+  bb.1.slow:
+    liveins: $ra
+  
+    $rb = ADDimm $ra, 1, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def dead $rv
+    ADJCALLSTACKDOWN 0, 0, implicit-def dead $rs, implicit $rs
+    $rz = lr-split COPY $ra
+    JSR_1 @heavy, csr, implicit $rs, implicit $ra, implicit $rb, implicit-def $rs, implicit-def $ra
+    ADJCALLSTACKUP 0, 0, implicit-def dead $rs, implicit $rs
+    $ra = ADD killed $rz, killed $ra, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def dead $rv
+    RSR implicit $ra
+  
+  bb.2.ret:
+    $ra = CLR 0, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def dead $rv
+    RSR implicit $ra
+...
+---
+name:            g1f
+alignment:       1
+exposesReturnsTwice: false
+legalized:       false
+regBankSelected: false
+selected:        false
+failedISel:      false
+tracksRegLiveness: true
+hasWinCFI:       false
+noPhis:          true
+isSSA:           false
+noVRegs:         true
+hasFakeUses:     false
+callsEHReturn:   false
+callsUnwindInit: false
+hasEHContTarget: false
+hasEHScopes:     false
+hasEHFunclets:   false
+isOutlined:      false
+debugInstrRef:   false
+failsVerification: false
+tracksDebugUserValues: true
+registers:       []
+liveins:
+  - { reg: '$ra', virtual-reg: '' }
+calleeSavedRegisters: [ '$rz', '$ry', '$rx' ]
+frameInfo:
+  isFrameAddressTaken: false
+  isReturnAddressTaken: false
+  hasStackMap:     false
+  hasPatchPoint:   false
+  stackSize:       0
+  offsetAdjustment: 0
+  maxAlignment:    1
+  adjustsStack:    true
+  hasCalls:        true
+  framePointerPolicy: none
+  stackProtector:  ''
+  functionContext: ''
+  maxCallFrameSize: 4294967295
+  cvBytesOfCalleeSavedRegisters: 0
+  hasOpaqueSPAdjustment: false
+  hasVAStart:      false
+  hasMustTailInVarArgFunc: false
+  hasTailCall:     false
+  isCalleeSavedInfoValid: false
+  localFrameSize:  0
+fixedStack:      []
+stack:           []
+entry_values:    []
+callSites:       []
+debugValueSubstitutions: []
+constants:       []
+machineFunctionInfo: {}
+body:             |
+  bb.0.entry:
+    successors: %bb.2(0x30000000), %bb.1(0x50000000)
+    liveins: $ra
+  
+    TST $ra, implicit-def dead $rm, implicit-def $rv
+    BZ %bb.2, implicit $rv
+    JMP_3 %bb.1
+  
+  bb.1.slow:
+    successors: %bb.3, %bb.4
+    liveins: $ra
+  
+    $rb = ADDimm $ra, 1, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def dead $rv
+    ADJCALLSTACKDOWN 0, 0, implicit-def dead $rs, implicit $rs
+    $rz = lr-split COPY $ra
+    JSR_1 @heavy, csr, implicit $rs, implicit $ra, implicit $rb, implicit-def $rs, implicit-def $ra
+    ADJCALLSTACKUP 0, 0, implicit-def dead $rs, implicit $rs
+    $ra = ADD killed $rz, killed $ra, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def $rv
+    BZ %bb.3, implicit $rv
+    JMP_3 %bb.4
+
+  bb.3:
+    liveins: $ra
+
+    RSR implicit $ra
+
+  bb.4:
+    liveins: $ra
+
+    $ra = INR $ra, 0, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def dead $rv
+    RSR implicit $ra
+  
+  bb.2.ret:
+    $ra = CLR 0, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def dead $rv
+    RSR implicit $ra
+...

@@ -28,12 +28,16 @@ define i16 @keep(i16 %a, i16 %b, i16 %c) nounwind {
   ret i16 %c
 }
 
-; The low word is Z. The carry chain writes Y, B, and A, and only X is popped.
+; The low word is Z. The carry chain writes Y, B, and A, and only X is saved.
+; Z and Y return the result, so the low word's increment comes before the
+; save, which shrink wrapping puts where X is first written; X is restored
+; before the last carry, and POP leaves the flags for its branch.
 ; CHECK-LABEL: add1:
-; CHECK: STK X,1
 ; CHECK: INR Z,0
+; CHECK: STK X,1
 ; CHECK: POP X,1
-; CHECK-NEXT: RSR
+; CHECK-NEXT: SUB
+; CHECK: RSR
 define i64 @add1(i64 %a) nounwind {
   %r = add i64 %a, 1
   ret i64 %r

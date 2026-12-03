@@ -110,8 +110,8 @@
   },
   "CodeGen/byte-load-base.ll@O2": {
    "status": "ok",
-   "bytes": 43,
-   "insts": 23
+   "bytes": 41,
+   "insts": 22
   },
   "CodeGen/byte-mul.ll@O0": {
    "status": "ok",
@@ -230,8 +230,8 @@
   },
   "CodeGen/memops.ll@O2": {
    "status": "ok",
-   "bytes": 651,
-   "insts": 239
+   "bytes": 650,
+   "insts": 238
   },
   "CodeGen/mul-const.ll@O0": {
    "status": "ok",
@@ -395,12 +395,12 @@
   },
   "builtins/floatunsidf.c@O2": {
    "status": "ok",
-   "bytes": 293,
+   "bytes": 291,
    "insts": 127
   },
   "builtins/floatunsisf.c@O2": {
    "status": "ok",
-   "bytes": 476,
+   "bytes": 474,
    "insts": 191
   },
   "builtins/fp_mode.c@O2": {
@@ -440,12 +440,12 @@
   },
   "clang/abi-mem.c@O2": {
    "status": "ok",
-   "bytes": 307,
-   "insts": 134
+   "bytes": 305,
+   "insts": 133
   },
   "clang/abi-mem.c@Os": {
    "status": "ok",
-   "bytes": 305,
+   "bytes": 304,
    "insts": 135
   },
   "clang/abi-wide.c@O0": {
@@ -1983,8 +1983,8 @@
    "reloads": 0
   },
   "CodeGen/byte-load-base.ll@O2|sumb": {
-   "bytes": 43,
-   "insts": 23,
+   "bytes": 41,
+   "insts": 22,
    "spills": 0,
    "reloads": 0
   },
@@ -2889,8 +2889,8 @@
    "reloads": 0
   },
   "CodeGen/memops.ll@O2|movup": {
-   "bytes": 73,
-   "insts": 29,
+   "bytes": 72,
+   "insts": 28,
    "spills": 0,
    "reloads": 0
   },
@@ -4101,13 +4101,13 @@
    "reloads": 7
   },
   "builtins/floatunsidf.c@O2|__floatunsidf": {
-   "bytes": 293,
+   "bytes": 291,
    "insts": 127,
    "spills": 1,
    "reloads": 2
   },
   "builtins/floatunsisf.c@O2|__floatunsisf": {
-   "bytes": 476,
+   "bytes": 474,
    "insts": 191,
    "spills": 5,
    "reloads": 7
@@ -4479,8 +4479,8 @@
    "reloads": 0
   },
   "clang/abi-mem.c@O2|slen": {
-   "bytes": 34,
-   "insts": 18,
+   "bytes": 32,
+   "insts": 17,
    "spills": 0,
    "reloads": 0
   },
@@ -4665,7 +4665,7 @@
    "reloads": 0
   },
   "clang/abi-mem.c@Os|slen": {
-   "bytes": 33,
+   "bytes": 32,
    "insts": 17,
    "spills": 0,
    "reloads": 0
@@ -7648,8 +7648,8 @@
   }
  },
  "totals": {
-  "bytes": 62194,
-  "insts": 20157,
+  "bytes": 62184,
+  "insts": 20154,
   "spills": 1279,
   "reloads": 1838
  }

@@ -31,6 +31,18 @@ public:
   void determineCalleeSaves(MachineFunction &MF, BitVector &SavedRegs,
                             RegScavenger *RS = nullptr) const override;
 
+  // The prologue and epilogue may go in the blocks that need the frame
+  // (shrink wrapping) instead of the entry and return blocks.
+  bool enableShrinkWrapping(const MachineFunction &MF) const override {
+    return true;
+  }
+  // The prologue goes at the top of the block and the epilogue before its
+  // first terminator. Both can write flags (ADD S, XFR between S and X), so
+  // neither goes where a flag is live: a branch on an earlier INR or DCR, or
+  // a flag carried into the block.
+  bool canUseAsPrologue(const MachineBasicBlock &MBB) const override;
+  bool canUseAsEpilogue(const MachineBasicBlock &MBB) const override;
+
   // One STK per contiguous stretch of X, Y, Z, instead of a store per register.
   bool spillCalleeSavedRegisters(MachineBasicBlock &MBB,
                                  MachineBasicBlock::iterator MI,
