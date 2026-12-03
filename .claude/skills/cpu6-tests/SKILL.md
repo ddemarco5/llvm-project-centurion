@@ -62,6 +62,21 @@ Every backend change runs these on top of lit:
    `snapshot --asm-dir <dir>` before, then `diff-asm <dir>` after. Refresh
    the baseline (`snapshot`) only at the end of a phase, or with a note in the
    change summary explaining an accepted regression (e.g. a correctness fix).
+
+   `--gate` picks what fails, matching the task tags in
+   `llvm/utils/cpu6/OPTIMIZATION_PLAN.md`:
+   - `strict` (default, `[lower]` tasks): the rule above.
+   - `desc` (`[desc]` tasks: hooks, the TTI, allocation order): the
+     totals at any opt level grow, or a function changes egregiously
+     (`FLAG_RULES`: bytes or instructions +25% and at least +16 bytes or +8
+     instructions; spills+reloads +50% and at least +4). Other per-function
+     regressions are printed with `~` and go in the task's notes.
+   - `speed` (`[speed]` tasks): strict, except -O2 may grow; CenREE cycles
+     are the gate there.
+
+   `--summary` prints totals per opt level (always on for `desc` and
+   `speed`). `--now SNAP.json` compares a saved snapshot instead of
+   compiling, which is handy for weighing variants side by side.
 2. **TableGen encoding dump** for `.td` refactors.
    `python llvm\utils\cpu6\td-encoding-dump.py compare llvm\utils\cpu6\baselines\td-encodings.json`
    fails if any instruction's encoding bits, size, asm string, Defs/Uses, or

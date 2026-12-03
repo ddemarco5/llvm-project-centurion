@@ -10,7 +10,9 @@ the rest of LLVM alone unless the task needs it.
   CPU6-only rebuilds) and
   `cpu6-tests` (lit suites plus the quality gates).
 - The backend cleanup plan, with audit findings and line references, is
-  `llvm/utils/cpu6/CLEANUP_PLAN.md`.
+  `llvm/utils/cpu6/CLEANUP_PLAN.md`. The optimization plan that follows it
+  (target description, unused ISA forms, gates by task tag) is
+  `llvm/utils/cpu6/OPTIMIZATION_PLAN.md`.
 - **Workflow:** work directly in this checkout on `23.x-cpu6`. No git
   worktrees, no new branches, no commits or pushes. Leave changes
   uncommitted; the user reviews, commits and pushes from their GitHub GUI.

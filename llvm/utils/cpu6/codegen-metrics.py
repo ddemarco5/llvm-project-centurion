@@ -6,9 +6,17 @@ per function: object bytes, instruction count, and register-allocator
 Folded Spill / Folded Reload counts (the rules in the cpu6-asm-listing skill).
 
   snapshot OUT.json [--asm-dir DIR]   record metrics (and the .s files)
-  compare  BASE.json                  fail (exit 1) if any function or unit
-                                      got bigger / longer / spillier, or a
-                                      unit that compiled now fails
+  compare  BASE.json [--gate G] [--summary] [--now NOW.json]
+      fail (exit 1) on what the gate counts as a regression:
+      strict  any function or unit got bigger / longer / spillier (default)
+      desc    target-description changes: the totals at some opt level grew,
+              or a function changed egregiously (FLAG_RULES); other
+              per-function regressions are listed, not fatal
+      speed   strict, except that -O2 may grow (a CenREE cycle win is the
+              gate there); -O2 egregious changes are listed
+      In every mode a unit that compiled and now fails is fatal. --summary
+      prints totals per opt level; --now compares a saved snapshot instead
+      of compiling the corpus.
   diff-asm DIR                        fail if any .s differs from DIR (NFC
                                       check; DIR comes from snapshot --asm-dir)
 
@@ -262,57 +270,141 @@ def cmd_snapshot(args):
     print(f"wrote {args.out}")
 
 
+# A function is flagged as an egregious change when a metric grows by at
+# least the fraction AND at least the absolute amount.
+FLAG_RULES = (("bytes", 0.25, 16), ("insts", 0.25, 8),
+              ("spills+reloads", 0.50, 4))
+
+
+def opt_level(unit):
+    """The opt level in a unit name: "CodeGen/x.ll@O2+enable-..." is O2."""
+    return unit.rpartition("@")[2].split("+")[0]
+
+
+def fn_metric(m, k):
+    return m["spills"] + m["reloads"] if k == "spills+reloads" else m[k]
+
+
+def level_totals(res, units):
+    """Totals per opt level over every function of the given units."""
+    out = {}
+    for key, m in res["functions"].items():
+        unit = key.partition("|")[0]
+        if unit not in units:
+            continue
+        t = out.setdefault(opt_level(unit), {"bytes": 0, "insts": 0,
+                                              "spills+reloads": 0})
+        for k in t:
+            t[k] += fn_metric(m, k)
+    return out
+
+
+def strict_level(gate, level):
+    """True where a per-function regression fails the gate."""
+    if gate == "strict":
+        return True
+    if gate == "speed":
+        return level != "O2"
+    return False
+
+
 def cmd_compare(args):
     base = json.loads(Path(args.base).read_text(encoding="utf-8"))
-    res, _ = collect(args.bin, None, args.jobs)
-    bad, good = [], []
+    if args.now:
+        res = json.loads(Path(args.now).read_text(encoding="utf-8"))
+    else:
+        res, _ = collect(args.bin, None, args.jobs)
+    gate = args.gate
+    fail, regress, good, flags = [], [], [], []
+
+    def regression(level, msg):
+        (fail if strict_level(gate, level) else regress).append(msg)
+
+    common = set()
     for name, u in res["units"].items():
         b = base["units"].get(name)
         if b is None:
             print(f"  new unit (not in baseline): {name}")
             continue
         if b["status"] == "ok" and u["status"] != "ok":
-            bad.append(f"{name}: now fails to compile: {u['msg']}")
+            fail.append(f"{name}: now fails to compile: {u['msg']}")
         elif b["status"] != "ok" and u["status"] == "ok":
             good.append(f"{name}: now compiles")
         elif u["status"] == "ok":
+            common.add(name)
             for k in ("bytes", "insts"):
                 ub, bb = u.get(k, 0), b.get(k, 0)
                 if ub > bb:
-                    bad.append(f"{name}: unit {k} {bb} -> {ub}")
+                    regression(opt_level(name), f"{name}: unit {k} {bb} -> {ub}")
                 elif ub < bb:
                     good.append(f"{name}: unit {k} {bb} -> {ub}")
     for key, m in res["functions"].items():
         b = base["functions"].get(key)
         if b is None:
             continue
-        for k in ("bytes", "insts"):
-            if m[k] > b[k]:
-                bad.append(f"{key}: {k} {b[k]} -> {m[k]}")
-            elif m[k] < b[k]:
-                good.append(f"{key}: {k} {b[k]} -> {m[k]}")
-        sb, sm = b["spills"] + b["reloads"], m["spills"] + m["reloads"]
-        if sm > sb:
-            bad.append(f"{key}: spills+reloads {sb} -> {sm}")
-        elif sm < sb:
-            good.append(f"{key}: spills+reloads {sb} -> {sm}")
+        level = opt_level(key.partition("|")[0])
+        for k in ("bytes", "insts", "spills+reloads"):
+            old, new = fn_metric(b, k), fn_metric(m, k)
+            if new > old:
+                regression(level, f"{key}: {k} {old} -> {new}")
+            elif new < old:
+                good.append(f"{key}: {k} {old} -> {new}")
+        for k, frac, least in FLAG_RULES:
+            old, new = fn_metric(b, k), fn_metric(m, k)
+            if new - old >= least and new - old >= frac * old:
+                flags.append((level, f"{key}: {k} {old} -> {new}"))
     for name in base["units"]:
         if name not in res["units"]:
             print(f"  unit missing from corpus: {name}")
+
     bt, nt = base.get("totals") or totals(base), totals(res)
     print(f"totals: baseline {bt}\n        now      {nt}")
+    worse_totals = []
+    if args.summary or gate != "strict":
+        bl, nl = level_totals(base, common), level_totals(res, common)
+        print("per opt level (units that compile in both):")
+        for level in sorted(set(bl) | set(nl)):
+            cells = []
+            for k in ("bytes", "insts", "spills+reloads"):
+                o = bl.get(level, {}).get(k, 0)
+                n = nl.get(level, {}).get(k, 0)
+                cells.append(f"{k} {o} -> {n} ({n - o:+d})")
+                if n > o and (gate == "desc" or
+                              (gate == "speed" and level != "O2")):
+                    worse_totals.append(f"{level}: {k} {o} -> {n}")
+            print(f"  {level:>3}: " + ", ".join(cells))
     if good:
         print(f"{len(good)} improvements:")
         for g in good[: args.limit]:
             print("  + " + g)
         if len(good) > args.limit:
             print(f"  ... {len(good) - args.limit} more")
-    if bad:
-        print(f"{len(bad)} REGRESSIONS:")
-        for b in bad:
+    if regress:
+        print(f"{len(regress)} per-function regressions accepted by "
+              f"--gate {gate} (list them in the task's notes):")
+        for r in regress:
+            print("  ~ " + r)
+    # An egregious change fails a desc gate. Under speed, -O2 growth is the
+    # point, so -O2 flags are only reported; flags at other levels fail.
+    # Under strict every growth is already a regression.
+    flag_fail = [m for lvl, m in flags
+                 if gate == "desc" or (gate == "speed" and lvl != "O2")]
+    if flags:
+        print(f"{len(flags)} EGREGIOUS changes (thresholds: " + ", ".join(
+            f"{k} +{int(f * 100)}% and +{n}" for k, f, n in FLAG_RULES) + "):")
+        for _, m in flags:
+            print("  ! " + m)
+    if worse_totals:
+        print("WORSE TOTALS:")
+        for w in worse_totals:
+            print("  - " + w)
+    if fail:
+        print(f"{len(fail)} REGRESSIONS:")
+        for b in fail:
             print("  - " + b)
+    if fail or worse_totals or flag_fail:
         sys.exit(1)
-    print("no regressions")
+    print(f"gate {gate}: pass")
 
 
 def cmd_diff_asm(args):
@@ -356,6 +448,16 @@ def main():
     s.add_argument("--asm-dir")
     c = sub.add_parser("compare")
     c.add_argument("base")
+    c.add_argument("--gate", choices=("strict", "desc", "speed"),
+                   default="strict",
+                   help="strict (default): no function may regress; desc: "
+                   "totals per opt level must not grow and no function may "
+                   "change egregiously; speed: strict except at -O2")
+    c.add_argument("--summary", action="store_true",
+                   help="print totals per opt level (always on for desc and "
+                   "speed)")
+    c.add_argument("--now", metavar="NOW.json",
+                   help="compare this snapshot instead of compiling the corpus")
     d = sub.add_parser("diff-asm")
     d.add_argument("dir")
     args = ap.parse_args()
