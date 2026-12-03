@@ -207,12 +207,12 @@ define i16 @dynlocal(i16 %n, i16 %a) nounwind {
 
 ; CHECK-LABEL: dynsave:
 ; CHECK: XFR S,X
-; CHECK: XFR S,Y
+; CHECK: XFR S,[[SV:[YZ]]]
 ; CHECK: SUB S,A
 ; CHECK: AND A,A,-4
 ; CHECK: XAS
 ; CHECK: JSR (use)
-; CHECK: XFR Y,S
+; CHECK: XFR [[SV]],S
 ; CHECK: XFR X,S
 ; CHECK: RSR
 define void @dynsave(i16 %n) nounwind {

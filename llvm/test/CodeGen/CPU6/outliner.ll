@@ -42,17 +42,17 @@ define void @epi_b() nounwind {
 }
 
 ; CLR B / XFR A / JSR is register-only. The incoming argument is parked in
-; X around that sequence, so the STK X stays here and the outlined body
-; does not read X. The arithmetic after the call differs, so RSR is the
+; Z around that sequence; the copy into Z is part of the outlined body, and
+; the STK Z stays here. The arithmetic after the call differs, so RSR is the
 ; one the call outline appends.
 ; CHECK-LABEL: rep_a:
 ; CHECK: JSR (OUTLINED_FUNCTION_0)
 ; CHECK-NOT: JSR (ext)
-; CHECK: ADD X,A
+; CHECK: ADD [[P:[YZ]]],A
 ; CHECK-LABEL: rep_b:
 ; CHECK: JSR (OUTLINED_FUNCTION_0)
 ; CHECK-NOT: JSR (ext)
-; CHECK: SUB A,X
+; CHECK: SUB A,[[P:[YZ]]]
 define i16 @rep_a(i16 %x) nounwind {
   %r = call i16 @ext(i16 40, i16 2)
   %s = add i16 %r, %x

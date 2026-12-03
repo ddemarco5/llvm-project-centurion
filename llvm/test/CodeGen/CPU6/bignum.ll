@@ -1152,8 +1152,8 @@ define void @lit_not_inplace(ptr %p, ptr %q) nounwind {
 
 ; 300 and 255 do not fit in a signed byte. 255 would add -1.
 ; CHECK-LABEL: lit_add32_300:
-; CHECK:       ADD X,C,300
-; CHECK:       SUB C,X
+; CHECK:       ADD [[H:[A-Z]]],C,300
+; CHECK:       SUB C,[[H]]
 ; CHECK:       BL
 ; CHECK:       INR B,0
 ; CHECK:       RSR
@@ -1165,7 +1165,7 @@ define void @lit_add32_300(ptr %p) nounwind {
 }
 
 ; CHECK-LABEL: lit_add32_255:
-; CHECK:       ADD X,C,255
+; CHECK:       ADD {{[A-Z]}},C,255
 ; CHECK-NOT:   BNA
 ; CHECK:       RSR
 define void @lit_add32_255(ptr %p) nounwind {
@@ -1176,7 +1176,7 @@ define void @lit_add32_255(ptr %p) nounwind {
 }
 
 ; CHECK-LABEL: lit_add32_m256:
-; CHECK:       ADD X,C,-256
+; CHECK:       ADD {{[A-Z]}},C,-256
 ; CHECK:       DCR B,0
 ; CHECK-NOT:   BNA
 ; CHECK:       RSR
@@ -1222,7 +1222,7 @@ define i1 @lit_eq32_300(ptr %p) nounwind {
 }
 
 ; CHECK-LABEL: lit_ult32_200:
-; CHECK:       SUB X,X,199
+; CHECK:       SUB [[H:[A-Z]]],[[H]],199
 ; CHECK-NOT:   BNC
 ; CHECK:       RSR
 define i1 @lit_ult32_200(ptr %p) nounwind {

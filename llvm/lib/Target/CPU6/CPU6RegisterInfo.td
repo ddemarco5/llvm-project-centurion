@@ -78,7 +78,17 @@ let SubRegIndices = [sub_hi, sub_lo] in {
 // Define the classes of registers. This is to keep track of what registers should be used for what,
 // and register restrictions should be enforced here
 
-def GPR : RegisterClass<"CPU6", [i16], 8, (add rA, rB, rX, rY, rZ, rS, rC, rP)>;
+// The allocator takes the caller-saved C right after A and B: a callee-saved
+// register costs an STK and a POP the first time a function writes it. Then
+// Z, Y, X; X also holds the return address, and JSR writes it. A function
+// optimized for size takes X, Y, Z instead: X has one-byte forms (INX, DCX,
+// XAX), and X through Z save together in one STK X,5. Measured on the
+// metrics corpus (OPTIMIZATION_PLAN O3.1). S and P are reserved.
+def GPR : RegisterClass<"CPU6", [i16], 8, (add rA, rB, rX, rY, rZ, rS, rC, rP)> {
+  let AltOrders = [(add rA, rB, rC, rZ, rY, rX, rS, rP),
+                   (add rA, rB, rC, rX, rY, rZ, rS, rP)];
+  let AltOrderSelect = [{ return MF.getFunction().hasOptSize() ? 2 : 1; }];
+}
 
 // Unsigned MUL's low 16 bits. A destination of A, X, Z, or C receives the
 // high half and writes the low half into the next register (B, Y, S, P).
