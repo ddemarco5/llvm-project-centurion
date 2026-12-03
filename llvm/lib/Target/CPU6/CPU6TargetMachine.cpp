@@ -15,6 +15,7 @@
 #include "CPU6TargetMachine.h"
 #include "CPU6.h"
 #include "CPU6MachineFunctionInfo.h"
+#include "CPU6TargetTransformInfo.h"
 #include "TargetInfo/CPU6TargetInfo.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
@@ -44,6 +45,11 @@ CPU6TargetMachine::CPU6TargetMachine(const Target &T, const Triple &TT,
   // still outlines every function.
   setMachineOutliner(true);
   setSupportsDefaultOutlining(true);
+}
+
+TargetTransformInfo
+CPU6TargetMachine::getTargetTransformInfo(const Function &F) const {
+  return TargetTransformInfo(std::make_unique<CPU6TTIImpl>(this, F));
 }
 
 namespace {

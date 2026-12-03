@@ -31,6 +31,7 @@ add_llvm_target(CPU6CodeGen
     CPU6ShrinkInstrs.cpp
     CPU6Subtarget.cpp
     CPU6TargetMachine.cpp
+    CPU6TargetTransformInfo.cpp
 
     LINK_COMPONENTS
     Analysis
