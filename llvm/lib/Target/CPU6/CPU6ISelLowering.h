@@ -55,6 +55,29 @@ public:
     return true;
   }
 
+  // A byte is the low half of a word register (sub_lo), and a value wider
+  // than a word is split into words, so truncating to 8, 16 or 32 bits only
+  // picks a register out of what is already there.
+  bool isTruncateFree(Type *FromTy, Type *ToTy) const override {
+    if (!FromTy->isIntegerTy() || !ToTy->isIntegerTy())
+      return false;
+    return isTruncateFree(EVT::getEVT(FromTy), EVT::getEVT(ToTy));
+  }
+  bool isTruncateFree(EVT FromVT, EVT ToVT) const override {
+    if (!FromVT.isScalarInteger() || !ToVT.isScalarInteger())
+      return false;
+    unsigned To = ToVT.getSizeInBits();
+    return FromVT.getSizeInBits() > To && (To == 8 || To == 16 || To == 32);
+  }
+
+  // A narrower operation is never longer: an i32 operation is two word
+  // operations, and a byte operation is the size of the word one or, with a
+  // literal, a byte shorter. Most narrowing also needs isZExtFree, which is
+  // false: zero-extending a byte clears the high half with an instruction.
+  bool isNarrowingProfitable(SDNode *N, EVT SrcVT, EVT DestVT) const override {
+    return isTruncateFree(SrcVT, DestVT);
+  }
+
   // The modes instruction selection forms: a global plus a constant
   // (absaddr), or one register plus a constant that fits the access, a
   // signed byte for a byte and any word otherwise (addr, waddr). No
