@@ -198,9 +198,9 @@ def : Pat<(store GPR:$src, (absaddr abs16:$a)),
 // Word indexed load/store. XFR and STR name the data register, so two loaded
 // values can be live together. The byte loads and stores are with LDBYTE in
 // CPU6InstrCompiler.td.
-def : Pat<(i16 (load (addr GPR:$r, i16imm:$d))),
+def : Pat<(i16 (load (waddr GPR:$r, i16imm:$d))),
           (XFRidx GPR:$r, i16imm:$d)>;
-def : Pat<(store GPR:$src, (addr GPR:$r, i16imm:$d)),
+def : Pat<(store GPR:$src, (waddr GPR:$r, i16imm:$d)),
           (STRidx GPR:$src, GPR:$r, i16imm:$d)>;
 
 def : Pat<(frameaddr GPR:$r, i16imm:$d), (ADDimm GPR:$r, i16imm:$d)>;

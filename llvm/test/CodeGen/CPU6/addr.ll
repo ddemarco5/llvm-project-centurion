@@ -1,10 +1,10 @@
 ; Address selection. An indexed word is `XFR (r),dst,disp` or
 ; `STR src,(r),disp`: the data register is named, and the displacement is a
-; word. A symbol, or a symbol plus a constant, is the direct word form
-; (`XFR (g),dst` / `STR src,(g)`), so two of them can be live. A constant
-; that does not fit in a byte displacement is added first when the access
-; is a byte; a word displacement holds it. The address of a slot is S plus
-; the slot's distance from S.
+; word, so any constant offset folds into it. A symbol, or a symbol plus a
+; constant, is the direct word form (`XFR (g),dst` / `STR src,(g)`), so two
+; of them can be live. A byte access takes a signed-byte displacement; a
+; larger constant is added to the base first. The address of a slot is S
+; plus the slot's distance from S.
 ;
 ; RUN: llc -mtriple=cpu6 -O0 -verify-machineinstrs < %s | FileCheck %s
 
@@ -31,15 +31,35 @@ define i16 @disp(ptr %p) nounwind {
   ret i16 %v
 }
 
-; 200 does not fit. Add it, then load through the register.
+; 200 does not fit in a byte but does in the word displacement.
 ; CHECK-LABEL: far:
-; CHECK:       ADD A,A,200
-; CHECK-NEXT:  XFR (A),A,0
+; CHECK:       XFR (A),A,200
 ; CHECK-NEXT:  RSR
 define i16 @far(ptr %p) nounwind {
   %q = getelementptr i8, ptr %p, i16 200
   %v = load i16, ptr %q
   ret i16 %v
+}
+
+; A word store takes the same word displacement, negative here.
+; CHECK-LABEL: farst:
+; CHECK:       STR B,(A),-300
+; CHECK-NEXT:  RSR
+define void @farst(ptr %p, i16 %v) nounwind {
+  %q = getelementptr i8, ptr %p, i16 -300
+  store i16 %v, ptr %q
+  ret void
+}
+
+; A byte load's displacement is a signed byte, so 200 is added first.
+; CHECK-LABEL: farb:
+; CHECK:       ADD A,A,200
+; CHECK-NEXT:  LDAB (A),0
+; CHECK:       RSR
+define i8 @farb(ptr %p) nounwind {
+  %q = getelementptr i8, ptr %p, i16 200
+  %v = load i8, ptr %q
+  ret i8 %v
 }
 
 ; CHECK-LABEL: loadg:

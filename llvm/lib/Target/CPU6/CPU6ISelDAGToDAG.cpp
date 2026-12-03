@@ -45,6 +45,7 @@ private:
 
   void splitBaseOffset(SDValue N, SDValue &Base, SDValue &Disp, unsigned Bits);
   bool SelectAddr(SDValue N, SDValue &Base, SDValue &Disp);
+  bool SelectWordAddr(SDValue N, SDValue &Base, SDValue &Disp);
   bool SelectBignumAddr(SDValue N, SDValue &Base, SDValue &Disp);
   bool SelectBignumAbs(SDValue N, SDValue &Addr);
   bool SelectBlkIdx(SDValue N, SDValue &Base, SDValue &Disp);
@@ -182,9 +183,18 @@ void CPU6DAGToDAGISel::splitBaseOffset(SDValue N, SDValue &Base, SDValue &Disp,
   Disp = CurDAG->getSignedTargetConstant(Off, SDLoc(N), MVT::i16);
 }
 
-// `(r),disp`. lea_mod in webCenREE sign-extends the displacement byte.
+// `(r),disp` for a byte access. lea_mod in webCenREE sign-extends the
+// displacement byte.
 bool CPU6DAGToDAGISel::SelectAddr(SDValue N, SDValue &Base, SDValue &Disp) {
   splitBaseOffset(N, Base, Disp, 8);
+  return true;
+}
+
+// `(r),disp` for a word access. XFR and STR take a word displacement, so
+// any constant offset folds and needs no add.
+bool CPU6DAGToDAGISel::SelectWordAddr(SDValue N, SDValue &Base,
+                                      SDValue &Disp) {
+  splitBaseOffset(N, Base, Disp, 16);
   return true;
 }
 
