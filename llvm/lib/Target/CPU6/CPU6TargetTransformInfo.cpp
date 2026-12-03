@@ -60,3 +60,41 @@ InstructionCost CPU6TTIImpl::getArithmeticInstrCost(
     return Base;
   }
 }
+
+// Partial and runtime unrolling, by two at most. A CPU6 loop pays its
+// increment, compare and branch on every trip, and those are a large part of
+// a short body; unrolling by two removes half of them, and by four only a
+// quarter more for twice the code. The loop unroller only asks for these when
+// the function is not optimized for size (the OptSize thresholds are 0).
+// A loop with a call in it is left alone, and so is one with a floating-point
+// operation (a soft-float library call) or one getArithmeticInstrCost prices
+// as expensive: there the branch saved is small next to the body, and the
+// copy is not.
+void CPU6TTIImpl::getUnrollingPreferences(
+    Loop *L, ScalarEvolution &SE, TTI::UnrollingPreferences &UP,
+    OptimizationRemarkEmitter *ORE) const {
+  BaseT::getUnrollingPreferences(L, SE, UP, ORE);
+  for (BasicBlock *BB : L->blocks())
+    for (Instruction &I : *BB) {
+      if (const auto *CB = dyn_cast<CallBase>(&I))
+        if (!CB->getCalledFunction() ||
+            isLoweredToCall(CB->getCalledFunction()))
+          return;
+      if (I.getType()->isFloatingPointTy() ||
+          any_of(I.operands(), [](const Use &U) {
+            return U->getType()->isFloatingPointTy();
+          }))
+        return;
+      if (I.isBinaryOp() &&
+          getArithmeticInstrCost(I.getOpcode(), I.getType(),
+                                 TTI::TCK_SizeAndLatency) >=
+              TTI::TCC_Expensive)
+        return;
+    }
+  UP.Partial = UP.Runtime = true;
+  UP.PartialThreshold = 64;
+  UP.MaxCount = 2;
+  UP.OptSizeThreshold = 0;
+  UP.PartialOptSizeThreshold = 0;
+  UP.BEInsns = 2;
+}

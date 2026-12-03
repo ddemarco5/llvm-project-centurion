@@ -53,6 +53,10 @@ public:
     return TypeSize::getFixed(K == TargetTransformInfo::RGK_Scalar ? 16 : 0);
   }
 
+  void getUnrollingPreferences(Loop *L, ScalarEvolution &SE,
+                               TTI::UnrollingPreferences &UP,
+                               OptimizationRemarkEmitter *ORE) const override;
+
   bool isLSRCostLess(const TTI::LSRCost &C1,
                      const TTI::LSRCost &C2) const override;
 

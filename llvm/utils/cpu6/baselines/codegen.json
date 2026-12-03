@@ -103,6 +103,11 @@
    "bytes": 40,
    "insts": 15
   },
+  "CodeGen/byte-load-base.ll@O2": {
+   "status": "ok",
+   "bytes": 43,
+   "insts": 23
+  },
   "CodeGen/byte-mul.ll@O0": {
    "status": "ok",
    "bytes": 12,
@@ -375,8 +380,8 @@
   },
   "builtins/mulsf3.c@O2": {
    "status": "ok",
-   "bytes": 1560,
-   "insts": 572
+   "bytes": 1556,
+   "insts": 571
   },
   "builtins/subdf3.c@O2": {
    "status": "ok",
@@ -390,8 +395,8 @@
   },
   "builtins/truncdfsf2.c@O2": {
    "status": "ok",
-   "bytes": 817,
-   "insts": 291
+   "bytes": 810,
+   "insts": 290
   },
   "clang/abi-mem.c@O0": {
    "status": "ok",
@@ -535,8 +540,8 @@
   },
   "clang/vararg.c@O2": {
    "status": "ok",
-   "bytes": 159,
-   "insts": 61
+   "bytes": 198,
+   "insts": 75
   },
   "clang/vararg.c@Os": {
    "status": "ok",
@@ -1927,6 +1932,12 @@
   "CodeGen/byte-frame.ll@O2|palette": {
    "bytes": 20,
    "insts": 7,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/byte-load-base.ll@O2|sumb": {
+   "bytes": 43,
+   "insts": 23,
    "spills": 0,
    "reloads": 0
   },
@@ -3875,8 +3886,8 @@
    "reloads": 187
   },
   "builtins/mulsf3.c@O2|__mulsf3": {
-   "bytes": 1560,
-   "insts": 572,
+   "bytes": 1556,
+   "insts": 571,
    "spills": 36,
    "reloads": 65
   },
@@ -3893,10 +3904,10 @@
    "reloads": 0
   },
   "builtins/truncdfsf2.c@O2|__truncdfsf2": {
-   "bytes": 817,
-   "insts": 291,
+   "bytes": 810,
+   "insts": 290,
    "spills": 25,
-   "reloads": 48
+   "reloads": 43
   },
   "clang/abi-mem.c@O0|apply": {
    "bytes": 31,
@@ -7193,8 +7204,8 @@
    "reloads": 0
   },
   "clang/vararg.c@O2|sum_n": {
-   "bytes": 79,
-   "insts": 29,
+   "bytes": 118,
+   "insts": 43,
    "spills": 0,
    "reloads": 0
   },
@@ -7392,9 +7403,9 @@
   }
  },
  "totals": {
-  "bytes": 61186,
-  "insts": 19725,
+  "bytes": 61257,
+  "insts": 19760,
   "spills": 1280,
-  "reloads": 1836
+  "reloads": 1831
  }
 }
