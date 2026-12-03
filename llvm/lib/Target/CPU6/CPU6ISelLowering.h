@@ -82,6 +82,18 @@ public:
   // duplicates a return into the call's block only when it might.
   bool mayBeEmittedAsTailCall(const CallInst *CI) const override;
 
+  // CodeGenPrepare compares a value already computed for the branch (an
+  // add of -C, a shift) against zero. The instruction that made it set V
+  // (zero), so the compare goes away.
+  bool preferZeroCompareBranch() const override { return true; }
+
+  // and (seteq a, b), (seteq c, d) becomes seteq (or (xor a, b),
+  // (xor c, d)), 0: one branch instead of two compares, each a branch and a
+  // join. Only a word or a byte; a wider xor or or is a bignum instruction.
+  bool convertSetCCLogicToBitwiseLogic(EVT VT) const override {
+    return VT.isScalarInteger() && VT.getSizeInBits() <= 16;
+  }
+
   // Whether a cluster of switch cases becomes a jump table, by its size
   // against a compare and branch per case.
   bool isSuitableForJumpTable(const SwitchInst *SI, uint64_t NumCases,

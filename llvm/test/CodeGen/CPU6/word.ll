@@ -283,12 +283,13 @@ define i16 @divrr(i16 %a, i16 %b) {
 }
 
 ; Literal MUL with destination B: A is unchanged, and B holds the low half.
-; CHECK-LABEL: mul10:
-; CHECK:      MUL A,B,10
+; 11 is not 2^N + 1 or 2^N - 1, so it stays a MUL (mul-const.ll).
+; CHECK-LABEL: mul11:
+; CHECK:      MUL A,B,11
 ; CHECK-NEXT: XFR B,A
 ; CHECK-NEXT: RSR
-define i16 @mul10(i16 %a) {
-  %v = mul i16 %a, 10
+define i16 @mul11(i16 %a) {
+  %v = mul i16 %a, 11
   ret i16 %v
 }
 

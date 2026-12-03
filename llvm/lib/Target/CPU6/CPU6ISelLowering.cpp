@@ -1104,6 +1104,47 @@ static SDValue combineDivRem(SDNode *N,
   return SDValue();
 }
 
+// An i16 multiply by a constant that is 2^N + 1 or 2^N - 1 after its
+// trailing zeros: one or two shifts and an ADD or SUB (and a negate for a
+// negative constant). The literal MUL is a microcode loop; each one replaced
+// is about 87 microcycles fewer (CenREE speed-mulc.c). The shifts can be a
+// byte larger than MUL and its copy, so a function optimized for size keeps
+// the MUL, and so does -O0.
+static SDValue combineMulByConstant(SDNode *N, SelectionDAG &DAG) {
+  EVT VT = N->getValueType(0);
+  auto *C = dyn_cast<ConstantSDNode>(N->getOperand(1));
+  if (VT != MVT::i16 || !C || C->isOpaque() || DAG.shouldOptForSize() ||
+      DAG.getTarget().getOptLevel() == CodeGenOptLevel::None)
+    return SDValue();
+  APInt MulC = C->getAPIntValue().abs();
+  if (MulC.ule(2) || MulC.isPowerOf2())
+    return SDValue();
+  unsigned TZeros = MulC.countr_zero();
+  MulC.lshrInPlace(TZeros);
+  unsigned Op;
+  unsigned ShAmt;
+  if ((MulC - 1).isPowerOf2()) {
+    Op = ISD::ADD;
+    ShAmt = (MulC - 1).logBase2();
+  } else if ((MulC + 1).isPowerOf2()) {
+    Op = ISD::SUB;
+    ShAmt = (MulC + 1).logBase2();
+  } else {
+    return SDValue();
+  }
+  SDLoc DL(N);
+  SDValue X = N->getOperand(0);
+  SDValue Shl = DAG.getNode(ISD::SHL, DL, VT, X,
+                            DAG.getConstant(ShAmt + TZeros, DL, VT));
+  SDValue Low = TZeros ? DAG.getNode(ISD::SHL, DL, VT, X,
+                                     DAG.getConstant(TZeros, DL, VT))
+                       : X;
+  SDValue R = DAG.getNode(Op, DL, VT, Shl, Low);
+  if (C->getAPIntValue().isNegative())
+    R = DAG.getNegative(R, DL, VT);
+  return R;
+}
+
 SDValue CPU6TargetLowering::PerformDAGCombine(SDNode *N,
                                               DAGCombinerInfo &DCI) const {
   SelectionDAG &DAG = DCI.DAG;
@@ -1115,6 +1156,9 @@ SDValue CPU6TargetLowering::PerformDAGCombine(SDNode *N,
       return R;
     return combineMemcmpTest(N, DAG);
   case ISD::MUL:
+    if (SDValue V = combineMulByConstant(N, DAG))
+      return V;
+    [[fallthrough]];
   case ISD::SDIV:
   case ISD::SREM:
     if (DCI.isBeforeLegalize())

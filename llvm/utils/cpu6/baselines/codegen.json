@@ -115,8 +115,8 @@
   },
   "CodeGen/byte-mul.ll@O2": {
    "status": "ok",
-   "bytes": 12,
-   "insts": 6
+   "bytes": 13,
+   "insts": 8
   },
   "CodeGen/byte-mulhu.ll@O2": {
    "status": "ok",
@@ -228,6 +228,16 @@
    "bytes": 649,
    "insts": 238
   },
+  "CodeGen/mul-const.ll@O0": {
+   "status": "ok",
+   "bytes": 42,
+   "insts": 18
+  },
+  "CodeGen/mul-const.ll@O2": {
+   "status": "ok",
+   "bytes": 43,
+   "insts": 24
+  },
   "CodeGen/outliner.ll@O2": {
    "status": "ok",
    "bytes": 196,
@@ -272,6 +282,11 @@
    "status": "ok",
    "bytes": 78,
    "insts": 42
+  },
+  "CodeGen/setcc-logic.ll@O2": {
+   "status": "ok",
+   "bytes": 32,
+   "insts": 17
   },
   "CodeGen/spill.ll@O0": {
    "status": "ok",
@@ -1975,8 +1990,8 @@
    "reloads": 0
   },
   "CodeGen/byte-mul.ll@O2|mulb10": {
-   "bytes": 7,
-   "insts": 3,
+   "bytes": 8,
+   "insts": 5,
    "spills": 0,
    "reloads": 0
   },
@@ -2916,6 +2931,78 @@
    "spills": 0,
    "reloads": 0
   },
+  "CodeGen/mul-const.ll@O0|mul100": {
+   "bytes": 7,
+   "insts": 3,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/mul-const.ll@O0|mul24": {
+   "bytes": 7,
+   "insts": 3,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/mul-const.ll@O0|mul3": {
+   "bytes": 7,
+   "insts": 3,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/mul-const.ll@O0|mul3_os": {
+   "bytes": 7,
+   "insts": 3,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/mul-const.ll@O0|mul7": {
+   "bytes": 7,
+   "insts": 3,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/mul-const.ll@O0|mulm5": {
+   "bytes": 7,
+   "insts": 3,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/mul-const.ll@O2|mul100": {
+   "bytes": 7,
+   "insts": 3,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/mul-const.ll@O2|mul24": {
+   "bytes": 8,
+   "insts": 5,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/mul-const.ll@O2|mul3": {
+   "bytes": 6,
+   "insts": 4,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/mul-const.ll@O2|mul3_os": {
+   "bytes": 7,
+   "insts": 3,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/mul-const.ll@O2|mul7": {
+   "bytes": 6,
+   "insts": 4,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/mul-const.ll@O2|mulm5": {
+   "bytes": 9,
+   "insts": 5,
+   "spills": 0,
+   "reloads": 0
+  },
   "CodeGen/outliner.ll@O2+enable-machine-outliner=always|OUTLINED_FUNCTION_0": {
    "bytes": 10,
    "insts": 4,
@@ -3249,6 +3336,18 @@
   "CodeGen/rotate.ll@O2|rotr_var": {
    "bytes": 15,
    "insts": 8,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/setcc-logic.ll@O2|both_eq": {
+   "bytes": 18,
+   "insts": 10,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/setcc-logic.ll@O2|eq_dec": {
+   "bytes": 14,
+   "insts": 7,
    "spills": 0,
    "reloads": 0
   },
@@ -3780,7 +3879,7 @@
    "spills": 0,
    "reloads": 0
   },
-  "CodeGen/word.ll@O2|mul10": {
+  "CodeGen/word.ll@O2|mul11": {
    "bytes": 7,
    "insts": 3,
    "spills": 0,
@@ -7532,8 +7631,8 @@
   }
  },
  "totals": {
-  "bytes": 62304,
-  "insts": 20122,
+  "bytes": 62422,
+  "insts": 20183,
   "spills": 1288,
   "reloads": 1858
  }
