@@ -221,8 +221,8 @@ CPU6TargetLowering::CPU6TargetLowering(const TargetMachine &TM,
   }
 
   setBooleanContents(ZeroOrOneBooleanContent);
-  // IR order. The default, list-ilp, is shorter with fewer spills on the
-  // CodeGen tests; switching changes output (CLEANUP_PLAN 6.9).
+  // IR order. The list schedulers save about 2% of the corpus but grow some
+  // functions, __addsf3 by 98 bytes (CLEANUP_PLAN 6.9).
   setSchedulingPreference(Sched::Source);
 
   // Fold i32/i64/i128 mem op trees into 0x46 bignum before they split to i16.
@@ -2338,11 +2338,14 @@ CPU6TargetLowering::EmitWideShift(MachineInstr &MI,
     BCur[I] = VReg();
     BNext[I] = VReg();
   }
-  // Each block lists its counter PHI first, then the words from the highest
-  // down. The register allocator is sensitive to this order: low word first
-  // helps the left shifts and hurts the right ones.
+  // Each block lists its counter PHI first, then the words. The register
+  // allocator is sensitive to their order: low word first suits a left shift,
+  // high word first a right shift.
+  SmallVector<unsigned, 4> Order(N);
+  for (unsigned I = 0; I != N; ++I)
+    Order[I] = Left ? I : N - 1 - I;
   buildPhi2(Word, DL, WordsPhi, Words, BB, WordsDec, Word);
-  for (unsigned I = N; I-- > 0;) {
+  for (unsigned I : Order) {
     buildPhi2(Word, DL, WCur[I], Src[I], BB, WNext[I], Word);
     buildPhi2(Join, DL, AtJoin[I], Src[I], BB, WNext[I], Word);
     buildPhi2(Exit, DL, Dst[I], AtJoin[I], Join, BNext[I], Bit);
@@ -2371,7 +2374,7 @@ CPU6TargetLowering::EmitWideShift(MachineInstr &MI,
   Register BitsPhi = VReg();
   Register BitsDec = VReg();
   buildPhi2(Bit, DL, BitsPhi, Bits, Join, BitsDec, Bit);
-  for (unsigned I = N; I-- > 0;)
+  for (unsigned I : Order)
     buildPhi2(Bit, DL, BCur[I], AtJoin[I], Join, BNext[I], Bit);
 
   // Carry travels low to high on a left shift and high to low on a right
