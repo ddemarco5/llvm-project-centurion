@@ -242,6 +242,22 @@ CPU6TargetLowering::CPU6TargetLowering(const TargetMachine &TM,
   setTargetDAGCombine({ISD::MUL, ISD::SDIV, ISD::SREM});
 }
 
+bool CPU6TargetLowering::isLegalAddressingMode(const DataLayout &DL,
+                                               const AddrMode &AM, Type *Ty,
+                                               unsigned AddrSpace,
+                                               Instruction *I) const {
+  // A scale of 1 with no base register is just the base register.
+  bool HasReg = AM.HasBaseReg || AM.Scale == 1;
+  if (AM.Scale > 1 || AM.Scale < 0 || (AM.HasBaseReg && AM.Scale == 1))
+    return false;
+  if (AM.BaseGV)
+    return !HasReg && isInt<16>(AM.BaseOffs);
+  if (!HasReg)
+    return isInt<16>(AM.BaseOffs);
+  bool Byte = Ty && Ty->isSized() && DL.getTypeStoreSize(Ty) == 1;
+  return Byte ? isInt<8>(AM.BaseOffs) : isInt<16>(AM.BaseOffs);
+}
+
 // +1 for a byte and +2 for a word, the only strides LDA_I / LDA_D implement.
 // SUB's constant is on the right; negating it turns `sub p, 2` into -2.
 static std::optional<int64_t> addrDelta(const SDNode *Op) {

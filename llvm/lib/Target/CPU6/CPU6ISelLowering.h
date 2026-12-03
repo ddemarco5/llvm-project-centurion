@@ -55,6 +55,15 @@ public:
     return true;
   }
 
+  // The modes instruction selection forms: a global plus a constant
+  // (absaddr), or one register plus a constant that fits the access, a
+  // signed byte for a byte and any word otherwise (addr, waddr). No
+  // register plus register and no scaled index. LSR and CodeGenPrepare's
+  // address sinking ask this through BasicTTIImpl.
+  bool isLegalAddressingMode(const DataLayout &DL, const AddrMode &AM,
+                             Type *Ty, unsigned AddrSpace,
+                             Instruction *I = nullptr) const override;
+
   // Post-increment and pre-decrement only, and only by the access size.
   bool getPreIndexedAddressParts(SDNode *N, SDValue &Base, SDValue &Offset,
                                  ISD::MemIndexedMode &AM,
