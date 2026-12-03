@@ -332,6 +332,10 @@ class DoubleRegImm32<bits<8> opcode, string opstr,
   let Lo = dst;
   let Word = imm;
 }
+// isReMaterializable lets isReMaterializableImpl accept the one ADDimm that
+// is safe to repeat: a stack slot's address (frame index plus a constant)
+// whose flag writes are dead. Any other ADDimm stays rejected.
+let isReMaterializable = 1 in
 def ADDimm : DoubleRegImm32<0x50, "ADD">;
 // Same literal tail: odd high nibble, even destination, big-endian imm16.
 // load7: `51 10 7f ff` sub A,A; `52 10 00 02` and A,A; `53 10 00 01` or A,A;

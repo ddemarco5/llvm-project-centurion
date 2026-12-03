@@ -482,16 +482,51 @@ unsigned CPU6InstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
   return MI.getDesc().getSize();
 }
 
+static bool flagDefsDead(const MachineInstr &MI) {
+  for (const MachineOperand &MO : MI.implicit_operands())
+    if (MO.isReg() && MO.isDef() && !MO.isDead())
+      return false;
+  return true;
+}
+
+// A stack slot's address: ADDimm of a frame index, before PEI turns the
+// index into S or X.
+static bool isFrameAddress(const MachineInstr &MI) {
+  return MI.getOpcode() == CPU6::ADDimm && MI.getOperand(1).isFI();
+}
+
 bool CPU6InstrInfo::isReMaterializableImpl(const MachineInstr &MI) const {
   // The generic check rejects every physreg def. XFRimm's only extra defs
-  // are Minus and Value, and a dead one is not a value anyone reads.
-  if (MI.getOpcode() == CPU6::XFRimm) {
-    for (const MachineOperand &MO : MI.implicit_operands())
-      if (MO.isReg() && MO.isDef() && !MO.isDead())
-        return false;
-    return true;
-  }
+  // are Minus and Value, and a dead one is not a value anyone reads. A slot
+  // address reads only S (or X), which is fixed for the whole body, so
+  // repeating its ADD is a 4-byte instruction in place of a spill and every
+  // reload.
+  if (MI.getOpcode() == CPU6::XFRimm || isFrameAddress(MI))
+    return flagDefsDead(MI);
+  if (MI.getOpcode() == CPU6::ADDimm)
+    return false;
   return TargetInstrInfo::isReMaterializableImpl(MI);
+}
+
+void CPU6InstrInfo::reMaterialize(MachineBasicBlock &MBB,
+                                  MachineBasicBlock::iterator I,
+                                  Register DestReg, unsigned SubIdx,
+                                  const MachineInstr &Orig,
+                                  LaneBitmask UsedLanes) const {
+  // A repeated ADD also writes Fault and Link, and no other instruction
+  // forms the address without them. A copy is placed just before a use of
+  // the address, and Link is only live inside shift and rotate chains,
+  // which do not use one. Stop rather than miscompile if that ever changes.
+  if (isFrameAddress(Orig)) {
+    const TargetRegisterInfo &TRI = getRegisterInfo();
+    for (MCRegister Flag : {CPU6::rF, CPU6::rL})
+      if (MBB.computeRegisterLiveness(&TRI, Flag, I) ==
+          MachineBasicBlock::LQR_Live)
+        reportFatalInternalError(
+            "CPU6: rematerialized stack-slot address would clobber a live "
+            "flag");
+  }
+  TargetInstrInfo::reMaterialize(MBB, I, DestReg, SubIdx, Orig, UsedLanes);
 }
 
 // A call outline is a 3-byte JSR plus a 1-byte RSR in the outlined body.

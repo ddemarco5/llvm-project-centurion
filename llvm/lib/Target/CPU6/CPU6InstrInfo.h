@@ -107,6 +107,11 @@ public:
 
   bool isReMaterializableImpl(const MachineInstr &MI) const override;
 
+  void reMaterialize(MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
+                     Register DestReg, unsigned SubIdx,
+                     const MachineInstr &Orig,
+                     LaneBitmask UsedLanes) const override;
+
   bool isFunctionSafeToOutlineFrom(MachineFunction &MF,
                                    bool OutlineFromLinkOnceODRs) const override;
   bool shouldOutlineFromFunctionByDefault(MachineFunction &MF) const override;

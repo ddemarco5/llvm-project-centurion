@@ -12,13 +12,13 @@
   },
   "CodeGen/addr.ll@O0": {
    "status": "ok",
-   "bytes": 178,
-   "insts": 69
+   "bytes": 189,
+   "insts": 74
   },
   "CodeGen/addr.ll@O2": {
    "status": "ok",
-   "bytes": 153,
-   "insts": 60
+   "bytes": 162,
+   "insts": 64
   },
   "CodeGen/atomic.ll@O0": {
    "status": "ok",
@@ -330,8 +330,8 @@
   },
   "builtins/divdf3.c@O2": {
    "status": "ok",
-   "bytes": 5297,
-   "insts": 1768
+   "bytes": 5306,
+   "insts": 1772
   },
   "builtins/extendsfdf2.c@O2": {
    "status": "ok",
@@ -370,8 +370,8 @@
   },
   "builtins/muldf3.c@O2": {
    "status": "ok",
-   "bytes": 3416,
-   "insts": 1199
+   "bytes": 3409,
+   "insts": 1197
   },
   "builtins/mulsf3.c@O2": {
    "status": "ok",
@@ -560,13 +560,13 @@
   },
   "stdlibs/mandelbrot-16.c@O2": {
    "status": "ok",
-   "bytes": 580,
-   "insts": 180
+   "bytes": 543,
+   "insts": 171
   },
   "stdlibs/mandelbrot-fixed.c@O2": {
    "status": "ok",
-   "bytes": 1006,
-   "insts": 316
+   "bytes": 976,
+   "insts": 308
   },
   "stdlibs/mandelbrot.c@O2": {
    "status": "ok",
@@ -623,14 +623,26 @@
    "reloads": 0
   },
   "CodeGen/addr.ll@O0|far": {
-   "bytes": 9,
-   "insts": 3,
+   "bytes": 5,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/addr.ll@O0|farb": {
+   "bytes": 10,
+   "insts": 4,
    "spills": 0,
    "reloads": 0
   },
   "CodeGen/addr.ll@O0|farslot": {
    "bytes": 17,
    "insts": 5,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/addr.ll@O0|farst": {
+   "bytes": 5,
+   "insts": 2,
    "spills": 0,
    "reloads": 0
   },
@@ -743,7 +755,13 @@
    "reloads": 0
   },
   "CodeGen/addr.ll@O2|far": {
-   "bytes": 9,
+   "bytes": 5,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/addr.ll@O2|farb": {
+   "bytes": 8,
    "insts": 3,
    "spills": 0,
    "reloads": 0
@@ -751,6 +769,12 @@
   "CodeGen/addr.ll@O2|farslot": {
    "bytes": 13,
    "insts": 4,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/addr.ll@O2|farst": {
+   "bytes": 5,
+   "insts": 2,
    "spills": 0,
    "reloads": 0
   },
@@ -3791,9 +3815,9 @@
    "reloads": 2
   },
   "builtins/divdf3.c@O2|__divdf3": {
-   "bytes": 5297,
-   "insts": 1768,
-   "spills": 147,
+   "bytes": 5306,
+   "insts": 1772,
+   "spills": 146,
    "reloads": 294
   },
   "builtins/extendsfdf2.c@O2|__extendsfdf2": {
@@ -3845,10 +3869,10 @@
    "reloads": 0
   },
   "builtins/muldf3.c@O2|__muldf3": {
-   "bytes": 3416,
-   "insts": 1199,
-   "spills": 108,
-   "reloads": 188
+   "bytes": 3409,
+   "insts": 1197,
+   "spills": 107,
+   "reloads": 187
   },
   "builtins/mulsf3.c@O2|__mulsf3": {
    "bytes": 1560,
@@ -7337,10 +7361,10 @@
    "reloads": 0
   },
   "stdlibs/mandelbrot-16.c@O2|main": {
-   "bytes": 520,
-   "insts": 161,
-   "spills": 11,
-   "reloads": 12
+   "bytes": 483,
+   "insts": 152,
+   "spills": 6,
+   "reloads": 7
   },
   "stdlibs/mandelbrot-fixed.c@O2|fixed_mul": {
    "bytes": 77,
@@ -7349,10 +7373,10 @@
    "reloads": 0
   },
   "stdlibs/mandelbrot-fixed.c@O2|main": {
-   "bytes": 929,
-   "insts": 294,
-   "spills": 29,
-   "reloads": 36
+   "bytes": 899,
+   "insts": 286,
+   "spills": 26,
+   "reloads": 32
   },
   "stdlibs/mandelbrot.c@O2|main": {
    "bytes": 461,
@@ -7368,9 +7392,9 @@
   }
  },
  "totals": {
-  "bytes": 61231,
-  "insts": 19731,
-  "spills": 1290,
-  "reloads": 1846
+  "bytes": 61186,
+  "insts": 19725,
+  "spills": 1280,
+  "reloads": 1836
  }
 }
