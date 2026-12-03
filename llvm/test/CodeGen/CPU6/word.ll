@@ -143,13 +143,13 @@ define i16 @lshr8(i16 %a) {
   ret i16 %v
 }
 
-; An i32 shift by a constant splits into i16 shifts. The low half's top bit
-; reaches the high half through a logical shift of 15.
+; An i32 shift by a small constant is one-bit steps: SLR shifts the low
+; word (B) and leaves its top bit in Link, and RLR rotates it into the high
+; word (A).
 ; CHECK-LABEL: shl32:
-; CHECK-DAG: SLR
-; CHECK-DAG: SRR
-; CHECK-DAG: AND
-; CHECK:     RSR
+; CHECK:      SLR B,0
+; CHECK-NEXT: RLR A,0
+; CHECK-NEXT: RSR
 define i32 @shl32(i32 %a) {
   %v = shl i32 %a, 1
   ret i32 %v

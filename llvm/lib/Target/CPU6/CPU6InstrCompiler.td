@@ -272,6 +272,25 @@ def WSHIFT8 : CPU6CustomPseudo<(outs GPR:$d0, GPR:$d1, GPR:$d2, GPR:$d3,
 }
 }
 
+// Wide shift by a constant $n of 1 to 15 bits. EmitWideShiftConst writes
+// $n one-bit steps that carry from word to word through Link.
+// The operand lists are N GPRs named $d0.. and $s0.., built with !dag.
+let Defs = FLMV in
+foreach N = [2, 3, 4, 5, 8] in {
+  defvar Regs = !listsplat(GPR, N);
+  defvar Ds = !foreach(I, !range(N), "d" # I);
+  defvar Ss = !foreach(I, !range(N), "s" # I);
+  def WSHIFTK # N
+      : CPU6CustomPseudo<!dag(outs, Regs, Ds),
+                         !con(!dag(ins, Regs, Ss), (ins i16imm:$n, i16imm:$k)),
+                         "#WSHIFTK" # N, ""> {
+    let Pattern = [!con(!dag(set, Regs, Ds),
+                        (set !con(!dag(!cast<SDNode>("CPU6wshiftk" # N), Regs,
+                                       Ss),
+                                  (? (i16 timm:$n), (i16 timm:$k)))))];
+  }
+}
+
 //===----------------------------------------------------------------------===//
 // Loads and stores
 //===----------------------------------------------------------------------===//

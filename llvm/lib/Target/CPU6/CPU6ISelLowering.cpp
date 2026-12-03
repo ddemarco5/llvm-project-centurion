@@ -164,6 +164,8 @@ CPU6TargetLowering::CPU6TargetLowering(const TargetMachine &TM,
   setOperationAction({ISD::SHL, ISD::SRL, ISD::SRA}, MVT::i32, Custom);
   setOperationAction({ISD::SHL, ISD::SRL, ISD::SRA}, MVT::i64, Custom);
   setOperationAction({ISD::SHL, ISD::SRL, ISD::SRA}, MVT::i128, Custom);
+  // A funnel shift left by a small constant is the same Link chain.
+  setOperationAction(ISD::FSHL, {MVT::i32, MVT::i64}, Custom);
   // Signed multiply and divide are 0x46 at every width the encoding allows.
   // Unsigned divide is not: D is signed, so udiv and urem stay libcalls.
   setOperationAction({ISD::MUL, ISD::SDIV, ISD::SREM}, MVT::i32, Custom);
@@ -1715,10 +1717,44 @@ static SDValue makeWideShift(ArrayRef<SDValue> Words, SDValue Amt,
   return DAG.getNode(Opc, DL, DAG.getVTList(VTs), Ops);
 }
 
+// Most bits a constant wide shift moves through Link one step at a time.
+// Each step is one 2-byte shift or rotate per word (plus a 1-byte RL on the
+// first step of a logical right shift). ExpandShiftByConstant instead shifts
+// every word and ORs in the bits that cross, masking with a 4-byte AND, which
+// costs more than three steps. An i32's two words from that expansion often
+// fold into the code around them (the soft-float builtins), so an i32 takes
+// one step only.
+static unsigned maxLinkShiftBits(EVT VT) { return VT == MVT::i32 ? 1 : 3; }
+
+static SDValue makeWideShiftConst(ArrayRef<SDValue> Words, unsigned Amt,
+                                  unsigned Kind, const SDLoc &DL,
+                                  SelectionDAG &DAG) {
+  SmallVector<EVT, 4> VTs(Words.size(), MVT::i16);
+  SmallVector<SDValue, 8> Ops(Words.begin(), Words.end());
+  Ops.push_back(DAG.getTargetConstant(Amt, DL, MVT::i16));
+  Ops.push_back(DAG.getTargetConstant(Kind, DL, MVT::i16));
+  unsigned Opc;
+  switch (Words.size()) {
+  case 2: Opc = CPU6ISD::WSHIFTK2; break;
+  case 3: Opc = CPU6ISD::WSHIFTK3; break;
+  case 4: Opc = CPU6ISD::WSHIFTK4; break;
+  case 5: Opc = CPU6ISD::WSHIFTK5; break;
+  default:
+    assert(Words.size() == 8 && "WSHIFTK of 2, 3, 4, 5 or 8 words");
+    Opc = CPU6ISD::WSHIFTK8;
+    break;
+  }
+  return DAG.getNode(Opc, DL, DAG.getVTList(VTs), Ops);
+}
+
 // The type legalizer asks before it splits a variable i32, i64, or i128
-// shift into parts. A constant is left for ExpandShiftByConstant, which is a
-// word move plus an immediate SLR or SRR. Anything else is one WSHIFTn of
-// every word. A leftover multiply, signed divide, or remainder, and a
+// shift into parts. A constant of 1 to maxLinkShiftBits is a WSHIFTKn of
+// every word. Any other constant is left for ExpandShiftByConstant, which is
+// a word move plus an immediate SLR or SRR. Anything else is one WSHIFTn of
+// every word. A funnel shift left of an i32 or i64 by 1 to maxLinkShiftBits
+// is a WSHIFTKn of the low operand's top word and the high operand's words;
+// other funnel shifts are expanded. A leftover multiply, signed divide, or
+// remainder, and a
 // leftover i128 add, subtract, or negate, is the same bignum instruction the
 // store combine emits, writing a stack slot.
 void CPU6TargetLowering::ReplaceNodeResults(SDNode *N,
@@ -1729,16 +1765,40 @@ void CPU6TargetLowering::ReplaceNodeResults(SDNode *N,
   if (Opc == ISD::SHL || Opc == ISD::SRL || Opc == ISD::SRA) {
     if (VT != MVT::i32 && VT != MVT::i64 && VT != MVT::i128)
       return;
-    if (isa<ConstantSDNode>(N->getOperand(1)))
+    auto *C = dyn_cast<ConstantSDNode>(N->getOperand(1));
+    if (C && (C->isZero() || C->getZExtValue() > maxLinkShiftBits(VT)))
       return;
 
     SDLoc DL(N);
     SmallVector<SDValue, 8> Words;
     collectShiftWords(N->getOperand(0), Words, DAG, DL);
     SDValue Parts =
-        makeWideShift(Words, N->getOperand(1), wideShiftKind(Opc), DL, DAG);
+        C ? makeWideShiftConst(Words, C->getZExtValue(), wideShiftKind(Opc),
+                               DL, DAG)
+          : makeWideShift(Words, N->getOperand(1), wideShiftKind(Opc), DL,
+                          DAG);
     SmallVector<SDValue, 8> Out;
     for (unsigned I = 0, E = Words.size(); I != E; ++I)
+      Out.push_back(Parts.getValue(I));
+    Results.push_back(buildShiftResult(Out, DAG, DL));
+    return;
+  }
+  if (Opc == ISD::FSHL) {
+    auto *C = dyn_cast<ConstantSDNode>(N->getOperand(2));
+    if (!C)
+      return;
+    unsigned Amt = C->getZExtValue() % VT.getSizeInBits();
+    if (Amt == 0 || Amt > maxLinkShiftBits(VT))
+      return;
+
+    SDLoc DL(N);
+    SmallVector<SDValue, 8> Lo, Words;
+    collectShiftWords(N->getOperand(1), Lo, DAG, DL);
+    Words.push_back(Lo.back());
+    collectShiftWords(N->getOperand(0), Words, DAG, DL);
+    SDValue Parts = makeWideShiftConst(Words, Amt, WShiftLeft, DL, DAG);
+    SmallVector<SDValue, 8> Out;
+    for (unsigned I = 1, E = Words.size(); I != E; ++I)
       Out.push_back(Parts.getValue(I));
     Results.push_back(buildShiftResult(Out, DAG, DL));
     return;
@@ -1967,6 +2027,12 @@ CPU6TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   case CPU6::WSHIFT4:
   case CPU6::WSHIFT8:
     return EmitWideShift(MI, BB);
+  case CPU6::WSHIFTK2:
+  case CPU6::WSHIFTK3:
+  case CPU6::WSHIFTK4:
+  case CPU6::WSHIFTK5:
+  case CPU6::WSHIFTK8:
+    return EmitWideShiftConst(MI, BB);
   case CPU6::SHLrr:
   case CPU6::SRArr:
   case CPU6::SRLrr:
@@ -2561,6 +2627,59 @@ CPU6TargetLowering::EmitWideShift(MachineInstr &MI,
 
   MI.eraseFromParent();
   return Exit;
+}
+
+// A wide shift by a constant n of 1 to 15 bits, as n one-bit steps with no
+// loop. A step shifts the end word the bits leave from with SLR or SRR, which
+// puts the bit shifted out in Link (CenREE shift-link.s), then rotates each
+// following word through Link with RLR or RRR. A logical right shift starts
+// with RL and rotates the top word too, so a zero comes in; after that step
+// the top bit is clear and SRR is a logical shift. XFR leaves Link alone, so
+// the copies two-address rewriting puts between the steps keep the carry.
+MachineBasicBlock *
+CPU6TargetLowering::EmitWideShiftConst(MachineInstr &MI,
+                                       MachineBasicBlock *BB) const {
+  MachineFunction *MF = BB->getParent();
+  MachineRegisterInfo &MRI = MF->getRegInfo();
+  const TargetInstrInfo &TII = *MF->getSubtarget().getInstrInfo();
+  const DebugLoc &DL = MI.getDebugLoc();
+
+  unsigned N = MI.getNumExplicitDefs();
+  unsigned Amt = MI.getOperand(2 * N).getImm();
+  unsigned Kind = MI.getOperand(2 * N + 1).getImm();
+  assert(Amt >= 1 && Amt <= 15 && "constant wide shift of 1 to 15 bits");
+
+  SmallVector<Register, 8> Cur(N);
+  for (unsigned I = 0; I != N; ++I)
+    Cur[I] = MI.getOperand(N + I).getReg();
+
+  // Words in the order the carry visits them: low to high on a left shift,
+  // high to low on a right shift.
+  SmallVector<unsigned, 8> Order(N);
+  for (unsigned I = 0; I != N; ++I)
+    Order[I] = Kind == WShiftLeft ? I : N - 1 - I;
+
+  for (unsigned Step = 0; Step != Amt; ++Step) {
+    bool Logical = Kind == WShiftLRight && Step == 0;
+    if (Logical)
+      BuildMI(*BB, MI, DL, TII.get(CPU6::RL));
+    for (unsigned J = 0; J != N; ++J) {
+      unsigned Opc = CPU6::RLR;
+      if (Kind != WShiftLeft)
+        Opc = J == 0 && !Logical ? CPU6::SRR : CPU6::RRR;
+      else if (J == 0)
+        Opc = CPU6::SLR;
+      Register Next = MRI.createVirtualRegister(&CPU6::GPRRegClass);
+      BuildMI(*BB, MI, DL, TII.get(Opc), Next).addReg(Cur[Order[J]]).addImm(0);
+      Cur[Order[J]] = Next;
+    }
+  }
+  for (unsigned I = 0; I != N; ++I)
+    BuildMI(*BB, MI, DL, TII.get(TargetOpcode::COPY), MI.getOperand(I).getReg())
+        .addReg(Cur[I]);
+
+  MI.eraseFromParent();
+  return BB;
 }
 
 // A variable shift or rotate. The count is a nibble in the instruction, so

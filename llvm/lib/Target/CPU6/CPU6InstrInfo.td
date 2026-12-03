@@ -296,6 +296,12 @@ class SDT_CPU6WShift<int N>
 def CPU6wshift2 : CPU6SDNode<"WSHIFT2", SDT_CPU6WShift<2>>;
 def CPU6wshift4 : CPU6SDNode<"WSHIFT4", SDT_CPU6WShift<4>>;
 def CPU6wshift8 : CPU6SDNode<"WSHIFT8", SDT_CPU6WShift<8>>;
+// The same shift by a constant of 1 to 15 bits: the count is a target
+// constant as well. Besides 2, 4 and 8 words, a funnel shift of an i32 or
+// i64 moves 3 or 5 (the top word of the low operand, then the high operand).
+// See EmitWideShiftConst.
+foreach N = [2, 3, 4, 5, 8] in
+def CPU6wshiftk # N : CPU6SDNode<"WSHIFTK" # N, SDT_CPU6WShift<N>>;
 
 //===----------------------------------------------------------------------===//
 // Predicates and transforms

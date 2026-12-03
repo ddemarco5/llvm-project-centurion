@@ -174,6 +174,8 @@ private:
   // N-word variable shift. The same inserter serves every width.
   MachineBasicBlock *EmitWideShift(MachineInstr &MI,
                                    MachineBasicBlock *BB) const;
+  MachineBasicBlock *EmitWideShiftConst(MachineInstr &MI,
+                                        MachineBasicBlock *BB) const;
 
   // Signed i16 quotient and remainder. DIV is unsigned, so both are
   // magnitudes, one DIV, then the sign is put back.

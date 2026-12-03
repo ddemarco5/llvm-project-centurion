@@ -340,8 +340,8 @@
   },
   "CodeGen/wide-shift.ll@O2": {
    "status": "ok",
-   "bytes": 480,
-   "insts": 182
+   "bytes": 543,
+   "insts": 216
   },
   "CodeGen/widen.ll@O2": {
    "status": "ok",
@@ -350,18 +350,18 @@
   },
   "CodeGen/word.ll@O2": {
    "status": "ok",
-   "bytes": 165,
-   "insts": 95
+   "bytes": 156,
+   "insts": 91
   },
   "builtins/adddf3.c@O2": {
    "status": "ok",
-   "bytes": 4099,
-   "insts": 1512
+   "bytes": 4003,
+   "insts": 1490
   },
   "builtins/addsf3.c@O2": {
    "status": "ok",
-   "bytes": 2046,
-   "insts": 792
+   "bytes": 2037,
+   "insts": 782
   },
   "builtins/comparedf2.c@O2": {
    "status": "ok",
@@ -375,8 +375,8 @@
   },
   "builtins/divdf3.c@O2": {
    "status": "ok",
-   "bytes": 5297,
-   "insts": 1765
+   "bytes": 5076,
+   "insts": 1673
   },
   "builtins/extendsfdf2.c@O2": {
    "status": "ok",
@@ -415,13 +415,13 @@
   },
   "builtins/muldf3.c@O2": {
    "status": "ok",
-   "bytes": 3358,
-   "insts": 1178
+   "bytes": 3345,
+   "insts": 1165
   },
   "builtins/mulsf3.c@O2": {
    "status": "ok",
-   "bytes": 1530,
-   "insts": 563
+   "bytes": 1477,
+   "insts": 544
   },
   "builtins/subdf3.c@O2": {
    "status": "ok",
@@ -610,8 +610,8 @@
   },
   "stdlibs/mandelbrot-fixed.c@O2": {
    "status": "ok",
-   "bytes": 947,
-   "insts": 299
+   "bytes": 943,
+   "insts": 297
   },
   "stdlibs/mandelbrot.c@O2": {
    "status": "ok",
@@ -3733,9 +3733,39 @@
    "spills": 0,
    "reloads": 0
   },
+  "CodeGen/wide-shift.ll@O2|cashr1": {
+   "bytes": 4,
+   "insts": 3,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/wide-shift.ll@O2|clshr2": {
+   "bytes": 19,
+   "insts": 8,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/wide-shift.ll@O2|clshr3_64": {
+   "bytes": 24,
+   "insts": 14,
+   "spills": 0,
+   "reloads": 0
+  },
   "CodeGen/wide-shift.ll@O2|cshl": {
    "bytes": 15,
    "insts": 7,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/wide-shift.ll@O2|cshl1": {
+   "bytes": 5,
+   "insts": 3,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/wide-shift.ll@O2|fshl1": {
+   "bytes": 11,
+   "insts": 6,
    "spills": 0,
    "reloads": 0
   },
@@ -3938,8 +3968,8 @@
    "reloads": 0
   },
   "CodeGen/word.ll@O2|shl32": {
-   "bytes": 14,
-   "insts": 7,
+   "bytes": 5,
+   "insts": 3,
    "spills": 0,
    "reloads": 0
   },
@@ -3980,16 +4010,16 @@
    "reloads": 0
   },
   "builtins/adddf3.c@O2|__adddf3": {
-   "bytes": 4099,
-   "insts": 1512,
-   "spills": 88,
-   "reloads": 237
+   "bytes": 4003,
+   "insts": 1490,
+   "spills": 105,
+   "reloads": 231
   },
   "builtins/addsf3.c@O2|__addsf3": {
-   "bytes": 2046,
-   "insts": 792,
-   "spills": 26,
-   "reloads": 66
+   "bytes": 2037,
+   "insts": 782,
+   "spills": 24,
+   "reloads": 73
   },
   "builtins/comparedf2.c@O2|__cmpdf2": {
    "bytes": 663,
@@ -4088,10 +4118,10 @@
    "reloads": 2
   },
   "builtins/divdf3.c@O2|__divdf3": {
-   "bytes": 5297,
-   "insts": 1765,
-   "spills": 143,
-   "reloads": 293
+   "bytes": 5076,
+   "insts": 1673,
+   "spills": 149,
+   "reloads": 281
   },
   "builtins/extendsfdf2.c@O2|__extendsfdf2": {
    "bytes": 422,
@@ -4142,16 +4172,16 @@
    "reloads": 0
   },
   "builtins/muldf3.c@O2|__muldf3": {
-   "bytes": 3358,
-   "insts": 1178,
-   "spills": 100,
-   "reloads": 186
+   "bytes": 3345,
+   "insts": 1165,
+   "spills": 108,
+   "reloads": 194
   },
   "builtins/mulsf3.c@O2|__mulsf3": {
-   "bytes": 1530,
-   "insts": 563,
-   "spills": 38,
-   "reloads": 58
+   "bytes": 1477,
+   "insts": 544,
+   "spills": 33,
+   "reloads": 55
   },
   "builtins/subdf3.c@O2|__subdf3": {
    "bytes": 71,
@@ -7646,10 +7676,10 @@
    "reloads": 0
   },
   "stdlibs/mandelbrot-fixed.c@O2|main": {
-   "bytes": 870,
-   "insts": 277,
+   "bytes": 866,
+   "insts": 275,
    "spills": 26,
-   "reloads": 32
+   "reloads": 33
   },
   "stdlibs/mandelbrot.c@O2|main": {
    "bytes": 435,
@@ -7665,9 +7695,9 @@
   }
  },
  "totals": {
-  "bytes": 62269,
-  "insts": 20187,
-  "spills": 1280,
-  "reloads": 1849
+  "bytes": 61927,
+  "insts": 20059,
+  "spills": 1304,
+  "reloads": 1844
  }
 }
