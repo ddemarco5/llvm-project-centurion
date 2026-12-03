@@ -1,9 +1,10 @@
 // CPU6 run harness for CenREE (https://eciv.net/meisaka/cen/cen.html).
 //
 // Paste this whole file into the page once (built-in browser,
-// mcp__Claude_Browser__javascript_tool). It defines window.cpu6Run; then
-// paste a <name>.run.js written by llvm/utils/cpu6/cenree/image.py, which is
-// one cpu6Run({...}) call. See the cpu6-cenree-browser skill.
+// mcp__Claude_Browser__javascript_tool). It defines window.cpu6Run and
+// window.cpu6RunZ; then paste a <name>.run.js written by
+// llvm/utils/cpu6/cenree/image.py, which is one `await cpu6RunZ({...})`
+// call. See the cpu6-cenree-browser skill.
 //
 // Page globals used (webCenREE src/cen.ts, v0.20):
 //   cpu     microcode simulator: reset(), step(), at_boundry, memaddr,
@@ -112,6 +113,29 @@
     if (opts.name) res.name = opts.name;
     window.__last = res;
     return JSON.stringify(res);
+  };
+
+  // cpu6Run with the image packed: opts.imgZ is the image zlib-compressed and
+  // base64-encoded, opts.imgLen its length in bytes. This is what image.py
+  // writes. The text to paste is about a third the size of the hex, and a
+  // copy that loses or changes characters fails zlib's checksum or the
+  // length check instead of running a damaged image. Returns a promise of
+  // cpu6Run's JSON string, so call it with await.
+  window.cpu6RunZ = async function cpu6RunZ(opts) {
+    const fail = (error) => JSON.stringify({ pass: false, error, name: opts.name });
+    let img;
+    try {
+      const z = Uint8Array.from(atob(opts.imgZ.replace(/\s+/g, '')), (c) => c.charCodeAt(0));
+      const s = new Blob([z]).stream().pipeThrough(new DecompressionStream('deflate'));
+      img = new Uint8Array(await new Response(s).arrayBuffer());
+    } catch (e) {
+      return fail('imgZ does not inflate (bad copy?): ' + e);
+    }
+    if (img.length !== opts.imgLen)
+      return fail(`imgZ inflates to ${img.length} bytes, expected ${opts.imgLen}`);
+    const { imgZ, imgLen, ...rest } = opts;
+    rest.img = Array.from(img, (b) => b.toString(16).padStart(2, '0')).join('');
+    return cpu6Run(rest);
   };
 
   // Microcycles spent at PCs in [lo, hi) from the last run, e.g. one loop body.

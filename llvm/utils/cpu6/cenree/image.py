@@ -8,8 +8,10 @@ linked first, so the image starts at 0x100 with `XFR S,0xF000; JSR main; HLT`.
 The link is ld.lld -m elf32cpu6 -T lld/ELF/cpu6.ld --image-base=0x100.
 
 Writes NAME.elf, NAME.bin, NAME.lst (llvm-objdump -d, to map logged PCs to
-instructions), and NAME.run.js: one cpu6Run({...}) call to paste into the
-CenREE page after harness.js (see the cpu6-cenree-browser skill).
+instructions), and NAME.run.js: one `await cpu6RunZ({...})` call to paste
+into the CenREE page after harness.js (see the cpu6-cenree-browser skill).
+The image travels zlib-compressed and base64-encoded, so a damaged copy fails
+to inflate instead of running.
 
 Self-checking programs report through globals the harness reads back:
   cpu6_status   16-bit word, 0x600D means pass (expected automatically)
@@ -21,11 +23,13 @@ Source comments add more:
 """
 
 import argparse
+import base64
 import json
 import os
 import re
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -175,7 +179,8 @@ def main():
     img = binf.read_bytes()
     call = {
         "name": out.name,
-        "img": img.hex(),
+        "imgZ": base64.b64encode(zlib.compress(img, 9)).decode("ascii"),
+        "imgLen": len(img),
         "base": 0x100,
         "entry": syms[entry_sym][0],
         "halts": halts,
@@ -184,7 +189,7 @@ def main():
     }
     if steps:
         call["steps"] = steps
-    js = "cpu6Run(" + json.dumps(call) + ")\n"
+    js = "await cpu6RunZ(" + json.dumps(call) + ")\n"
     out.with_suffix(".run.js").write_text(js, encoding="utf-8")
     print(f"{binf}: {len(img)} bytes, entry 0x{call['entry']:x}, "
           f"HLT at {[hex(h) for h in halts]}, checks {sorted(expects)}")

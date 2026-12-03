@@ -37,8 +37,9 @@ py -3 llvm\utils\cpu6\cenree\image.py llvm\utils\cpu6\cenree\programs\add.c -o b
 - `--putchar` links `rt/putchar.c` (MUX0 console). `--builtins float|double`
   compiles and links the compiler-rt soft-float builtins.
 - Output: `add.elf`, `add.bin`, `add.lst` (`llvm-objdump -d`, to match logged
-  PCs to instructions), and `add.run.js`, one `cpu6Run({...})` call holding
-  the image hex, entry, HLT addresses, and the memory to check.
+  PCs to instructions), and `add.run.js`, one `await cpu6RunZ({...})` call
+  holding the image (zlib-compressed, base64), entry, HLT addresses, and the
+  memory to check.
 
 ### Writing a test program
 
@@ -76,8 +77,12 @@ Built-in browser tools (`mcp__Claude_Browser__*`):
 1. Read `llvm\utils\cpu6\cenree\harness.js` and pass its whole text to
    `javascript_tool`. It returns `"cpu6Run loaded"` and stays loaded until the
    page reloads (check with `typeof cpu6Run`).
-2. Pass the contents of `build\cenree\<name>.run.js` to `javascript_tool`.
-   The result is JSON:
+2. Pass the contents of `build\cenree\<name>.run.js` to `javascript_tool`
+   exactly as written. Copy the text whole; never retype or reformat the
+   image. A copy that loses characters returns `pass: false` with an `error`
+   (`imgZ does not inflate` or a length mismatch) instead of running a
+   damaged image. The page cannot fetch files from localhost, so pasting is
+   the only way in. The result is JSON:
 
 ```json
 {"pass":true,"halted":true,"cleanHalt":true,"finalPc":"0x107",
@@ -85,9 +90,11 @@ Built-in browser tools (`mcp__Claude_Browser__*`):
  "mismatches":[],"console":"","ms":1,"name":"add"}
 ```
 
+Several `run.js` calls can go in one `javascript_tool` call:
+`JSON.stringify([await cpu6RunZ(...), await cpu6RunZ(...)])`.
+
 Bring-up baseline (2026-11-30, hosted v0.23, the backend as of
-`23.x-cpu6` at `a9438640`, `-O2`). Several `run.js` calls can go in one
-`javascript_tool` call, joined into an array:
+`23.x-cpu6` at `a9438640`, `-O2`):
 
 | Program | Image bytes | Instructions | Microcycles | Console |
 |---|---|---|---|---|
