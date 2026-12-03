@@ -6,6 +6,10 @@
 ; register plus a nonzero signed byte selects the indexed form. A bare
 ; pointer, or an address used by more than one of these operations, stays a
 ; register.
+;
+; The i32 divide and remainder functions are optsize: at -O2, CodeGenPrepare
+; otherwise wraps them in a run-time 16-bit bypass (div-bypass.ll), and the
+; bignum D and DRM forms here are its slow path.
 
 @src32 = global i32 1
 @dst32 = global i32 2
@@ -316,7 +320,7 @@ define void @m32_commuted() nounwind {
 ; CHECK-LABEL: d32:
 ; CHECK:       D 3,3,(src32),(dst32)
 ; CHECK-NEXT:  RSR
-define void @d32() nounwind {
+define void @d32() nounwind optsize {
   %a = load i32, ptr @dst32, align 1
   %b = load i32, ptr @src32, align 1
   %c = sdiv i32 %a, %b
@@ -332,7 +336,7 @@ define void @d32() nounwind {
 ; CHECK:       ZAD 3,3,(a32),{{[B-Z]}}
 ; CHECK-NEXT:  XFR A,c32
 ; CHECK-NEXT:  DRM 3,3,(b32),{{[B-Z]}}
-define void @drm32() nounwind {
+define void @drm32() nounwind optsize {
   %a = load i32, ptr @a32, align 1
   %b = load i32, ptr @b32, align 1
   %r = srem i32 %a, %b
@@ -368,7 +372,7 @@ define void @m32_rr(ptr %p, ptr %q) nounwind {
 ; CHECK:       DRM 3,3,
 ; CHECK-NEXT:  INR S,3
 ; CHECK-NEXT:  RSR
-define void @drm32_in_place() nounwind {
+define void @drm32_in_place() nounwind optsize {
   %a = load i32, ptr @dst32, align 1
   %b = load i32, ptr @src32, align 1
   %r = srem i32 %a, %b
@@ -461,7 +465,7 @@ define void @zsu32_rr(ptr %d, ptr %s) nounwind {
 
 ; CHECK-LABEL: d32_rr:
 ; CHECK:       D 3,3,{{[A-Z]+}},{{[A-Z]+}}
-define void @d32_rr(ptr %p, ptr %q) nounwind {
+define void @d32_rr(ptr %p, ptr %q) nounwind optsize {
   %a = load i32, ptr %p, align 1
   %b = load i32, ptr %q, align 1
   %c = sdiv i32 %a, %b
@@ -473,7 +477,7 @@ define void @d32_rr(ptr %p, ptr %q) nounwind {
 ; CHECK-LABEL: drm32_rr:
 ; CHECK:       ZAD 3,3,
 ; CHECK:       DRM 3,3,
-define void @drm32_rr(ptr %r, ptr %a, ptr %b) nounwind {
+define void @drm32_rr(ptr %r, ptr %a, ptr %b) nounwind optsize {
   %x = load i32, ptr %a, align 1
   %y = load i32, ptr %b, align 1
   %z = srem i32 %x, %y
@@ -484,7 +488,7 @@ define void @drm32_rr(ptr %r, ptr %a, ptr %b) nounwind {
 ; CHECK-LABEL: drm32_over_divisor:
 ; CHECK:       ZAD 3,3,
 ; CHECK:       DRM 3,3,
-define void @drm32_over_divisor() nounwind {
+define void @drm32_over_divisor() nounwind optsize {
   %a = load i32, ptr @dst32, align 1
   %b = load i32, ptr @src32, align 1
   %r = srem i32 %a, %b

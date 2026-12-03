@@ -46,13 +46,15 @@ define i64 @sdiv64_clobber(ptr %p, i64 %b) nounwind {
   ret i64 %m
 }
 
-; The store is to the divisor, which DRM reads in place.
+; The store is to the divisor, which DRM reads in place. optsize keeps the
+; i32 remainder a DRM: at -O2 CodeGenPrepare otherwise adds a 16-bit bypass
+; (div-bypass.ll) in front of it.
 ; CHECK-LABEL: srem_clobber:
 ; CHECK-NOT:   (B)
 ; CHECK:       DRM 3,3,B,
 ; CHECK:       STR [[Z:[A-Z]+]],(B),2
 ; CHECK-NEXT:  STR [[Z]],(B),0
-define i32 @srem_clobber(ptr %p, ptr %q) nounwind {
+define i32 @srem_clobber(ptr %p, ptr %q) nounwind optsize {
   %a = load i32, ptr %p
   %b = load i32, ptr %q
   store i32 0, ptr %q

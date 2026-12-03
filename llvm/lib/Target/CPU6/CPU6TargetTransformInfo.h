@@ -57,6 +57,13 @@ public:
                                TTI::UnrollingPreferences &UP,
                                OptimizationRemarkEmitter *ORE) const override;
 
+  // One DIV leaves an i16 quotient and remainder together (DIVREMrr), and a
+  // signed pair is lowered onto that unsigned one. DivRemPairs then keeps a
+  // remainder next to its quotient instead of rebuilding it as x - q * y.
+  bool hasDivRemOp(Type *DataType, bool IsSigned) const override {
+    return DataType->isIntegerTy(16);
+  }
+
   bool isLSRCostLess(const TTI::LSRCost &C1,
                      const TTI::LSRCost &C2) const override;
 

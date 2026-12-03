@@ -19,6 +19,7 @@
 #include "llvm/IR/Argument.h"
 #include "llvm/IR/Function.h"
 #include "llvm/MC/MCRegister.h"
+#include "llvm/Target/TargetMachine.h"
 #include <algorithm>
 #include <cstring>
 #include <optional>
@@ -120,21 +121,15 @@ CPU6TargetLowering::CPU6TargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::MULHS, MVT::i16, Expand);
   // DIV is the word opcode 0x78. There is no byte divide. A byte quotient or
   // remainder is promoted to i16: signed operands are sign-extended, unsigned
-  // operands are zero-extended, and the i16 result is truncated. Promoting
-  // an i8 urem stops there. It yields an i16 urem, which is not an
-  // instruction; the Expand below rewrites that i16 urem.
+  // operands are zero-extended, and the i16 result is truncated.
   setOperationAction({ISD::SDIV, ISD::UDIV, ISD::SREM, ISD::UREM}, MVT::i8,
                      Promote);
-  // expandREM prefers a *DIVREM node whenever that node is Legal or Custom.
-  // Both default to Legal, and nothing selects them, so leave them Expand.
-  // Otherwise an unsigned remainder becomes an unselectable udivrem instead
-  // of udiv, mul, and sub.
-  for (MVT VT : {MVT::i8, MVT::i16})
-    setOperationAction({ISD::SDIVREM, ISD::UDIVREM}, VT, Expand);
-  // Unsigned remainder has no opcode. i16 UDIV is the low half of DIV, so
-  // expandREM rewrites x % y as x - (x / y) * y. That is also the sequence
-  // an i8 urem reaches after promotion.
-  setOperationAction(ISD::UREM, MVT::i16, Expand);
+  // i16 UREM and UDIVREM stay Legal: DIV with destination A leaves the
+  // remainder there and the quotient in B (REMrr, REMimm, DIVREMrr), and the
+  // combiner joins a udiv and a urem of the same operands into one udivrem.
+  // The other *DIVREM nodes are Expand; nothing selects them.
+  setOperationAction({ISD::SDIVREM, ISD::UDIVREM}, MVT::i8, Expand);
+  setOperationAction(ISD::SDIVREM, MVT::i16, Expand);
   // DIV is unsigned. Signed quotient and remainder are lowered onto it.
   setOperationAction({ISD::SDIV, ISD::SREM}, MVT::i16, Custom);
   setOperationAction(ISD::SIGN_EXTEND_INREG, MVT::i1, Expand);
@@ -174,6 +169,12 @@ CPU6TargetLowering::CPU6TargetLowering(const TargetMachine &TM,
   setOperationAction({ISD::MUL, ISD::SDIV, ISD::SREM}, MVT::i64, Custom);
   setOperationAction({ISD::MUL, ISD::SDIV, ISD::SREM, ISD::ADD, ISD::SUB},
                      MVT::i128, Custom);
+  // At -O2, CodeGenPrepare checks the operands of an i32 divide or remainder
+  // at run time and, when both fit in 16 bits, takes one DIV instead of the
+  // 0x46 bignum divide or the library call. It skips functions optimized for
+  // size.
+  if (TM.getOptLevel() >= CodeGenOptLevel::Default)
+    addBypassSlowDiv(32, 16);
   setOperationAction({ISD::SHL_PARTS, ISD::SRL_PARTS, ISD::SRA_PARTS}, MVT::i16,
                      Expand);
   setOperationAction(ISD::BRCOND, MVT::Other, Expand);
@@ -240,6 +241,7 @@ CPU6TargetLowering::CPU6TargetLowering(const TargetMachine &TM,
   // A bignum multiply, divide or remainder whose value no store takes is
   // lowered before type legalization; see combineBignumValue.
   setTargetDAGCombine({ISD::MUL, ISD::SDIV, ISD::SREM});
+  setTargetDAGCombine({ISD::UDIV, ISD::UREM});
 }
 
 bool CPU6TargetLowering::isLegalAddressingMode(const DataLayout &DL,
@@ -1080,6 +1082,28 @@ static SDValue combineMemcmpTest(SDNode *N, SelectionDAG &DAG) {
   return ResVT == MVT::i16 ? X : DAG.getNode(ISD::TRUNCATE, DL, ResVT, X);
 }
 
+// An i16 udiv and urem of the same operands become one udivrem, the two
+// halves of a single DIV (DIVREMrr). The generic combiner only does this
+// when neither node is legal on its own.
+static SDValue combineDivRem(SDNode *N,
+                             TargetLowering::DAGCombinerInfo &DCI) {
+  if (N->getValueType(0) != MVT::i16)
+    return SDValue();
+  bool IsDiv = N->getOpcode() == ISD::UDIV;
+  unsigned Other = IsDiv ? ISD::UREM : ISD::UDIV;
+  SDValue X = N->getOperand(0), Y = N->getOperand(1);
+  for (SDNode *U : X->users()) {
+    if (U == N || U->getOpcode() != Other || U->getOperand(0) != X ||
+        U->getOperand(1) != Y)
+      continue;
+    SDValue DR = DCI.DAG.getNode(ISD::UDIVREM, SDLoc(N),
+                                 DCI.DAG.getVTList(MVT::i16, MVT::i16), X, Y);
+    DCI.CombineTo(U, DR.getValue(IsDiv ? 1 : 0));
+    return DR.getValue(IsDiv ? 0 : 1);
+  }
+  return SDValue();
+}
+
 SDValue CPU6TargetLowering::PerformDAGCombine(SDNode *N,
                                               DAGCombinerInfo &DCI) const {
   SelectionDAG &DAG = DCI.DAG;
@@ -1096,6 +1120,9 @@ SDValue CPU6TargetLowering::PerformDAGCombine(SDNode *N,
     if (DCI.isBeforeLegalize())
       return combineBignumValue(N, DAG);
     break;
+  case ISD::UDIV:
+  case ISD::UREM:
+    return combineDivRem(N, DCI);
   case ISD::ADD:
   case ISD::SUB:
     if (DCI.isBeforeLegalize())
@@ -1645,8 +1672,7 @@ void CPU6TargetLowering::ReplaceNodeResults(SDNode *N,
 // sign. DIV is unsigned. Magnitudes use an unsigned negate so that INT16_MIN
 // (0x8000) becomes 32768, which still fits in the word; a signed negate of
 // that value does not. The quotient is negated when the signs differ. The
-// remainder magnitude is |n| - quot * |d|, negated when the dividend is
-// negative.
+// remainder magnitude is |n| urem |d|, negated when the dividend is negative.
 SDValue CPU6TargetLowering::LowerDivRem(SDValue Op, SelectionDAG &DAG) const {
   SDLoc DL(Op);
   EVT VT = Op.getValueType();
@@ -1666,8 +1692,7 @@ SDValue CPU6TargetLowering::LowerDivRem(SDValue Op, SelectionDAG &DAG) const {
     SDValue NQ = DAG.getNode(ISD::SUB, DL, VT, Zero, UQ);
     return DAG.getSelectCC(DL, NNeg, DNeg, NQ, UQ, ISD::SETNE);
   }
-  SDValue UR =
-      DAG.getNode(ISD::SUB, DL, VT, UN, DAG.getNode(ISD::MUL, DL, VT, UQ, UD));
+  SDValue UR = DAG.getNode(ISD::UREM, DL, VT, UN, UD);
   SDValue NR = DAG.getNode(ISD::SUB, DL, VT, Zero, UR);
   return DAG.getSelectCC(DL, N, Zero, NR, UR, ISD::SETLT);
 }
@@ -1845,6 +1870,10 @@ CPU6TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
     return EmitMulLow(MI, BB);
   case CPU6::DIVrr:
     return EmitDiv(MI, BB);
+  case CPU6::REMrr:
+  case CPU6::REMimm:
+  case CPU6::DIVREMrr:
+    return EmitRem(MI, BB);
   case CPU6::MULlohi:
     return EmitMulLoHi(MI, BB);
   case CPU6::MEMCPYLOOP:
@@ -1889,6 +1918,45 @@ MachineBasicBlock *CPU6TargetLowering::EmitDiv(MachineInstr &MI,
   BuildMI(*BB, MI, DL, TII.get(TargetOpcode::COPY), CPU6::rB).addReg(Dividend);
   BuildMI(*BB, MI, DL, TII.get(CPU6::DIVB)).addReg(Divisor);
   BuildMI(*BB, MI, DL, TII.get(TargetOpcode::COPY), Dst).addReg(CPU6::rB);
+  MI.eraseFromParent();
+  return BB;
+}
+
+// i16 urem and udivrem. REMrr and DIVREMrr copy the dividend into A, and
+// DIVA divides A by the divisor, writing the remainder to A and the quotient
+// to B. REMimm is the literal DIV with destination A: A = src % imm,
+// B = src / imm, and the dividend stays where it is.
+MachineBasicBlock *CPU6TargetLowering::EmitRem(MachineInstr &MI,
+                                               MachineBasicBlock *BB) const {
+  const TargetInstrInfo &TII = *BB->getParent()->getSubtarget().getInstrInfo();
+  const DebugLoc &DL = MI.getDebugLoc();
+  if (MI.getOpcode() == CPU6::DIVREMrr) {
+    BuildMI(*BB, MI, DL, TII.get(TargetOpcode::COPY), CPU6::rA)
+        .addReg(MI.getOperand(2).getReg());
+    BuildMI(*BB, MI, DL, TII.get(CPU6::DIVA))
+        .addReg(MI.getOperand(3).getReg());
+    BuildMI(*BB, MI, DL, TII.get(TargetOpcode::COPY), MI.getOperand(0).getReg())
+        .addReg(CPU6::rB);
+    BuildMI(*BB, MI, DL, TII.get(TargetOpcode::COPY), MI.getOperand(1).getReg())
+        .addReg(CPU6::rA);
+    MI.eraseFromParent();
+    return BB;
+  }
+  Register Dst = MI.getOperand(0).getReg();
+  Register Dividend = MI.getOperand(1).getReg();
+
+  if (MI.getOpcode() == CPU6::REMimm) {
+    BuildMI(*BB, MI, DL, TII.get(CPU6::DIVimm), CPU6::rA)
+        .addReg(Dividend)
+        .addImm(MI.getOperand(2).getImm())
+        .addReg(CPU6::rB, RegState::ImplicitDefine | RegState::Dead);
+  } else {
+    BuildMI(*BB, MI, DL, TII.get(TargetOpcode::COPY), CPU6::rA)
+        .addReg(Dividend);
+    BuildMI(*BB, MI, DL, TII.get(CPU6::DIVA))
+        .addReg(MI.getOperand(2).getReg());
+  }
+  BuildMI(*BB, MI, DL, TII.get(TargetOpcode::COPY), Dst).addReg(CPU6::rA);
   MI.eraseFromParent();
   return BB;
 }

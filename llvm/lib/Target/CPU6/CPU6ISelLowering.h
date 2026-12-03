@@ -95,9 +95,12 @@ public:
                                   SDValue &Offset, ISD::MemIndexedMode &AM,
                                   SelectionDAG &DAG) const override;
 
-  // DIV is one instruction, so a constant divisor stays DIVimmLo.
+  // DIV is one instruction for any integer up to 16 bits (a narrower one is
+  // promoted), so a constant divisor stays DIVimmLo or the literal DIV. The
+  // DAG also asks with a compare's i1 result type before turning
+  // `x % c == k` into a multiply by an inverse.
   bool isIntDivCheap(EVT VT, AttributeList) const override {
-    return VT == MVT::i16;
+    return VT.isScalarInteger() && VT.getSizeInBits() <= 16;
   }
 
   // No floating-point hardware. f32/f64 stay SoftenFloat via libcalls.
@@ -165,6 +168,7 @@ private:
                                     MachineBasicBlock *BB) const;
   MachineBasicBlock *EmitMulLow(MachineInstr &MI, MachineBasicBlock *BB) const;
   MachineBasicBlock *EmitDiv(MachineInstr &MI, MachineBasicBlock *BB) const;
+  MachineBasicBlock *EmitRem(MachineInstr &MI, MachineBasicBlock *BB) const;
   MachineBasicBlock *EmitMulLoHi(MachineInstr &MI, MachineBasicBlock *BB) const;
   MachineBasicBlock *EmitMemLoop(MachineInstr &MI, MachineBasicBlock *BB) const;
   // -1/0/1 from the flags of the compare glued to this pseudo.

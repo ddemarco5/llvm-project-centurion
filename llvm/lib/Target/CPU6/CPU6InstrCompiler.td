@@ -123,6 +123,17 @@ def DIVB : CPU6Inst16<(outs), (ins GPR:$src), "DIV", "$src,B"> {
   let Inst{7-4} = src;
   let Inst{3-0} = 2;
 }
+// Destination A, the first register of the A:B pair. A is read as the
+// dividend, and only A: B is not part of it. The remainder is written to A
+// and the quotient to B.
+let Uses = [rA], Defs = [rA, rB, rF, rL, rM, rV], isCodeGenOnly = 1,
+    hasSideEffects = 0, mayLoad = 0, mayStore = 0 in
+def DIVA : CPU6Inst16<(outs), (ins GPR:$src), "DIV", "$src,A"> {
+  bits<4> src;
+  let Inst{15-8} = 0x78;
+  let Inst{7-4} = src;
+  let Inst{3-0} = 0;
+}
 // Literal MUL and DIV with the destination restricted the same way:
 // dst = src * imm or src / imm, and only B or Y are selected, so the written
 // register is the low half or the quotient.
@@ -147,6 +158,24 @@ let Defs = FLMV in
 def DIVrr : CPU6CustomPseudo<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
                              "#DIV", "$dst,$a,$b">;
 def : Pat<(udiv GPR:$a, GPR:$b), (DIVrr GPR:$a, GPR:$b)>;
+// The i16 remainder is the other half of the same DIV. EmitRem copies the
+// dividend into A and uses DIVA, which leaves the remainder in A. With a
+// constant divisor it is the literal DIV with destination A, A = src % imm
+// (B takes the quotient), and the dividend may be in any register.
+let Defs = FLMV in {
+def REMrr : CPU6CustomPseudo<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
+                             "#REM", "$dst,$a,$b">;
+def REMimm : CPU6CustomPseudo<(outs GPR:$dst), (ins GPR:$a, i16imm:$imm),
+                              "#REM", "$dst,$a,$imm">;
+}
+def : Pat<(urem GPR:$a, GPR:$b), (REMrr GPR:$a, GPR:$b)>;
+// A quotient and remainder of the same operands are both halves of one DIVA.
+let Defs = FLMV in
+def DIVREMrr : CPU6CustomPseudo<(outs GPR:$q, GPR:$r), (ins GPR:$a, GPR:$b),
+                                "#DIVREM", "$q,$r,$a,$b"> {
+  let Pattern = [(set GPR:$q, GPR:$r, (udivrem GPR:$a, GPR:$b))];
+}
+def : Pat<(urem GPR:$a, (i16 imm:$imm)), (REMimm GPR:$a, imm:$imm)>;
 // umul_lohi is the node the type legalizer emits when it splits a multiply
 // wider than i16. An i32 mul becomes one i16 umul_lohi of the low halves
 // plus i16 muls for the cross terms. An i64 mul splits into i32 muls, and

@@ -17,12 +17,14 @@ define i8 @mulhu_rr(i8 %a, i8 %b) nounwind {
   ret i8 %r
 }
 
-; Remainder by 10 is the fractal's -O2 narrowing. The magic multiply is an
-; i8 mulhu by 0xCD, printed as the signed constant -51 before this lowering.
+; Remainder by 10 is the fractal's -O2 narrowing. Division up to 16 bits is
+; cheap (one DIV), so it stays a remainder rather than a magic multiply: the
+; byte is zero-extended and the literal DIV with destination A leaves n % 10
+; in A.
 ; CHECK-LABEL: rem10:
-; CHECK:    MUL
-; CHECK:    SRR {{[A-Z]}},7
-; CHECK:    RSR
+; CHECK-NOT:  MUL
+; CHECK:      DIV A,A,10
+; CHECK-NEXT: RSR
 define i8 @rem10(i8 %n) nounwind {
   %r = urem i8 %n, 10
   ret i8 %r
