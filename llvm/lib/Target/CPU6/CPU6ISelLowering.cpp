@@ -179,12 +179,11 @@ CPU6TargetLowering::CPU6TargetLowering(const TargetMachine &TM,
   setOperationAction({ISD::SHL_PARTS, ISD::SRL_PARTS, ISD::SRA_PARTS}, MVT::i16,
                      Expand);
   setOperationAction(ISD::BRCOND, MVT::Other, Expand);
-  // A switch is a tree of compares. brind is legal (JMP (r)), which alone
-  // lets switch lowering build jump tables, so the entry minimum is what
-  // keeps them out. BR_JT has no pattern; Expand turns one formed anyway
-  // into a load and brind.
+  // A jump table is a list of absolute block addresses. BR_JT has no
+  // pattern; Expand turns it into the entry's load, XFR (r),r,table with the
+  // index doubled, and brind (JMP (r)). isSuitableForJumpTable picks the
+  // switches that get one.
   setOperationAction(ISD::BR_JT, MVT::Other, Expand);
-  setMinimumJumpTableEntries(UINT_MAX);
   // S is the stack pointer the prologue adjusts. Callee-saved spills go
   // through it via STK and POP.
   setStackPointerRegisterToSaveRestore(CPU6::rS);
@@ -1402,6 +1401,21 @@ bool CPU6TargetLowering::mayBeEmittedAsTailCall(const CallInst *CI) const {
     Words += divideCeil(DL.getTypeAllocSize(CI->getArgOperand(I)->getType()), 2);
   }
   return Words <= 2;
+}
+
+bool CPU6TargetLowering::isSuitableForJumpTable(const SwitchInst *SI,
+                                                uint64_t NumCases,
+                                                uint64_t Range,
+                                                ProfileSummaryInfo *PSI,
+                                                BlockFrequencyInfo *BFI) const {
+  // The dispatch is a range check (SUB, BNL), SLA, XFR (r),r,table and
+  // JMP (r): about 13 bytes, then a 2-byte entry for each value in Range.
+  // A compare and a branch is about 7 bytes for each case.
+  uint64_t TableBytes = 13 + 2 * Range;
+  uint64_t ChainBytes = 7 * NumCases;
+  if (SI->getFunction()->hasOptSize())
+    return TableBytes < ChainBytes;
+  return TableBytes <= 2 * ChainBytes;
 }
 
 SDValue CPU6TargetLowering::LowerCall(CallLoweringInfo &CLI,

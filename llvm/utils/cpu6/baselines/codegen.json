@@ -198,6 +198,16 @@
    "bytes": 33,
    "insts": 17
   },
+  "CodeGen/jump-table.ll@O0": {
+   "status": "ok",
+   "bytes": 500,
+   "insts": 168
+  },
+  "CodeGen/jump-table.ll@O2": {
+   "status": "ok",
+   "bytes": 256,
+   "insts": 93
+  },
   "CodeGen/load-imm.ll@O0": {
    "status": "ok",
    "bytes": 5,
@@ -285,13 +295,13 @@
   },
   "CodeGen/tail.ll@O0": {
    "status": "ok",
-   "bytes": 111,
-   "insts": 45
+   "bytes": 158,
+   "insts": 62
   },
   "CodeGen/tail.ll@O2": {
    "status": "ok",
-   "bytes": 94,
-   "insts": 40
+   "bytes": 106,
+   "insts": 45
   },
   "CodeGen/vararg.ll@O0": {
    "status": "ok",
@@ -2564,6 +2574,66 @@
    "spills": 0,
    "reloads": 0
   },
+  "CodeGen/jump-table.ll@O0|dense": {
+   "bytes": 99,
+   "insts": 33,
+   "spills": 2,
+   "reloads": 6
+  },
+  "CodeGen/jump-table.ll@O0|dense_os": {
+   "bytes": 85,
+   "insts": 29,
+   "spills": 2,
+   "reloads": 5
+  },
+  "CodeGen/jump-table.ll@O0|sparse": {
+   "bytes": 99,
+   "insts": 33,
+   "spills": 2,
+   "reloads": 6
+  },
+  "CodeGen/jump-table.ll@O0|sparse_os": {
+   "bytes": 135,
+   "insts": 45,
+   "spills": 2,
+   "reloads": 9
+  },
+  "CodeGen/jump-table.ll@O0|three": {
+   "bytes": 82,
+   "insts": 28,
+   "spills": 2,
+   "reloads": 5
+  },
+  "CodeGen/jump-table.ll@O2|dense": {
+   "bytes": 49,
+   "insts": 18,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/jump-table.ll@O2|dense_os": {
+   "bytes": 43,
+   "insts": 16,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/jump-table.ll@O2|sparse": {
+   "bytes": 49,
+   "insts": 18,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/jump-table.ll@O2|sparse_os": {
+   "bytes": 74,
+   "insts": 26,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/jump-table.ll@O2|three": {
+   "bytes": 41,
+   "insts": 15,
+   "spills": 0,
+   "reloads": 0
+  },
   "CodeGen/load-imm.ll@O0|load_imm": {
    "bytes": 5,
    "insts": 2,
@@ -3380,6 +3450,12 @@
    "spills": 0,
    "reloads": 0
   },
+  "CodeGen/tail.ll@O0|pick": {
+   "bytes": 47,
+   "insts": 17,
+   "spills": 3,
+   "reloads": 3
+  },
   "CodeGen/tail.ll@O0|stack": {
    "bytes": 26,
    "insts": 12,
@@ -3425,6 +3501,12 @@
   "CodeGen/tail.ll@O2|newy": {
    "bytes": 14,
    "insts": 7,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/tail.ll@O2|pick": {
+   "bytes": 12,
+   "insts": 5,
    "spills": 0,
    "reloads": 0
   },
@@ -7450,9 +7532,9 @@
   }
  },
  "totals": {
-  "bytes": 61489,
-  "insts": 19839,
-  "spills": 1275,
-  "reloads": 1824
+  "bytes": 62304,
+  "insts": 20122,
+  "spills": 1288,
+  "reloads": 1858
  }
 }

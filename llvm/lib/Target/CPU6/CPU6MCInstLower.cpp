@@ -30,11 +30,12 @@ void CPU6MCInstLower::lowerInstruction(const MachineInstr *MI,
   }
 }
 
-// Sym, plus the operand's offset when it has one. A basic block has none.
+// Sym, plus the operand's offset when it has one. A basic block and a jump
+// table have none.
 MCOperand CPU6MCInstLower::lowerSymbolOperand(const MachineOperand &MO,
                                               MCSymbol *Sym) const {
   const MCExpr *Expr = MCSymbolRefExpr::create(Sym, Ctx);
-  if (!MO.isMBB() && MO.getOffset())
+  if (!MO.isMBB() && !MO.isJTI() && MO.getOffset())
     Expr = MCBinaryExpr::createAdd(
         Expr, MCConstantExpr::create(MO.getOffset(), Ctx), Ctx);
   return MCOperand::createExpr(Expr);
@@ -62,6 +63,8 @@ bool CPU6MCInstLower::lowerOperand(const MachineOperand &MO,
   } else if (MO.isBlockAddress()) {
     MCOp = lowerSymbolOperand(
         MO, Printer.GetBlockAddressSymbol(MO.getBlockAddress()));
+  } else if (MO.isJTI()) {
+    MCOp = lowerSymbolOperand(MO, Printer.GetJTISymbol(MO.getIndex()));
   } else if (MO.isRegMask()) {
     return false;
   } else {

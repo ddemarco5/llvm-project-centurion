@@ -380,7 +380,7 @@ def XFRimm : RRW32<0x55, (outs GPR:$dst), (ins abs16:$imm), "XFR",
 // there. The inverse of STRidx, and loadRegFromStackSlot's reload with S
 // as the base and a frame index as the displacement.
 let hasSideEffects = 0, mayLoad = 1, mayStore = 0, Defs = MV in
-def XFRidx : RRW32<0x55, (outs GPR:$dst), (ins GPR:$base, i16imm:$disp),
+def XFRidx : RRW32<0x55, (outs GPR:$dst), (ins GPR:$base, abs16:$disp),
                    "XFR", "(${base}),$dst,$disp"> {
   bits<4> dst;
   bits<4> base;

@@ -27009,7 +27009,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i16imm"
+   "abs16"
   ],
   "Defs": [
    "rM",
@@ -28784,7 +28784,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i16imm"
+   "abs16"
   ],
   "Defs": [
    "rM",

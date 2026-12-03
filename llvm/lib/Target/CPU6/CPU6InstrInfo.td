@@ -374,22 +374,23 @@ def shamt8_1to7 : ImmLeaf<i16, [{ return Imm >= 1 && Imm <= 7; }]>;
 
 // A load or store address is one of these modes (CPU6ISelDAGToDAG.cpp):
 //   waddr    `(r),disp` for a word. A register or a frame index plus any
-//            constant: XFR/STR name the data register and take a word
-//            displacement.
+//            constant, or an index plus a jump table's address: XFR/STR
+//            name the data register and take a word displacement.
 //   addr     `(r),disp` for a byte, through LDBYTE (expanded to LDAB or
 //            LDBB), whose displacement is a signed byte; a larger constant
 //            is added to the base first. orderFrameObjects places byte
 //            objects nearest the final S.
 //   absaddr  `(addr)`, M = 1. A global, an external symbol, a block
-//            address, or a number. A word is XFRabs/STRmem, any register.
-//            A byte is LDBYTEabs, expanded to LDAB or LDBB.
+//            address, a jump table, or a number. A word is XFRabs/STRmem,
+//            any register. A byte is LDBYTEabs, expanded to LDAB or LDBB.
 // eliminateFrameIndex replaces a frame index with S and adds the slot's
 // distance from S. absaddr is tried first. Otherwise waddr or addr would take
 // a global as its base and load through a register holding its address.
 def addr : ComplexPattern<i16, 2, "SelectAddr">;
 def waddr : ComplexPattern<i16, 2, "SelectWordAddr">;
 def absaddr : ComplexPattern<i16, 1, "SelectAbsAddr",
-                             [globaladdr, externalsym, blockaddress], [], 10>;
+                             [globaladdr, externalsym, blockaddress, jumptable],
+                             [], 10>;
 // Indexed bignum operand. A frame index, or a register plus a nonzero simm8,
 // and only when this instruction is the address's only user. SelectBignumAddr
 // rejects a bare register and an address word; those stay RR or AA.

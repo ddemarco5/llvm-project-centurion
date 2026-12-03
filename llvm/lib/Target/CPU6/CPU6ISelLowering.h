@@ -82,6 +82,12 @@ public:
   // duplicates a return into the call's block only when it might.
   bool mayBeEmittedAsTailCall(const CallInst *CI) const override;
 
+  // Whether a cluster of switch cases becomes a jump table, by its size
+  // against a compare and branch per case.
+  bool isSuitableForJumpTable(const SwitchInst *SI, uint64_t NumCases,
+                              uint64_t Range, ProfileSummaryInfo *PSI,
+                              BlockFrequencyInfo *BFI) const override;
+
   // The modes instruction selection forms: a global plus a constant
   // (absaddr), or one register plus a constant that fits the access, a
   // signed byte for a byte and any word otherwise (addr, waddr). No

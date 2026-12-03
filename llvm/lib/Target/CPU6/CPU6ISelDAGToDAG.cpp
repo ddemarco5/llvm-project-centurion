@@ -194,6 +194,17 @@ bool CPU6DAGToDAGISel::SelectAddr(SDValue N, SDValue &Base, SDValue &Disp) {
 // any constant offset folds and needs no add.
 bool CPU6DAGToDAGISel::SelectWordAddr(SDValue N, SDValue &Base,
                                       SDValue &Disp) {
+  // A jump-table entry, (index * 2) + table: the table's address is the
+  // displacement word.
+  if (N.getOpcode() == ISD::ADD) {
+    for (unsigned I = 0; I < 2; ++I) {
+      if (auto *J = dyn_cast<JumpTableSDNode>(N.getOperand(I))) {
+        Base = N.getOperand(1 - I);
+        Disp = CurDAG->getTargetJumpTable(J->getIndex(), MVT::i16);
+        return true;
+      }
+    }
+  }
   splitBaseOffset(N, Base, Disp, 16);
   return true;
 }
@@ -217,10 +228,12 @@ static bool isAddressWord(SDValue N) {
   case ISD::GlobalAddress:
   case ISD::ExternalSymbol:
   case ISD::BlockAddress:
+  case ISD::JumpTable:
   case ISD::Constant:
   case ISD::TargetGlobalAddress:
   case ISD::TargetExternalSymbol:
   case ISD::TargetBlockAddress:
+  case ISD::TargetJumpTable:
   case ISD::TargetConstant:
     return true;
   default:
@@ -298,6 +311,8 @@ bool CPU6DAGToDAGISel::SelectAbsAddr(SDValue N, SDValue &Addr) {
   else if (auto *B = dyn_cast<BlockAddressSDNode>(N))
     Addr = CurDAG->getTargetBlockAddress(B->getBlockAddress(), MVT::i16,
                                          B->getOffset());
+  else if (auto *J = dyn_cast<JumpTableSDNode>(N))
+    Addr = CurDAG->getTargetJumpTable(J->getIndex(), MVT::i16);
   else if (auto *C = dyn_cast<ConstantSDNode>(N))
     Addr = CurDAG->getTargetConstant(C->getZExtValue(), SDLoc(N), MVT::i16);
   else

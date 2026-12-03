@@ -159,7 +159,7 @@ def STRmem : RRW32<0xD6, (outs), (ins GPR:$src, abs16:$addr), "STR",
 // storeRegToStackSlot emits this with S as the base and a frame index as
 // the displacement.
 let hasSideEffects = 0, mayLoad = 0, mayStore = 1, Defs = MV in
-def STRidx : RRW32<0xD6, (outs), (ins GPR:$src, GPR:$base, i16imm:$disp),
+def STRidx : RRW32<0xD6, (outs), (ins GPR:$src, GPR:$base, abs16:$disp),
                    "STR", "$src,(${base}),$disp"> {
   bits<4> src;
   bits<4> base;
@@ -198,10 +198,10 @@ def : Pat<(store GPR:$src, (absaddr abs16:$a)),
 // Word indexed load/store. XFR and STR name the data register, so two loaded
 // values can be live together. The byte loads and stores are with LDBYTE in
 // CPU6InstrCompiler.td.
-def : Pat<(i16 (load (waddr GPR:$r, i16imm:$d))),
-          (XFRidx GPR:$r, i16imm:$d)>;
-def : Pat<(store GPR:$src, (waddr GPR:$r, i16imm:$d)),
-          (STRidx GPR:$src, GPR:$r, i16imm:$d)>;
+def : Pat<(i16 (load (waddr GPR:$r, abs16:$d))),
+          (XFRidx GPR:$r, abs16:$d)>;
+def : Pat<(store GPR:$src, (waddr GPR:$r, abs16:$d)),
+          (STRidx GPR:$src, GPR:$r, abs16:$d)>;
 
 def : Pat<(frameaddr GPR:$r, i16imm:$d), (ADDimm GPR:$r, i16imm:$d)>;
 // XFRimm's immediate is abs16, so a symbol is fixup_cpu6_abs_16.

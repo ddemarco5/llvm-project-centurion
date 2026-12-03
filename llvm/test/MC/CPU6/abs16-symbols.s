@@ -2,7 +2,8 @@
 # RUN: llvm-objdump -d -r %t.o | FileCheck %s
 
 # A symbol in the absolute-address word of a memory-to-memory (0x67) or
-# page (0x2E) form, or of INR/DCR (addr),n, is R_CPU6_16 on that word. The
+# page (0x2E) form, of INR/DCR (addr),n, or in the word displacement of
+# XFR/STR (r),d (a jump table's address), is R_CPU6_16 on that word. The
 # word is not always last: a register byte, a base and displacement, or a
 # second address can follow it, so each check gives the word's offset in
 # its instruction. These operands were i16imm, which takes no fixup, and
@@ -94,3 +95,13 @@
 # CHECK:      [[#%x,LDM_I16D:]]: {{.*}}LDM
 # CHECK-NEXT: [[#%.8x,LDM_I16D+5]]: R_CPU6_16 s_LDM_I16D
   LDM (X),(28),(s_LDM_I16D)
+
+# XFRidx
+# CHECK:      [[#%x,XFRIDX:]]: {{.*}}XFR
+# CHECK-NEXT: [[#%.8x,XFRIDX+2]]: R_CPU6_16 s_XFRidx
+  XFR (A),A,s_XFRidx
+
+# STRidx
+# CHECK:      [[#%x,STRIDX:]]: {{.*}}STR
+# CHECK-NEXT: [[#%.8x,STRIDX+2]]: R_CPU6_16 s_STRidx
+  STR B,(X),s_STRidx
