@@ -527,19 +527,17 @@ void CPU6InstrInfo::reMaterialize(MachineBasicBlock &MBB,
                                   Register DestReg, unsigned SubIdx,
                                   const MachineInstr &Orig,
                                   LaneBitmask UsedLanes) const {
-  // A repeated ADD also writes Fault and Link, and no other instruction
-  // forms the address without them. A copy is placed just before a use of
-  // the address, and Link is only live inside shift and rotate chains,
-  // which do not use one. Stop rather than miscompile if that ever changes.
-  if (isFrameAddress(Orig)) {
-    const TargetRegisterInfo &TRI = getRegisterInfo();
-    for (MCRegister Flag : {CPU6::rF, CPU6::rL})
-      if (MBB.computeRegisterLiveness(&TRI, Flag, I) ==
-          MachineBasicBlock::LQR_Live)
-        reportFatalInternalError(
-            "CPU6: rematerialized stack-slot address would clobber a live "
-            "flag");
-  }
+  // The copy writes the original's flags again: Minus and Value for an
+  // XFRimm, and Fault and Link too for a stack-slot address. Neither has a
+  // form that leaves the flags alone. The copy goes just before a use of the
+  // value, and a compare is a terminator, so no flag is live there: Link is
+  // only live inside shift and rotate chains, which use neither value, and
+  // Minus and Value only between a compare and its branch. Stop rather than
+  // miscompile if that ever changes.
+  for (const MachineOperand &MO : Orig.implicit_operands())
+    if (MO.isReg() && MO.isDef() && isFlagLiveAt(MBB, I, MO.getReg().asMCReg()))
+      reportFatalInternalError(
+          "CPU6: a rematerialized value would clobber a live flag");
   TargetInstrInfo::reMaterialize(MBB, I, DestReg, SubIdx, Orig, UsedLanes);
 }
 
