@@ -84,6 +84,16 @@ void CPU6FrameLowering::determineCalleeSaves(MachineFunction &MF,
   // The caller's X is overwritten by the frame pointer.
   if (hasFP(MF))
     SavedRegs.set(CPU6::rX);
+  // X and Z without Y would be two STKs and two POPs. Saving Y as well makes
+  // it one STK X,5 and one POP X,5, 4 bytes smaller for a 2-byte slot. Y is
+  // left out when it carries the return value: the function's callee-saved
+  // list no longer has it, and the POP would overwrite the result.
+  if (!SavedRegs.test(CPU6::rX) || !SavedRegs.test(CPU6::rZ) ||
+      SavedRegs.test(CPU6::rY))
+    return;
+  for (const MCPhysReg *R = MF.getRegInfo().getCalleeSavedRegs(); *R; ++R)
+    if (*R == CPU6::rY)
+      SavedRegs.set(CPU6::rY);
 }
 
 void CPU6FrameLowering::emitPrologue(MachineFunction &MF,
@@ -197,6 +207,7 @@ static RegState killIfIncomingIsDead(MachineBasicBlock &MBB, MCRegister Reg) {
 // Bit 0 is X, bit 1 is Y, bit 2 is Z. Each saved word owns a 2-byte slot, and
 // one STK covers a contiguous stretch of those bits. A gap (X and Z, not Y)
 // is two instructions: pushing Y as well would move S by more than the slots.
+// determineCalleeSaves adds Y to close the gap unless Y is a return register.
 static unsigned savedRegMask(MachineFunction &MF,
                              ArrayRef<CalleeSavedInfo> CSI) {
   unsigned Mask = 0;

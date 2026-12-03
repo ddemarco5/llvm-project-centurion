@@ -63,7 +63,8 @@ def RetCC_CPU6 : CallingConv<[
 // Registers a callee must hand back unchanged. X, Y, and Z sit next to each
 // other, so STK and POP can move a contiguous stretch in one instruction.
 // A function that writes only Z saves Z. One that writes X and Z, but not Y,
-// saves those two and leaves the gap. spillCalleeSavedRegisters emits that.
+// saves Y as well (determineCalleeSaves), so one STK X,5 covers all three;
+// only when Y holds the return value does it save X and Z with two STKs.
 // A, B, C, and P stay caller-saved. Y and Z are also argument registers:
 // the incoming value is the argument, and the callee still restores it.
 // X has to be here: it holds the return address that RSR jumps through.

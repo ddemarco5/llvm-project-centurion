@@ -140,13 +140,13 @@
   },
   "CodeGen/call.ll@O2": {
    "status": "ok",
-   "bytes": 232,
-   "insts": 98
+   "bytes": 228,
+   "insts": 96
   },
   "CodeGen/carry.ll@O2": {
    "status": "ok",
-   "bytes": 83,
-   "insts": 43
+   "bytes": 79,
+   "insts": 41
   },
   "CodeGen/copy.ll@O0": {
    "status": "ok",
@@ -230,8 +230,8 @@
   },
   "CodeGen/memops.ll@O2": {
    "status": "ok",
-   "bytes": 653,
-   "insts": 240
+   "bytes": 651,
+   "insts": 239
   },
   "CodeGen/mul-const.ll@O0": {
    "status": "ok",
@@ -455,8 +455,8 @@
   },
   "clang/abi-wide.c@O2": {
    "status": "ok",
-   "bytes": 1635,
-   "insts": 626
+   "bytes": 1631,
+   "insts": 624
   },
   "clang/abi-wide.c@Os": {
    "status": "ok",
@@ -2313,8 +2313,8 @@
    "reloads": 0
   },
   "CodeGen/call.ll@O2|realign_caller": {
-   "bytes": 51,
-   "insts": 20,
+   "bytes": 47,
+   "insts": 18,
    "spills": 1,
    "reloads": 1
   },
@@ -2337,8 +2337,8 @@
    "reloads": 1
   },
   "CodeGen/carry.ll@O2|add3": {
-   "bytes": 40,
-   "insts": 19,
+   "bytes": 36,
+   "insts": 17,
    "spills": 0,
    "reloads": 0
   },
@@ -2871,8 +2871,8 @@
    "reloads": 0
   },
   "CodeGen/memops.ll@O2|dynsave": {
-   "bytes": 27,
-   "insts": 13,
+   "bytes": 25,
+   "insts": 12,
    "spills": 0,
    "reloads": 0
   },
@@ -5097,8 +5097,8 @@
    "reloads": 11
   },
   "clang/abi-wide.c@O2|qeq": {
-   "bytes": 67,
-   "insts": 27,
+   "bytes": 63,
+   "insts": 25,
    "spills": 2,
    "reloads": 2
   },
@@ -7648,8 +7648,8 @@
   }
  },
  "totals": {
-  "bytes": 62208,
-  "insts": 20164,
+  "bytes": 62194,
+  "insts": 20157,
   "spills": 1279,
   "reloads": 1838
  }

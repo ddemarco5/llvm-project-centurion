@@ -19,21 +19,38 @@
 # CHECK-NEXT: $rx = frame-destroy POP 5
 # CHECK-NEXT: RSR
 
-# X and Z without Y is two pushes. Z goes first so it lands in the slot
-# nearest the incoming S, and it is popped last.
+# The body writes X and Z but not Y. Y is saved as well, so one STK X,5 and
+# one POP X,5 cover all three, with a slot for Y between them.
 
 # CHECK-LABEL: name: gap
 # CHECK: stack:
+# CHECK:      offset: -8, size: 2
+# CHECK:      offset: -2, size: 2
+# CHECK-NEXT: callee-saved-register: '$rz'
+# CHECK:      offset: -4, size: 2
+# CHECK-NEXT: callee-saved-register: '$ry'
 # CHECK:      offset: -6, size: 2
+# CHECK-NEXT: callee-saved-register: '$rx'
+# CHECK:      frame-setup STK killed $rx, 5
+# CHECK-NEXT: $rs = frame-setup ADDimm $rs, -2
+# CHECK:      $rs = frame-destroy ADDimm $rs, 2
+# CHECK-NEXT: $rx = frame-destroy POP 5
+# CHECK-NEXT: RSR
+
+# Y carries the return value, so it is not in the function's callee-saved
+# list and is not saved: X and Z are two pushes. Z goes first so it lands in
+# the slot nearest the incoming S, and it is popped last.
+
+# CHECK-LABEL: name: gap_yret
+# CHECK: stack:
 # CHECK:      offset: -2, size: 2
 # CHECK-NEXT: callee-saved-register: '$rz'
 # CHECK:      offset: -4, size: 2
 # CHECK-NEXT: callee-saved-register: '$rx'
+# CHECK-NOT:  '$ry'
 # CHECK:      frame-setup STK killed $rz, 1
 # CHECK-NEXT: frame-setup STK killed $rx, 1
-# CHECK-NEXT: $rs = frame-setup ADDimm $rs, -2
-# CHECK:      $rs = frame-destroy ADDimm $rs, 2
-# CHECK-NEXT: $rx = frame-destroy POP 1
+# CHECK:      $rx = frame-destroy POP 1
 # CHECK-NEXT: $rz = frame-destroy POP 1
 # CHECK-NEXT: RSR
 
@@ -46,9 +63,9 @@
 # CHECK-NEXT: RSR
 
 # An align-4 slot makes X the frame pointer, and the body writes Z. That is
-# the gap case again. X is copied from S after both pushes, so restoring S
-# from X lands exactly on the saved registers. The local is at -8, below Z at
-# -2 and X at -4, and the frame is 8.
+# the gap case again, so Y is saved too. X is copied from S after the push,
+# so restoring S from X lands exactly on the saved registers. The local is
+# at -8, below Z at -2, Y at -4 and X at -6, and the frame is 8.
 
 # CHECK-LABEL: name: realign
 # CHECK: stack:
@@ -56,21 +73,22 @@
 # CHECK:      offset: -2, size: 2
 # CHECK-NEXT: callee-saved-register: '$rz'
 # CHECK:      offset: -4, size: 2
+# CHECK-NEXT: callee-saved-register: '$ry'
+# CHECK:      offset: -6, size: 2
 # CHECK-NEXT: callee-saved-register: '$rx'
-# CHECK:      frame-setup STK killed $rz, 1
-# CHECK-NEXT: frame-setup STK killed $rx, 1
+# CHECK:      frame-setup STK killed $rx, 5
 # CHECK-NEXT: $rx = frame-setup XFR $rs
-# CHECK-NEXT: $rs = frame-setup ADDimm $rs, -4
+# CHECK-NEXT: $rs = frame-setup ADDimm $rs, -2
 # CHECK-NEXT: $rs = frame-setup ANDimm $rs, -4
 # CHECK:      STAfi killed $ra, $rs, 0
 # CHECK:      $rs = frame-destroy XFR $rx
-# CHECK-NEXT: $rx = frame-destroy POP 1
-# CHECK-NEXT: $rz = frame-destroy POP 1
+# CHECK-NEXT: $rx = frame-destroy POP 5
 # CHECK-NEXT: RSR
 
 --- |
   define i16 @all3(i16 %a) { ret i16 %a }
   define i16 @gap(i16 %a) { ret i16 %a }
+  define i16 @gap_yret(i16 %a) { ret i16 %a }
   define i16 @ylive(i16 %a, i16 %b, i16 %y) { ret i16 %y }
   define i16 @realign(i16 %a) { ret i16 %a }
 ...
@@ -102,6 +120,17 @@ body: |
     STAfi killed $ra, %stack.0, 0, implicit-def $rm, implicit-def $rv
     $ra = LDAfi %stack.0, 0, implicit-def $rm, implicit-def $rv
     RSR implicit killed $ra
+...
+---
+name: gap_yret
+tracksRegLiveness: true
+calleeSavedRegisters: [ '$rz', '$rx' ]
+body: |
+  bb.0:
+    $rx = XFRimm 1, implicit-def $rm, implicit-def $rv
+    $rz = XFRimm 1, implicit-def $rm, implicit-def $rv
+    $ry = XFRimm 2, implicit-def $rm, implicit-def $rv
+    RSR implicit killed $ry
 ...
 ---
 name: ylive
