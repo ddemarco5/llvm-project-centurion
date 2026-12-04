@@ -1,8 +1,8 @@
 ; Tail calls. JMP (addr) does not push X, so the callee's RSR returns to our
 ; caller. X already holds that address from the JSR that entered this function.
 ; A call stays a JSR when the jump would be wrong: a new argument in Y or Z
-; (the epilogue POP reloads the incoming value), a stack argument, or an
-; address in a register.
+; (the epilogue POP reloads the incoming value) or a stack argument. An
+; address in a register goes to C, which no POP reloads.
 ;
 ; RUN: llc -mtriple=cpu6 -O0 -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=cpu6 -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefix=DUP
@@ -113,18 +113,58 @@ define i16 @stack() nounwind {
   ret i16 %r
 }
 
-; The address is in a register. A POP in front of a jump would replace it.
+; The address is in a register, which the jump goes through. At -O2 it is
+; C, the one register that is neither an argument nor callee-saved.
 ; CHECK-LABEL: ind:
 ; CHECK-NEXT: # %bb.0:
 ; CHECK-NEXT: DCR S,1
 ; CHECK-NEXT: STB (S)
 ; CHECK-NEXT: XAB
 ; CHECK-NEXT: LDA (S)
-; CHECK-NEXT: JSR (B)
 ; CHECK-NEXT: INR S,1
-; CHECK-NEXT: RSR
+; CHECK-NEXT: JMP (B)
+; CHECK-NOT: RSR
+; DUP-LABEL: ind:
+; DUP-NEXT: # %bb.0:
+; DUP-NEXT: XFR A,C
+; DUP-NEXT: XFR B,A
+; DUP-NEXT: JMP (C)
 define i16 @ind(ptr addrspace(1) %f, i16 %a) nounwind {
   %r = tail call i16 %f(i16 %a)
+  ret i16 %r
+}
+
+; A function pointer in a global: the jump reads it, JMP ((fp)).
+@fp = global ptr addrspace(1) null
+; CHECK-LABEL: indglob:
+; CHECK-NEXT: # %bb.0:
+; CHECK-NEXT: JMP ((fp))
+; CHECK-NOT: RSR
+define i16 @indglob(i16 %a) nounwind {
+  %f = load ptr addrspace(1), ptr @fp
+  %r = tail call i16 %f(i16 %a)
+  ret i16 %r
+}
+
+; The address lives across another call. At -O0 it is reloaded into B for
+; the jump. At -O2 it stays in Z, which the epilogue reloads, so the jump goes
+; back to a call in front of the POP and a return.
+; CHECK-LABEL: indcall:
+; CHECK: JSR (ext)
+; CHECK: LDB (S),2
+; CHECK: INR S,3
+; CHECK-NEXT: JMP (B)
+; CHECK-NEXT: .Lfunc_end
+; DUP-LABEL: indcall:
+; DUP: XAZ
+; DUP: JSR (ext)
+; DUP: JSR (Z)
+; DUP-NEXT: POP Z,1
+; DUP-NEXT: RSR
+define i16 @indcall(ptr addrspace(1) %f, i16 %a) nounwind {
+  %b = call i16 @ext(i16 %a)
+  %c = add i16 %b, 1
+  %r = tail call i16 %f(i16 %c)
   ret i16 %r
 }
 

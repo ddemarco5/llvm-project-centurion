@@ -38,6 +38,8 @@
 //   which match the word's when the word is its low byte sign-extended;
 //   otherwise both flags must be dead.
 // - A byte load or store through AL or BL at (r)+0 is the 2-byte (r) form.
+// - A load of r from an absolute address, then a load, store, call or tail
+//   jump through (r), is one instruction in the ((addr)) form (foldIndirect).
 //
 // The one-byte forms (CompressPat) are left to the AsmPrinter;
 // CPU6InstrInfo::getInstSizeInBytes counts them at one byte.
@@ -306,6 +308,83 @@ static bool redundantTest(MachineInstr &MI) {
   return true;
 }
 
+// The ((addr)) form of an access through (r), by opcode.
+static const std::pair<unsigned, unsigned> IndirectForms[] = {
+    {CPU6::LDA_5_0, CPU6::LDA_2},   {CPU6::LDB_5_0, CPU6::LDB_2},
+    {CPU6::LDX_5_0, CPU6::LDX_2},   {CPU6::LDAB_5_0, CPU6::LDAB_2},
+    {CPU6::LDBB_5_0, CPU6::LDBB_2}, {CPU6::STA_5_0, CPU6::STA_2},
+    {CPU6::STB_5_0, CPU6::STB_2},   {CPU6::STX_5_0, CPU6::STX_2},
+    {CPU6::STAB_5_0, CPU6::STAB_2}, {CPU6::STBB_5_0, CPU6::STBB_2},
+    {CPU6::JSR_5_0, CPU6::JSR_2},   {CPU6::TAILJMPr, CPU6::TAILJMPm}};
+
+// The register a word load from an absolute address writes, or none.
+static Register absLoadDest(const MachineInstr &MI) {
+  switch (MI.getOpcode()) {
+  case CPU6::XFRabs:
+    return MI.getOperand(0).getReg();
+  case CPU6::LDA_1:
+    return CPU6::rA;
+  case CPU6::LDB_1:
+    return CPU6::rB;
+  case CPU6::LDX_1:
+    return CPU6::rX;
+  default:
+    return Register();
+  }
+}
+
+// MI reads, writes or jumps through (r), and r was loaded from an absolute
+// address a few instructions before: MI becomes its ((addr)) form, which
+// reads the pointer itself, and the load goes. 2 bytes, one instruction and
+// 12 to 14 microcycles less (cenree/programs/ind.s), and the ((addr)) forms
+// set the flags as their (r) forms do. In between, nothing may touch r or
+// the flags, store, call, or order memory, and r must be dead after MI
+// unless MI loads it. When MI writes no flags, the load's Minus and Value
+// must be dead.
+static bool foldIndirect(const TargetRegisterInfo &TRI, MachineInstr &MI) {
+  const auto *F = find_if(IndirectForms, [&](const auto &P) {
+    return P.first == MI.getOpcode();
+  });
+  if (F == std::end(IndirectForms))
+    return false;
+  Register R = MI.getOperand(0).getReg();
+  MachineBasicBlock &MBB = *MI.getParent();
+  MachineInstr *Load = nullptr;
+  constexpr unsigned MaxDistance = 6;
+  unsigned Distance = 0;
+  for (auto I = MI.getReverseIterator(); ++I != MBB.rend();) {
+    if (I->isDebugInstr())
+      continue;
+    if (absLoadDest(*I) == R) {
+      Load = &*I;
+      break;
+    }
+    if (++Distance > MaxDistance || I->readsRegister(R, &TRI) ||
+        I->modifiesRegister(R, &TRI) || I->mayStore() || I->isCall() ||
+        I->hasUnmodeledSideEffects() || I->hasOrderedMemoryRef() ||
+        I->readsRegister(CPU6::rM, &TRI) || I->readsRegister(CPU6::rV, &TRI) ||
+        I->readsRegister(CPU6::rF, &TRI) || I->readsRegister(CPU6::rL, &TRI))
+      return false;
+  }
+  if (!Load || Load->hasOrderedMemoryRef())
+    return false;
+  bool WritesFlags = MI.modifiesRegister(CPU6::rV, &TRI);
+  if (!WritesFlags && !moveFlagsDead(*Load))
+    return false;
+  if (!MI.modifiesRegister(R, &TRI) && isByteLiveAfter(MI, R, TRI))
+    return false;
+
+  MachineFunction &MF = *MBB.getParent();
+  const MachineOperand &Addr = Load->getOperand(Load->getNumExplicitOperands() - 1);
+  MI.setDesc(MF.getSubtarget().getInstrInfo()->get(F->second));
+  MI.removeOperand(0);
+  MI.insert(MI.operands_begin(), Addr);
+  for (MachineMemOperand *MMO : Load->memoperands())
+    MI.addMemOperand(MF, MMO);
+  Load->eraseFromParent();
+  return true;
+}
+
 static bool shrinkFunction(MachineFunction &MF) {
   const auto &STI = MF.getSubtarget<CPU6Subtarget>();
   const CPU6InstrInfo &TII = *STI.getInstrInfo();
@@ -318,6 +397,11 @@ static bool shrinkFunction(MachineFunction &MF) {
         MI.eraseFromParent();
         Changed = true;
       }
+  // After the transfers, so the loads and the (r) accesses are in their
+  // short forms.
+  for (MachineBasicBlock &MBB : MF)
+    for (MachineInstr &MI : MBB)
+      Changed |= foldIndirect(TRI, MI);
   return Changed;
 }
 

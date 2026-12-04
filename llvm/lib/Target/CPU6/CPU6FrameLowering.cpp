@@ -347,9 +347,43 @@ bool CPU6FrameLowering::spillCalleeSavedRegisters(
   return true;
 }
 
+// A tail jump through a register these POPs reload becomes a call and a
+// return: JSR (r) in front of the POPs, and RSR in place of the jump. That is
+// the code of a call that is not a tail call. LowerCall makes an indirect
+// tail call only when the arguments are in A and B and the result fits in A
+// and B, so the POPs touch neither.
+// Returns where the POPs go.
+static MachineBasicBlock::iterator untailJump(MachineBasicBlock &MBB,
+                                              MachineInstr &Jump,
+                                              ArrayRef<CalleeSavedInfo> CSI,
+                                              const TargetRegisterInfo &TRI) {
+  Register R = Jump.getOperand(0).getReg();
+  if (none_of(CSI, [&](const CalleeSavedInfo &I) {
+        return TRI.regsOverlap(I.getReg(), R);
+      }))
+    return Jump.getIterator();
+  MachineFunction &MF = *MBB.getParent();
+  const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
+  MachineInstrBuilder Call =
+      BuildMI(MBB, Jump, Jump.getDebugLoc(), TII.get(CPU6::JSR_5_0))
+          .addReg(R, RegState::Kill);
+  for (const MachineOperand &MO : Jump.implicit_operands())
+    if (MO.isReg() && MO.isUse())
+      Call.addReg(MO.getReg(), RegState::Implicit);
+  Call.addRegMask(
+      TRI.getCallPreservedMask(MF, MF.getFunction().getCallingConv()));
+  MachineInstr *Ret =
+      BuildMI(MBB, Jump, Jump.getDebugLoc(), TII.get(CPU6::RSR));
+  Jump.eraseFromParent();
+  return Ret->getIterator();
+}
+
 bool CPU6FrameLowering::restoreCalleeSavedRegisters(
     MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
-    MutableArrayRef<CalleeSavedInfo> CSI, const TargetRegisterInfo *) const {
+    MutableArrayRef<CalleeSavedInfo> CSI,
+    const TargetRegisterInfo *TRI) const {
+  if (MI != MBB.end() && MI->getOpcode() == CPU6::TAILJMPr)
+    MI = untailJump(MBB, *MI, CSI, *TRI);
   emitSaves(MBB, MI, CSI, /*IsSpill=*/false);
   return true;
 }

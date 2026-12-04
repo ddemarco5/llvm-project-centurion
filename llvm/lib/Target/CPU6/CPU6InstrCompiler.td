@@ -516,6 +516,18 @@ let isReturn = 1, isTerminator = 1, isBarrier = 1, isCodeGenOnly = 1,
     isPseudo = 1, hasSideEffects = 1, mayLoad = 0, mayStore = 0, Size = 3 in
 def TAILJMP : CPU6Inst<(outs), (ins abs16:$dst), "JMP", "(${dst})">,
               PseudoInstExpansion<(JMP_1 abs16:$dst)>;
+// Indirect tail calls: JMP (r), and JMP ((addr)) when CPU6ShrinkInstrs folds
+// the load of a function pointer from a global into the jump. When r is one
+// the epilogue reloads, restoreCalleeSavedRegisters makes it JSR (r) and RSR.
+let isReturn = 1, isTerminator = 1, isBarrier = 1, isCodeGenOnly = 1,
+    isPseudo = 1, hasSideEffects = 1, mayStore = 0 in {
+let mayLoad = 0, Size = 2 in
+def TAILJMPr : CPU6Inst<(outs), (ins GPR:$dst), "JMP", "(${dst})">,
+               PseudoInstExpansion<(JMP_5_0 GPR:$dst)>;
+let mayLoad = 1, Size = 3 in
+def TAILJMPm : CPU6Inst<(outs), (ins abs16:$dst), "JMP", "((${dst}))">,
+               PseudoInstExpansion<(JMP_2 abs16:$dst)>;
+}
 
 // CALLSEQ_START/END. The outgoing area is reserved in the prologue, so
 // CPU6FrameLowering::eliminateCallFramePseudoInstr deletes these.
@@ -531,9 +543,8 @@ def : Pat<(CPU6callseq_start timm:$amt1, timm:$amt2),
           (ADJCALLSTACKDOWN timm:$amt1, timm:$amt2)>;
 def : Pat<(CPU6callseq_end timm:$amt1, timm:$amt2),
           (ADJCALLSTACKUP timm:$amt1, timm:$amt2)>;
-// Direct tail call. Indirect stays a JSR: the address register would be
-// the one a callee-saved POP in front of the jump reloads.
 defm : CallTargets<CPU6tcret, TAILJMP>;
+def : Pat<(CPU6tcret GPR:$dst), (TAILJMPr GPR:$dst)>;
 
 //===----------------------------------------------------------------------===//
 // Frame accesses

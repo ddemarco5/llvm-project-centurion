@@ -1415,7 +1415,21 @@ static bool isEligibleForTailCall(const CPU6TargetLowering &TLI,
         return false;
     }
   } else if (!isa<ExternalSymbolSDNode>(CLI.Callee)) {
-    return false;
+    // Through a register (TAILJMPr). If the epilogue reloads that register,
+    // the jump goes back to JSR and RSR in front of the POPs
+    // (CPU6FrameLowering::restoreCalleeSavedRegisters), so the arguments and
+    // the result must stay out of Y and Z.
+    const Function &F = CLI.DAG.getMachineFunction().getFunction();
+    if (CLI.CallConv != F.getCallingConv() ||
+        any_of(ArgLocs,
+               [](const CCValAssign &VA) {
+                 return !VA.isRegLoc() ||
+                        (VA.getLocReg() != CPU6::rA &&
+                         VA.getLocReg() != CPU6::rB);
+               }) ||
+        (!CLI.RetTy->isVoidTy() &&
+         F.getDataLayout().getTypeSizeInBits(CLI.RetTy) > 32))
+      return false;
   }
   if (CCInfo.getStackSize() != 0)
     return false;
@@ -1429,12 +1443,12 @@ static bool isEligibleForTailCall(const CPU6TargetLowering &TLI,
   return TLI.parametersInCSRMatch(MF.getRegInfo(), Mask, ArgLocs, CLI.OutVals);
 }
 
-// The IR side of isEligibleForTailCall: a direct, non-variadic call in the
-// caller's convention whose arguments fit in A and B. Arguments in Y and Z
-// qualify only when they are the caller's own incoming values, which this
-// does not try to prove.
+// The IR side of isEligibleForTailCall: a non-variadic call in the caller's
+// convention, direct or through a pointer, whose arguments fit in A and B.
+// Arguments in Y and Z qualify only when they are the caller's own incoming
+// values, which this does not try to prove.
 bool CPU6TargetLowering::mayBeEmittedAsTailCall(const CallInst *CI) const {
-  if (!CI->isTailCall() || !CI->getCalledFunction())
+  if (!CI->isTailCall() || CI->isInlineAsm())
     return false;
   if (CI->getCallingConv() != CI->getFunction()->getCallingConv() ||
       CI->getFunctionType()->isVarArg())

@@ -198,6 +198,16 @@
    "bytes": 1,
    "insts": 1
   },
+  "CodeGen/indirect.ll@O0": {
+   "status": "ok",
+   "bytes": 60,
+   "insts": 29
+  },
+  "CodeGen/indirect.ll@O2": {
+   "status": "ok",
+   "bytes": 57,
+   "insts": 27
+  },
   "CodeGen/inline-asm.ll@O2": {
    "status": "ok",
    "bytes": 31,
@@ -330,13 +340,13 @@
   },
   "CodeGen/tail.ll@O0": {
    "status": "ok",
-   "bytes": 134,
-   "insts": 62
+   "bytes": 157,
+   "insts": 72
   },
   "CodeGen/tail.ll@O2": {
    "status": "ok",
-   "bytes": 99,
-   "insts": 45
+   "bytes": 115,
+   "insts": 53
   },
   "CodeGen/vararg.ll@O0": {
    "status": "ok",
@@ -455,13 +465,13 @@
   },
   "clang/abi-mem.c@O2": {
    "status": "ok",
-   "bytes": 266,
-   "insts": 133
+   "bytes": 265,
+   "insts": 132
   },
   "clang/abi-mem.c@Os": {
    "status": "ok",
-   "bytes": 265,
-   "insts": 135
+   "bytes": 264,
+   "insts": 134
   },
   "clang/abi-wide.c@O0": {
    "status": "ok",
@@ -2579,6 +2589,126 @@
    "spills": 0,
    "reloads": 0
   },
+  "CodeGen/indirect.ll@O0|between": {
+   "bytes": 10,
+   "insts": 5,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/indirect.ll@O0|call": {
+   "bytes": 5,
+   "insts": 3,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/indirect.ll@O0|load": {
+   "bytes": 4,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/indirect.ll@O0|load2": {
+   "bytes": 9,
+   "insts": 4,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/indirect.ll@O0|loadb": {
+   "bytes": 6,
+   "insts": 3,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/indirect.ll@O0|reuse": {
+   "bytes": 11,
+   "insts": 5,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/indirect.ll@O0|store": {
+   "bytes": 4,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/indirect.ll@O0|storeb": {
+   "bytes": 4,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/indirect.ll@O0|tail": {
+   "bytes": 3,
+   "insts": 1,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/indirect.ll@O0|wide": {
+   "bytes": 4,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/indirect.ll@O2|between": {
+   "bytes": 9,
+   "insts": 4,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/indirect.ll@O2|call": {
+   "bytes": 5,
+   "insts": 3,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/indirect.ll@O2|load": {
+   "bytes": 4,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/indirect.ll@O2|load2": {
+   "bytes": 9,
+   "insts": 4,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/indirect.ll@O2|loadb": {
+   "bytes": 4,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/indirect.ll@O2|reuse": {
+   "bytes": 11,
+   "insts": 5,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/indirect.ll@O2|store": {
+   "bytes": 4,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/indirect.ll@O2|storeb": {
+   "bytes": 4,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/indirect.ll@O2|tail": {
+   "bytes": 3,
+   "insts": 1,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/indirect.ll@O2|wide": {
+   "bytes": 4,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
   "CodeGen/inline-asm.ll@O2|addimm": {
    "bytes": 5,
    "insts": 2,
@@ -3762,10 +3892,22 @@
    "reloads": 0
   },
   "CodeGen/tail.ll@O0|ind": {
-   "bytes": 12,
-   "insts": 7,
+   "bytes": 11,
+   "insts": 6,
    "spills": 1,
    "reloads": 1
+  },
+  "CodeGen/tail.ll@O0|indcall": {
+   "bytes": 21,
+   "insts": 10,
+   "spills": 2,
+   "reloads": 2
+  },
+  "CodeGen/tail.ll@O0|indglob": {
+   "bytes": 3,
+   "insts": 1,
+   "spills": 0,
+   "reloads": 0
   },
   "CodeGen/tail.ll@O0|newy": {
    "bytes": 14,
@@ -3816,8 +3958,20 @@
    "reloads": 0
   },
   "CodeGen/tail.ll@O2|ind": {
-   "bytes": 7,
-   "insts": 4,
+   "bytes": 6,
+   "insts": 3,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/tail.ll@O2|indcall": {
+   "bytes": 14,
+   "insts": 8,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/tail.ll@O2|indglob": {
+   "bytes": 3,
+   "insts": 1,
    "spills": 0,
    "reloads": 0
   },
@@ -4578,8 +4732,8 @@
    "reloads": 0
   },
   "clang/abi-mem.c@O2|apply": {
-   "bytes": 9,
-   "insts": 5,
+   "bytes": 8,
+   "insts": 4,
    "spills": 0,
    "reloads": 0
   },
@@ -4764,8 +4918,8 @@
    "reloads": 0
   },
   "clang/abi-mem.c@Os|apply": {
-   "bytes": 9,
-   "insts": 5,
+   "bytes": 8,
+   "insts": 4,
    "spills": 0,
    "reloads": 0
   },
@@ -7885,9 +8039,9 @@
   }
  },
  "totals": {
-  "bytes": 57139,
-  "insts": 20148,
-  "spills": 1300,
-  "reloads": 1839
+  "bytes": 57293,
+  "insts": 20220,
+  "spills": 1302,
+  "reloads": 1841
  }
 }
