@@ -154,13 +154,12 @@ define i16 @wide(i16 %a) nounwind {
 }
 
 ; Two slots. The argument is stored only to the first, then a constant to the
-; second, so the value in A is not live across both stores. The first alloca
+; second with CLR on the slot, so A stays the argument. The first alloca
 ; is nearer the incoming S (displacement 2). The second is at the final S.
 ; CHECK-LABEL: two:
 ; CHECK: DCR S,3
 ; CHECK-NEXT: STA (S),2
-; CHECK-NEXT: CLR A,7
-; CHECK-NEXT: STA (S)
+; CHECK-NEXT: CLR (S),0,7
 ; CHECK-NEXT: LDA (S),2
 ; CHECK-NEXT: INR S,3
 ; CHECK-NEXT: RSR
@@ -182,8 +181,7 @@ define i16 @two(i16 %a) nounwind {
 ; CHECK-NEXT: DCR S,5
 ; CHECK-NEXT: AND S,S,-4
 ; CHECK-NEXT: STA (S),4
-; CHECK-NEXT: CLR A,7
-; CHECK-NEXT: STA (S),2
+; CHECK-NEXT: CLR (S),2,7
 ; CHECK-NEXT: LDA (S),4
 ; CHECK-NEXT: XFR X,S
 ; CHECK-NEXT: POP X,1

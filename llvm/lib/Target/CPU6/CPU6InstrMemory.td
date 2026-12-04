@@ -206,3 +206,37 @@ def : Pat<(store GPR:$src, (waddr GPR:$r, abs16:$d)),
 def : Pat<(frameaddr GPR:$r, i16imm:$d), (ADDimm GPR:$r, i16imm:$d)>;
 // XFRimm's immediate is abs16, so a symbol is fixup_cpu6_abs_16.
 def : Pat<(absaddr abs16:$a), (XFRimm abs16:$a)>;
+
+// Read-modify-write on a memory word. A load, one count operation on it and
+// a store back to the same address are the count op's memory form, 4 bytes
+// in place of a load, the register op and a store (7 or 8 bytes with A, B or
+// X, more otherwise), and no register. CenREE (rmw-mem.s): INR (abs),2 takes
+// 34 microcycles against 57 for LDA, INR A,2, STA; IVR, SRR and CLR, and the
+// (r),d forms, gain alike. Each form writes only flags its Defs list. The
+// load and the operation must have no other user (load_1u and friends).
+multiclass CountRMW<SDPatternOperator Op, PatFrag Count, SDNodeXForm Xform,
+                    Instruction Mem, Instruction Idx> {
+  def : Pat<(store (Op (i16 (load_1u (absaddr abs16:$a))), Count:$n),
+                   (absaddr abs16:$a)),
+            (Mem abs16:$a, (Xform $n))>;
+  def : Pat<(store (Op (i16 (load_1u (waddr GPR:$r, abs16:$d))), Count:$n),
+                   (waddr GPR:$r, abs16:$d)),
+            (Idx GPR:$r, abs16:$d, (Xform $n))>;
+}
+defm : CountRMW<add_1u, imm16_1to16, count_minus1, INRmem, INRidx>;
+defm : CountRMW<add_1u, imm16_m16tom1, neg_count_minus1, DCRmem, DCRidx>;
+defm : CountRMW<shl_1u, shamt16_1to15, count_minus1, SLRmem, SLRidx>;
+defm : CountRMW<sra_1u, shamt16_1to15, count_minus1, SRRmem, SRRidx>;
+
+def : Pat<(store (xor_1u (i16 (load_1u (absaddr abs16:$a))), -1),
+                 (absaddr abs16:$a)),
+          (IVRmem abs16:$a, 0)>;
+def : Pat<(store (xor_1u (i16 (load_1u (waddr GPR:$r, abs16:$d))), -1),
+                 (waddr GPR:$r, abs16:$d)),
+          (IVRidx GPR:$r, abs16:$d, 0)>;
+
+// A store of 1-15 is CLR on memory, which writes the count without reading.
+def : Pat<(store imm16_1to15_1u:$n, (absaddr abs16:$a)),
+          (CLRmem abs16:$a, (count_as_i8 $n))>;
+def : Pat<(store imm16_1to15_1u:$n, (waddr GPR:$r, abs16:$d)),
+          (CLRidx GPR:$r, abs16:$d, (count_as_i8 $n))>;

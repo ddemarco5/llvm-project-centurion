@@ -562,13 +562,14 @@ class FrameByte<Instruction I, bit L = 0, bit S = 0>
 def : FrameWord<XFRidx, /*Load*/ 1>;
 def : FrameWord<STRidx, 0, /*Store*/ 1>;
 def : FrameWord<ADDimm>;
-// The memory forms foldMemoryOperandImpl puts on a spill slot. Their
-// displacement is a word.
+// The memory forms foldMemoryOperandImpl puts on a spill slot, and the
+// read-modify-write patterns on a local. Their displacement is a word.
 def : FrameWord<INRidx>;
 def : FrameWord<DCRidx>;
 def : FrameWord<CLRidx>;
 def : FrameWord<IVRidx>;
 def : FrameWord<SRRidx>;
+def : FrameWord<SLRidx>;
 def : FrameNarrow<LDAfi, XFRidx, /*Load*/ 1>;
 def : FrameNarrow<STAfi, STRidx, 0, /*Store*/ 1>;
 def : FrameNarrow<FIL_I8, FIL_I16>;

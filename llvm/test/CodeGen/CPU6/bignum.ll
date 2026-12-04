@@ -1188,9 +1188,7 @@ define void @lit_add32_m256(ptr %p) nounwind {
 }
 
 ; CHECK-LABEL: lit_add16_5:
-; CHECK:       LDB (A)
-; CHECK-NEXT:  INR B,4
-; CHECK-NEXT:  STB (A)
+; CHECK:       INR (A),0,4
 ; CHECK-NEXT:  RSR
 define void @lit_add16_5(ptr %p) nounwind {
   %a = load i16, ptr %p, align 1
@@ -1200,9 +1198,7 @@ define void @lit_add16_5(ptr %p) nounwind {
 }
 
 ; CHECK-LABEL: lit_add16_1:
-; CHECK:       LDB (A)
-; CHECK-NEXT:  INR B,0
-; CHECK-NEXT:  STB (A)
+; CHECK:       INR (A),0,0
 ; CHECK-NEXT:  RSR
 define void @lit_add16_1(ptr %p) nounwind {
   %a = load i16, ptr %p, align 1

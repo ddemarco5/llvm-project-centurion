@@ -56,12 +56,12 @@ define i16 @do_ashr(i16 %a) nounwind {
   ret i16 %v
 }
 
-; 7 fits in CLR's nibble, and CLR writes all four flags. The store and the
-; reload write Minus and Value only. The frame index is the base and the
-; extra displacement is 0; the prologue inserter adds the slot offset to it.
+; 7 fits in CLR's nibble, so the store is CLR on the slot, which writes all
+; four flags. The reload writes Minus and Value only. The frame index is the
+; base and the extra displacement is 0; the prologue inserter adds the slot
+; offset to it.
 ; ISEL-LABEL: name: load_slot
-; ISEL: CLR 7, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def dead $rv
-; ISEL: STRidx killed {{%[0-9]+}}, %stack.0.p, 0, implicit-def dead $rm, implicit-def dead $rv ::
+; ISEL: CLRidx %stack.0.p, 0, 7, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def dead $rv ::
 ; ISEL: XFRidx %stack.0.p, 0, implicit-def dead $rm, implicit-def dead $rv ::
 define i16 @load_slot() nounwind {
   %p = alloca i16, align 1

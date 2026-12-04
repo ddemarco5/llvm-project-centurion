@@ -374,6 +374,32 @@ def imm8_0to15 : ImmLeaf<i8, [{ return Imm >= 0 && Imm <= 15; }]>;
 // i8 shift amounts are i16, the pointer width. 8 and up are poison.
 def shamt8_1to7 : ImmLeaf<i16, [{ return Imm >= 1 && Imm <= 7; }]>;
 
+// The read-modify-write patterns on memory (CPU6InstrMemory.td) fold a load,
+// one operation and a store into one instruction. Each piece must have no
+// other user, or the load or the operation would be selected a second time
+// for it. A load's chain is a use of its own, so only its value is counted.
+def imm16_1to16 : ImmLeaf<i16, [{ return Imm >= 1 && Imm <= 16; }]>;
+def imm16_m16tom1 : ImmLeaf<i16, [{ return Imm >= -16 && Imm <= -1; }]>;
+def load_1u : PatFrag<(ops node:$p), (load node:$p), [{
+  return N->hasNUsesOfValue(1, 0);
+}]>;
+class OneUse<SDPatternOperator Op>
+      : PatFrag<(ops node:$a, node:$b), (Op node:$a, node:$b), [{
+  return N->hasOneUse();
+}]>;
+def add_1u : OneUse<add>;
+def xor_1u : OneUse<xor>;
+def shl_1u : OneUse<shl>;
+def sra_1u : OneUse<sra>;
+// A store of 1-15 is CLR on memory only when nothing else uses the constant:
+// a shared one is cheaper as one CLR and a store of the register each time.
+// 0 stays a register store: CLA is one byte, and CLA with STA beats the
+// memory CLR in size and in microcycles.
+def imm16_1to15_1u : PatLeaf<(i16 imm), [{
+  int64_t V = N->getSExtValue();
+  return V >= 1 && V <= 15 && N->hasOneUse();
+}]>;
+
 //===----------------------------------------------------------------------===//
 // Address modes
 //===----------------------------------------------------------------------===//

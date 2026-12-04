@@ -222,7 +222,8 @@ MachineInstr *CPU6InstrInfo::foldMemoryOperandImpl(
     VirtRegMap *VRM) const {
   // CenREE (memfold-ops.s): the memory forms compute what the register forms
   // do, with the same count field: INR, DCR and SRR by n + 1, CLR writes n,
-  // IVR inverts. CLR reads nothing; the others read the slot they write.
+  // IVR inverts; rmw-mem.s adds SLR by n + 1. CLR reads nothing; the others
+  // read the slot they write.
   unsigned MemOpc;
   bool ReadsSlot = true;
   int64_t Count = -1;
@@ -250,6 +251,9 @@ MachineInstr *CPU6InstrInfo::foldMemoryOperandImpl(
     break;
   case CPU6::SRR:
     MemOpc = CPU6::SRRidx;
+    break;
+  case CPU6::SLR:
+    MemOpc = CPU6::SLRidx;
     break;
   case CPU6::CLR:
     MemOpc = CPU6::CLRidx;

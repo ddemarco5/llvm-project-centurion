@@ -184,6 +184,13 @@ let Defs = FLMV in {
 def SRRmem : CountMem32<0x34, "SRR">;
 def SRRidx : CountIdx32<0x34, "SRR">;
 }
+// CenREE (rmw-mem.s): 0x35 with an odd high nibble is SLR on memory, direct
+// and indexed. Link takes the bit shifted out and Fault is set when the sign
+// changes, as for the register SLR.
+let Defs = FLMV in {
+def SLRmem : CountMem32<0x35, "SLR">;
+def SLRidx : CountIdx32<0x35, "SLR">;
+}
 
 //===----------------------------------------------------------------------===//
 // One-byte forms
