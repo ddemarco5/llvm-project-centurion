@@ -41,7 +41,7 @@ define void @epi_b() nounwind {
   ret void
 }
 
-; CLR B / XFR A / JSR is register-only. The incoming argument is parked in
+; CLR B / LDA / JSR is register-only. The incoming argument is parked in
 ; Z around that sequence; the copy into Z is part of the outlined body, and
 ; the STK Z stays here. The arithmetic after the call differs, so RSR is the
 ; one the call outline appends.
@@ -68,13 +68,13 @@ define i16 @rep_b(i16 %x) nounwind {
 ; Fifth and sixth words are (S). The repeated loads plus JSR would pay, and
 ; they do not end in RSR, so they stay in line.
 ; CHECK-LABEL: stk_a:
-; CHECK: XFR (S),B,4
-; CHECK-NEXT: XFR (S),A,2
+; CHECK: LDB (S),4
+; CHECK-NEXT: LDA (S),2
 ; CHECK-NEXT: JSR (add2)
 ; CHECK-NEXT: INA
 ; CHECK-NEXT: RSR
 ; CHECK-LABEL: stk_b:
-; CHECK: XFR (S),A,2
+; CHECK: LDA (S),2
 ; CHECK-NEXT: JSR (add2)
 ; CHECK-NEXT: DCA
 ; CHECK-NEXT: RSR
@@ -90,15 +90,15 @@ define i16 @stk_b(i16 %a, i16 %b, i16 %c, i16 %d, i16 %e, i16 %f) nounwind {
   ret i16 %s
 }
 
-; Realigning keeps incoming S in X. The repeated XFR (X) plus JSR does not
+; Realigning keeps incoming S in X. The repeated LDA (X) plus JSR does not
 ; end in RSR, so it stays in line.
 ; CHECK-LABEL: x_a:
-; CHECK: XFR (X),A,4
-; CHECK-NEXT: STR A,(S),0
+; CHECK: LDA (X),4
+; CHECK-NEXT: STA (S)
 ; CHECK: JSR (ext)
 ; CHECK-NEXT: INA
 ; CHECK-LABEL: x_b:
-; CHECK: XFR (X),A,4
+; CHECK: LDA (X),4
 ; CHECK: JSR (ext)
 ; CHECK-NEXT: DCA
 define i16 @x_a(i16 %a, i16 %b, i16 %c, i16 %d, i16 %e) nounwind {
@@ -163,7 +163,7 @@ define void @tiny_b() nounwind {
 ; CHECK-LABEL: OUTLINED_FUNCTION_0:
 ; CHECK-NOT: (PC)
 ; CHECK: CLR B,2
-; CHECK-NEXT: XFR A,40
+; CHECK-NEXT: LDA 40
 ; CHECK-NEXT: JSR (ext)
 ; CHECK-NEXT: RSR
 ; CHECK-LABEL: OUTLINED_FUNCTION_1:

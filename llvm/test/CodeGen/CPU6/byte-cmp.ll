@@ -7,7 +7,7 @@
 
 ; The two loads use different accumulators. SUBB names both registers.
 ; CHECK-LABEL: cmp2:
-; CHECK:    LDBB (A),0
+; CHECK:    LDBB (A)
 ; CHECK:    LDAB (A),1
 ; CHECK:    SUBB {{[A-Z]+}},{{[A-Z]+}}
 ; CHECK:    RSR

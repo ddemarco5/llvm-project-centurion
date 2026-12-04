@@ -334,7 +334,7 @@ define void @d32() nounwind optsize {
 ; The quotient slot is used again by DRM, so it stays a register. Each global
 ; is used once, so it is the absolute side of the mixed form.
 ; CHECK:       ZAD 3,3,(a32),{{[B-Z]}}
-; CHECK-NEXT:  XFR A,c32
+; CHECK-NEXT:  LDA c32
 ; CHECK-NEXT:  DRM 3,3,(b32),{{[B-Z]}}
 define void @drm32() nounwind optsize {
   %a = load i32, ptr @a32, align 1
@@ -597,7 +597,7 @@ define void @d128() nounwind {
 
 ; CHECK-LABEL: drm128:
 ; CHECK:       ZAD 15,15,(a128),{{[B-Z]}}
-; CHECK-NEXT:  XFR A,c128
+; CHECK-NEXT:  LDA c128
 ; CHECK-NEXT:  DRM 15,15,(b128),{{[B-Z]}}
 define void @drm128() nounwind {
   %a = load i128, ptr @a128, align 1
@@ -837,7 +837,7 @@ define void @disp200(ptr %p, ptr %q) nounwind {
 ; The byte array has to stay nearest S: a byte displacement has no fallback.
 ; The i32 slots are past the signed byte, so each becomes ADD plus a register.
 ; CHECK-LABEL: byte_window:
-; CHECK:       STAB (S),0
+; CHECK:       STAB (S)
 ; CHECK:       ADD S,[[BW_S:[A-Z]+]],200
 ; CHECK:       ADD S,[[BW_D:[A-Z]+]],204
 ; CHECK:       BNA 3,3,[[BW_S]],[[BW_D]]
@@ -1188,9 +1188,9 @@ define void @lit_add32_m256(ptr %p) nounwind {
 }
 
 ; CHECK-LABEL: lit_add16_5:
-; CHECK:       XFR (A),B,0
+; CHECK:       LDB (A)
 ; CHECK-NEXT:  INR B,4
-; CHECK-NEXT:  STR B,(A),0
+; CHECK-NEXT:  STB (A)
 ; CHECK-NEXT:  RSR
 define void @lit_add16_5(ptr %p) nounwind {
   %a = load i16, ptr %p, align 1
@@ -1200,9 +1200,9 @@ define void @lit_add16_5(ptr %p) nounwind {
 }
 
 ; CHECK-LABEL: lit_add16_1:
-; CHECK:       XFR (A),B,0
+; CHECK:       LDB (A)
 ; CHECK-NEXT:  INR B,0
-; CHECK-NEXT:  STR B,(A),0
+; CHECK-NEXT:  STB (A)
 ; CHECK-NEXT:  RSR
 define void @lit_add16_1(ptr %p) nounwind {
   %a = load i16, ptr %p, align 1

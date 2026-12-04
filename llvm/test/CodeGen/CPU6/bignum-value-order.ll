@@ -10,8 +10,8 @@
 ; CHECK-NOT:   (A)
 ; CHECK:       ZAD 3,3,A,
 ; CHECK:       M 3,3,
-; CHECK:       STR [[Z:[A-Z]+]],(A),2
-; CHECK-NEXT:  STR [[Z]],(A),0
+; CHECK:       ST[[Z:[ABX]]] (A),2
+; CHECK-NEXT:  ST[[Z]] (A)
 define i32 @mul_clobber(ptr %p, i32 %b) nounwind {
   %a = load i32, ptr %p
   store i32 0, ptr %p
@@ -24,8 +24,8 @@ define i32 @mul_clobber(ptr %p, i32 %b) nounwind {
 ; CHECK-NOT:   (A)
 ; CHECK:       ZAD 3,3,A,[[T:[A-Z]+]]
 ; CHECK-NEXT:  M 3,3,B,[[T]]
-; CHECK:       STR [[Z:[A-Z]+]],(A),2
-; CHECK-NEXT:  STR [[Z]],(A),0
+; CHECK:       ST[[Z:[ABX]]] (A),2
+; CHECK-NEXT:  ST[[Z]] (A)
 define i32 @mul_loads_clobber(ptr %p, ptr %q) nounwind {
   %a = load i32, ptr %p
   %b = load i32, ptr %q
@@ -38,7 +38,7 @@ define i32 @mul_loads_clobber(ptr %p, ptr %q) nounwind {
 ; CHECK-NOT:   (A)
 ; CHECK:       ZAD 7,7,A,
 ; CHECK:       D 7,7,
-; CHECK:       STR [[Z:[A-Z]+]],(A),6
+; CHECK:       ST[[Z:[ABX]]] (A),6
 define i64 @sdiv64_clobber(ptr %p, i64 %b) nounwind {
   %a = load i64, ptr %p
   store i64 0, ptr %p
@@ -52,8 +52,8 @@ define i64 @sdiv64_clobber(ptr %p, i64 %b) nounwind {
 ; CHECK-LABEL: srem_clobber:
 ; CHECK-NOT:   (B)
 ; CHECK:       DRM 3,3,B,
-; CHECK:       STR [[Z:[A-Z]+]],(B),2
-; CHECK-NEXT:  STR [[Z]],(B),0
+; CHECK:       ST[[Z:[ABX]]] (B),2
+; CHECK-NEXT:  ST[[Z]] (B)
 define i32 @srem_clobber(ptr %p, ptr %q) nounwind optsize {
   %a = load i32, ptr %p
   %b = load i32, ptr %q
@@ -66,7 +66,7 @@ define i32 @srem_clobber(ptr %p, ptr %q) nounwind optsize {
 ; CHECK-NOT:   (A)
 ; CHECK:       ZAD 15,15,A,[[T:[A-Z]+]]
 ; CHECK-NEXT:  BNA 15,15,B,[[T]]
-; CHECK:       STR [[Z:[A-Z]+]],(A),14
+; CHECK:       ST[[Z:[ABX]]] (A),14
 define void @add128_clobber(ptr %p, ptr %q, ptr %r) nounwind {
   %a = load i128, ptr %p
   %b = load i128, ptr %q

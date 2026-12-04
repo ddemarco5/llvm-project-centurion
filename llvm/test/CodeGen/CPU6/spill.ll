@@ -11,11 +11,11 @@
 ; CHECK-NEXT: ADD A,C,1
 ; CHECK-NEXT: STR C,(S),0
 ; CHECK-NEXT: INR B,1
-; CHECK-NEXT: STR B,(S),0
+; CHECK-NEXT: STB (S)
 ; CHECK-NEXT: ADD Y,B,3
-; CHECK-NEXT: STR B,(S),0
+; CHECK-NEXT: STB (S)
 ; CHECK-NEXT: ADD Z,B,4
-; CHECK-NEXT: STR B,(S),0
+; CHECK-NEXT: STB (S)
 ; CHECK-NEXT: INR S,1
 ; CHECK-NEXT: RSR
 define i16 @four(i16 %a, i16 %b, i16 %c, i16 %d) {
@@ -36,9 +36,9 @@ define i16 @four(i16 %a, i16 %b, i16 %c, i16 %d) {
 
 ; CHECK-LABEL: two:
 ; CHECK:      DCR S,3
-; CHECK-NEXT: STR A,(S),2
-; CHECK-NEXT: STR A,(S),0
-; CHECK-NEXT: XFR (S),A,2
+; CHECK-NEXT: STA (S),2
+; CHECK-NEXT: STA (S)
+; CHECK-NEXT: LDA (S),2
 ; CHECK-NEXT: INR S,3
 ; CHECK-NEXT: RSR
 define i16 @two(i16 %a) {

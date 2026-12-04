@@ -24,7 +24,7 @@ define i16 @fwd(i16 %a) nounwind {
 ; A and B are caller-saved, so the new values are still there after the jump.
 ; CHECK-LABEL: imm:
 ; CHECK-NEXT: # %bb.0:
-; CHECK-NEXT: XFR A,40
+; CHECK-NEXT: LDA 40
 ; CHECK-NEXT: CLR B,2
 ; CHECK-NEXT: JMP (add2)
 define i16 @imm() nounwind {
@@ -60,8 +60,8 @@ define i16 @newy() nounwind {
 ; CHECK-LABEL: frame:
 ; CHECK-NEXT: # %bb.0:
 ; CHECK-NEXT: DCR S,1
-; CHECK-NEXT: STR A,(S),0
-; CHECK-NEXT: XFR (S),A,0
+; CHECK-NEXT: STA (S)
+; CHECK-NEXT: LDA (S)
 ; CHECK-NEXT: INR S,1
 ; CHECK-NEXT: JMP (ext)
 define i16 @frame(i16 %a) nounwind {
@@ -80,8 +80,8 @@ define i16 @frame(i16 %a) nounwind {
 ; CHECK-NEXT: XFR S,X
 ; CHECK-NEXT: DCR S,1
 ; CHECK-NEXT: AND S,S,-4
-; CHECK-NEXT: STR A,(S),0
-; CHECK-NEXT: XFR (S),A,0
+; CHECK-NEXT: STA (S)
+; CHECK-NEXT: LDA (S)
 ; CHECK-NEXT: XFR X,S
 ; CHECK-NEXT: POP X,1
 ; CHECK-NEXT: JMP (ext)
@@ -99,7 +99,7 @@ define i16 @align(i16 %a) nounwind {
 ; CHECK-NEXT: STK Y,3
 ; CHECK-NEXT: DCR S,1
 ; CHECK-NEXT: CLR A,5
-; CHECK-NEXT: STR A,(S),0
+; CHECK-NEXT: STA (S)
 ; CHECK-NEXT: CLR A,1
 ; CHECK-NEXT: CLR B,2
 ; CHECK-NEXT: CLR Y,3
@@ -117,9 +117,9 @@ define i16 @stack() nounwind {
 ; CHECK-LABEL: ind:
 ; CHECK-NEXT: # %bb.0:
 ; CHECK-NEXT: DCR S,1
-; CHECK-NEXT: STR B,(S),0
+; CHECK-NEXT: STB (S)
 ; CHECK-NEXT: XAB
-; CHECK-NEXT: XFR (S),A,0
+; CHECK-NEXT: LDA (S)
 ; CHECK-NEXT: JSR (B)
 ; CHECK-NEXT: INR S,1
 ; CHECK-NEXT: RSR

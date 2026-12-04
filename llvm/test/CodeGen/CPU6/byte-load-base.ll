@@ -10,7 +10,7 @@
 
 ; CHECK-LABEL: sumb:
 ; CHECK:       STK A,1
-; CHECK-NEXT:  LDAB ([[P:[XYZ]]]),0
+; CHECK-NEXT:  LDAB ([[P:[XYZ]]])
 ; CHECK-NEXT:  XA[[P]]B
 ; CHECK-NEXT:  POP A,1
 define i16 @sumb(i16 %n) nounwind {

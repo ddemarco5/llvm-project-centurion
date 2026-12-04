@@ -189,11 +189,11 @@ define void @dyn(i16 %n) nounwind {
 ; A fixed slot lives at a negative offset from X while S holds the alloca.
 ; CHECK-LABEL: dynlocal:
 ; CHECK: XFR S,X
-; CHECK: STR B,(X),-2
+; CHECK: STB (X),-2
 ; CHECK: SUB S,A
 ; CHECK: XAS
 ; CHECK: JSR (use)
-; CHECK: XFR (X),A,-2
+; CHECK: LDA (X),-2
 ; CHECK: XFR X,S
 ; CHECK: RSR
 define i16 @dynlocal(i16 %n, i16 %a) nounwind {
@@ -287,7 +287,7 @@ define void @setlocal() nounwind {
 ; the 8-bit form is widened. The byte store of the slot stays in range.
 ; CHECK-LABEL: setfar:
 ; CHECK: FIL 31,9,(S),(161)
-; CHECK: STAB (S),0
+; CHECK: STAB (S)
 ; CHECK: RSR
 define void @setfar() nounwind {
   %buf = alloca [32 x i8]

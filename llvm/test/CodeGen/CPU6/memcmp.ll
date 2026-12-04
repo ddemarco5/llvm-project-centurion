@@ -140,7 +140,7 @@ define i16 @eq_and_ne(ptr %a, ptr %b, ptr %o) nounwind {
 ; CHECK: BNL
 ; CHECK: CLR A,1
 ; CHECK: CLA
-; CHECK: XFR A,65535
+; CHECK: LDA 65535
 ; CHECK-NOT: JSR
 ; CHECK: RSR
 define i16 @diff2(ptr %a, ptr %b) nounwind {
@@ -154,7 +154,7 @@ define i16 @diff2(ptr %a, ptr %b) nounwind {
 ; CHECK: BNL
 ; CHECK: CLR A,1
 ; CHECK: CLA
-; CHECK: XFR A,65535
+; CHECK: LDA 65535
 ; CHECK-NOT: JSR
 ; CHECK: RSR
 define i16 @diff4(ptr %a, ptr %b) nounwind {
@@ -168,7 +168,7 @@ define i16 @diff4(ptr %a, ptr %b) nounwind {
 ; CHECK: BM
 ; CHECK: CLR A,1
 ; CHECK: CLA
-; CHECK: XFR A,65535
+; CHECK: LDA 65535
 ; CHECK-NOT: JSR
 ; CHECK: RSR
 define i16 @diff5(ptr %a, ptr %b) nounwind {
@@ -179,7 +179,7 @@ define i16 @diff5(ptr %a, ptr %b) nounwind {
 ; CHECK-LABEL: diff8:
 ; CHECK: BNC 7,7
 ; CHECK: BNL
-; CHECK: XFR A,65535
+; CHECK: LDA 65535
 ; CHECK-NOT: JSR
 ; CHECK: RSR
 define i16 @diff8(ptr %a, ptr %b) nounwind {
@@ -218,7 +218,7 @@ define i1 @eqvar_os(ptr %a, ptr %b, i16 %n) nounwind optsize {
 ; CHECK: CPFR
 ; CHECK: ADD {{[A-Z]}},{{[A-Z]}},-1
 ; CHECK: CPFR
-; CHECK: XFR A,65535
+; CHECK: LDA 65535
 ; CHECK: CLR A,1
 ; CHECK-NOT: JSR
 ; CHECK: RSR

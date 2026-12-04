@@ -18,9 +18,9 @@ define i32 @imm() nounwind {
 ; CHECK-LABEL: parts:
 ; CHECK-NEXT: # %bb.0:
 ; CHECK-NEXT: DCR S,1
-; CHECK-NEXT: STR B,(S),0
+; CHECK-NEXT: STB (S)
 ; CHECK-NEXT: XAB
-; CHECK-NEXT: XFR (S),A,0
+; CHECK-NEXT: LDA (S)
 ; CHECK-NEXT: INR S,1
 ; CHECK-NEXT: RSR
 define i32 @parts(i16 %lo, i16 %hi) nounwind {

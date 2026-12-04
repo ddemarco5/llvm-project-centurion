@@ -1,0 +1,133 @@
+# RUN: llc -mtriple=cpu6 -start-after=postrapseudos -verify-machineinstrs -o - %s | FileCheck %s
+
+# CPU6ShrinkInstrs turns a word XFR or STR whose data register is A, B or X
+# into LDA/LDB/LDX or STA/STB/STX: 3 bytes for a literal, an absolute
+# address or (r)+d with d a signed byte, 2 for (r). A literal into A or B
+# whose high byte is dead is the 2-byte LDAB or LDBB.
+
+# CHECK-LABEL: words:
+# CHECK:      LDA (S),2
+# CHECK-NEXT: LDB (X)
+# CHECK-NEXT: XFR (S),Y,2
+# CHECK-NEXT: STX (S),-128
+# CHECK-NEXT: STR A,(S),128
+# CHECK-NEXT: STB (256)
+# CHECK-NEXT: LDX (258)
+# CHECK-NEXT: LDA 1000
+# CHECK-NEXT: RSR
+---
+name: words
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $rx
+    $ra = XFRidx $rs, 2, implicit-def dead $rm, implicit-def dead $rv
+    $rb = XFRidx $rx, 0, implicit-def dead $rm, implicit-def dead $rv
+    $ry = XFRidx $rs, 2, implicit-def dead $rm, implicit-def dead $rv
+    STRidx $rx, $rs, -128, implicit-def dead $rm, implicit-def dead $rv
+    STRidx $ra, $rs, 128, implicit-def dead $rm, implicit-def dead $rv
+    STRmem $rb, 256, implicit-def dead $rm, implicit-def dead $rv
+    $rx = XFRabs 258, implicit-def dead $rm, implicit-def dead $rv
+    $ra = XFRimm 1000, implicit-def dead $rm, implicit-def dead $rv
+    RSR implicit $ra, implicit $rb, implicit $rx, implicit $ry
+...
+
+# A byte access through AL or BL at (r)+0 drops the displacement byte.
+# CHECK-LABEL: bytes:
+# CHECK:      LDAB (X)
+# CHECK-NEXT: STBB (S)
+# CHECK-NEXT: LDAB (X),1
+---
+name: bytes
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $rx, $rbl
+    $ral = LDABfi $rx, 0, implicit-def dead $rm, implicit-def dead $rv
+    STBBfi $rbl, $rs, 0, implicit-def dead $rm, implicit-def dead $rv
+    $ral = LDABfi $rx, 1, implicit-def dead $rm, implicit-def dead $rv
+    RSR implicit $ral
+...
+
+# Only AL is used after the literal: LDAB.
+# CHECK-LABEL: byte_lit:
+# CHECK:      LDAB 200
+# CHECK-NEXT: STAB (256)
+---
+name: byte_lit
+tracksRegLiveness: true
+body: |
+  bb.0:
+    $ra = XFRimm 200, implicit-def dead $rm, implicit-def dead $rv
+    STABabs $ral, 256, implicit-def dead $rm, implicit-def dead $rv
+    RSR
+...
+
+# The return reads all of A, so the high byte is live: LDA.
+# CHECK-LABEL: byte_lit_hi_live:
+# CHECK:      LDA 200
+# CHECK-NEXT: RSR
+---
+name: byte_lit_hi_live
+tracksRegLiveness: true
+body: |
+  bb.0:
+    $ra = XFRimm 200, implicit-def dead $rm, implicit-def dead $rv
+    RSR implicit $ra
+...
+
+# A successor takes A in: LDB is kept for B as well.
+# CHECK-LABEL: byte_lit_livein:
+# CHECK:      LDB 200
+---
+name: byte_lit_livein
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    $rb = XFRimm 200, implicit-def dead $rm, implicit-def dead $rv
+  bb.1:
+    liveins: $rb
+    RSR implicit $rb
+...
+
+# -128 (0xff80) is its low byte sign-extended, so LDAB's Minus is the
+# word's and the branch can still read it.
+# CHECK-LABEL: byte_lit_sext:
+# CHECK:      LDAB 128
+# CHECK-NEXT: BM
+---
+name: byte_lit_sext
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    $ra = XFRimm -128, implicit-def $rm, implicit-def dead $rv
+    BM %bb.2, implicit $rm
+  bb.1:
+    liveins: $ral
+    STABabs $ral, 256, implicit-def dead $rm, implicit-def dead $rv
+    RSR
+  bb.2:
+    RSR
+...
+
+# 200 as a byte is negative, as a word positive. Minus is live: LDA.
+# CHECK-LABEL: byte_lit_flags_live:
+# CHECK:      LDA 200
+# CHECK-NEXT: BM
+---
+name: byte_lit_flags_live
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    $ra = XFRimm 200, implicit-def $rm, implicit-def dead $rv
+    BM %bb.2, implicit $rm
+  bb.1:
+    liveins: $ral
+    STABabs $ral, 256, implicit-def dead $rm, implicit-def dead $rv
+    RSR
+  bb.2:
+    RSR
+...

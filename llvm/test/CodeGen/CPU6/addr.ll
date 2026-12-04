@@ -4,7 +4,10 @@
 ; constant, is the direct word form (`XFR (g),dst` / `STR src,(g)`), so two
 ; of them can be live. A byte access takes a signed-byte displacement; a
 ; larger constant is added to the base first. The address of a slot is S
-; plus the slot's distance from S.
+; plus the slot's distance from S. When the data register is A, B or X and
+; the displacement fits in a signed byte, CPU6ShrinkInstrs prints the
+; shorter LDA/LDB/LDX or STA/STB/STX form, and `(r)` for a displacement of
+; 0; a byte access at (r)+0 is `(r)` too.
 ;
 ; RUN: llc -mtriple=cpu6 -O0 -verify-machineinstrs < %s | FileCheck %s
 
@@ -14,7 +17,7 @@
 
 ; The pointer arrives in A.
 ; CHECK-LABEL: thru:
-; CHECK:       XFR (A),A,0
+; CHECK:       LDA (A)
 ; CHECK-NEXT:  RSR
 define i16 @thru(ptr %p) nounwind {
   %v = load i16, ptr %p
@@ -23,7 +26,7 @@ define i16 @thru(ptr %p) nounwind {
 
 ; 4 fits in the displacement byte, so it folds into the load.
 ; CHECK-LABEL: disp:
-; CHECK:       XFR (A),A,4
+; CHECK:       LDA (A),4
 ; CHECK-NEXT:  RSR
 define i16 @disp(ptr %p) nounwind {
   %q = getelementptr i8, ptr %p, i16 4
@@ -54,7 +57,7 @@ define void @farst(ptr %p, i16 %v) nounwind {
 ; A byte load's displacement is a signed byte, so 200 is added first.
 ; CHECK-LABEL: farb:
 ; CHECK:       ADD A,A,200
-; CHECK-NEXT:  LDAB (A),0
+; CHECK-NEXT:  LDAB (A)
 ; CHECK:       RSR
 define i8 @farb(ptr %p) nounwind {
   %q = getelementptr i8, ptr %p, i16 200
@@ -63,7 +66,7 @@ define i8 @farb(ptr %p) nounwind {
 }
 
 ; CHECK-LABEL: loadg:
-; CHECK:       XFR (g),A
+; CHECK:       LDA (g)
 ; CHECK-NEXT:  RSR
 define i16 @loadg() nounwind {
   %v = load i16, ptr @g
@@ -72,7 +75,7 @@ define i16 @loadg() nounwind {
 
 ; The +4 is the relocation addend, not a separate add.
 ; CHECK-LABEL: loadg4:
-; CHECK:       XFR (g+4),A
+; CHECK:       LDA (g+4)
 ; CHECK-NEXT:  RSR
 define i16 @loadg4() nounwind {
   %q = getelementptr i8, ptr @g, i16 4
@@ -81,7 +84,7 @@ define i16 @loadg4() nounwind {
 }
 
 ; CHECK-LABEL: storeg:
-; CHECK:       STR A,(g)
+; CHECK:       STA (g)
 ; CHECK-NEXT:  RSR
 define void @storeg(i16 %a) nounwind {
   store i16 %a, ptr @g
@@ -91,8 +94,8 @@ define void @storeg(i16 %a) nounwind {
 ; The array is 8 bytes. Element 1 is two bytes in, so the displacement is 2.
 ; CHECK-LABEL: elem:
 ; CHECK:       DCR S,7
-; CHECK-NEXT:  STR A,(S),2
-; CHECK-NEXT:  XFR (S),A,2
+; CHECK-NEXT:  STA (S),2
+; CHECK-NEXT:  LDA (S),2
 ; CHECK-NEXT:  INR S,7
 ; CHECK-NEXT:  RSR
 define i16 @elem(i16 %a) nounwind {
@@ -116,14 +119,14 @@ define ptr @slot() nounwind {
 
 ; The address of a symbol is a literal, not a load.
 ; CHECK-LABEL: sym:
-; CHECK:       XFR A,g
+; CHECK:       LDA g
 ; CHECK-NEXT:  RSR
 define ptr @sym() nounwind {
   ret ptr @g
 }
 
 ; CHECK-LABEL: bytep:
-; CHECK:       LDAB (A),0
+; CHECK:       LDAB (A)
 ; CHECK:       RSR
 define i8 @bytep(ptr %p) nounwind {
   %v = load i8, ptr %p
@@ -131,7 +134,7 @@ define i8 @bytep(ptr %p) nounwind {
 }
 
 ; CHECK-LABEL: imm:
-; CHECK:       XFR (256),A
+; CHECK:       LDA (256)
 ; CHECK-NEXT:  RSR
 define i16 @imm() nounwind {
   %p = inttoptr i16 256 to ptr
@@ -140,9 +143,9 @@ define i16 @imm() nounwind {
 }
 
 ; The value arrived in B and the pointer in A. STR names both, so neither
-; has to move.
+; has to move; the store is then STB.
 ; CHECK-LABEL: st:
-; CHECK:       STR B,(A),0
+; CHECK:       STB (A)
 ; CHECK:       RSR
 define void @st(ptr %p, i16 %v) nounwind {
   store i16 %v, ptr %p
@@ -161,7 +164,7 @@ define i8 @loadb() nounwind {
 ; CHECK-LABEL: idx:
 ; CHECK:       SLA
 ; CHECK-NEXT:  ADD B,A
-; CHECK-NEXT:  XFR (A),A,0
+; CHECK-NEXT:  LDA (A)
 ; CHECK:       RSR
 define i16 @idx(ptr %p, i16 %i) nounwind {
   %q = getelementptr i16, ptr %p, i16 %i
@@ -222,11 +225,11 @@ define void @pass() nounwind {
 
 declare i16 @ext(i16, i16)
 
-; Both loads used to be LDA, which can only write A. The subtract needs
-; both values live, so each load has to name its own register.
+; The subtract needs both values live, so the two loads go to different
+; registers: LDB and LDA, or XFR for a register outside A, B and X.
 ; CHECK-LABEL: twog:
-; CHECK:       XFR (g),
-; CHECK:       XFR (g2),
+; CHECK:       LDB (g)
+; CHECK:       LDA (g2)
 ; CHECK:       SUB
 ; CHECK:       RSR
 define i16 @twog() nounwind {
@@ -237,8 +240,8 @@ define i16 @twog() nounwind {
 }
 
 ; CHECK-LABEL: callg:
-; CHECK:       XFR (g),
-; CHECK:       XFR (g2),
+; CHECK:       LDA (g)
+; CHECK:       LDB (g2)
 ; CHECK:       JSR (ext)
 ; CHECK:       RSR
 define i16 @callg() nounwind {

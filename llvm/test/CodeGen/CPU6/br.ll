@@ -245,7 +245,7 @@ b:
 }
 
 ; CHECK-LABEL: baddr:
-; CHECK:      XFR A,.Ltmp0
+; CHECK:      LDA .Ltmp0
 define ptr addrspace(1) @baddr() {
   br label %l
 l:

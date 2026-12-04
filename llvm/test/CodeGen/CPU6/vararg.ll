@@ -21,13 +21,13 @@ declare void @llvm.va_end(ptr)
 ; CHECK-NEXT: DCR S,1
 ; CHECK-NEXT: STR Z,(S),10
 ; CHECK-NEXT: STR Y,(S),8
-; CHECK-NEXT: STR B,(S),6
+; CHECK-NEXT: STB (S),6
 ; CHECK-NEXT: ADD S,A,6
-; CHECK-NEXT: STR A,(S),0
-; CHECK-NEXT: XFR (S),A,0
+; CHECK-NEXT: STA (S)
+; CHECK-NEXT: LDA (S)
 ; CHECK-NEXT: ADD A,B,2
-; CHECK-NEXT: STR B,(S),0
-; CHECK-NEXT: XFR (A),A,0
+; CHECK-NEXT: STB (S)
+; CHECK-NEXT: LDA (A)
 ; CHECK-NEXT: INR S,1
 ; CHECK-NEXT: RSR
 define i16 @first(i16 %n, ...) nounwind {
@@ -45,14 +45,14 @@ define i16 @first(i16 %n, ...) nounwind {
 ; CHECK-NEXT: DCR S,1
 ; CHECK-NEXT: STR Z,(S),10
 ; CHECK-NEXT: STR Y,(S),8
-; CHECK-NEXT: STR B,(S),6
-; CHECK-NEXT: STR A,(S),4
+; CHECK-NEXT: STB (S),6
+; CHECK-NEXT: STA (S),4
 ; CHECK-NEXT: ADD S,A,4
-; CHECK-NEXT: STR A,(S),0
-; CHECK-NEXT: XFR (S),A,0
+; CHECK-NEXT: STA (S)
+; CHECK-NEXT: LDA (S)
 ; CHECK-NEXT: ADD A,B,2
-; CHECK-NEXT: STR B,(S),0
-; CHECK-NEXT: XFR (A),A,0
+; CHECK-NEXT: STB (S)
+; CHECK-NEXT: LDA (A)
 ; CHECK-NEXT: INR S,1
 ; CHECK-NEXT: RSR
 define i16 @none(...) nounwind {
@@ -69,11 +69,11 @@ define i16 @none(...) nounwind {
 ; CHECK-NEXT: # %bb.0:
 ; CHECK-NEXT: DCR S,1
 ; CHECK-NEXT: ADD S,A,12
-; CHECK-NEXT: STR A,(S),0
-; CHECK-NEXT: XFR (S),A,0
+; CHECK-NEXT: STA (S)
+; CHECK-NEXT: LDA (S)
 ; CHECK-NEXT: ADD A,B,2
-; CHECK-NEXT: STR B,(S),0
-; CHECK-NEXT: XFR (A),A,0
+; CHECK-NEXT: STB (S)
+; CHECK-NEXT: LDA (A)
 ; CHECK-NEXT: INR S,1
 ; CHECK-NEXT: RSR
 define i16 @onstack(i16 %a, i16 %b, i16 %c, i16 %d, ...) nounwind {
@@ -91,17 +91,17 @@ define i16 @onstack(i16 %a, i16 %b, i16 %c, i16 %d, ...) nounwind {
 ; CHECK-NEXT: DCR S,1
 ; CHECK-NEXT: STR Z,(S),10
 ; CHECK-NEXT: STR Y,(S),8
-; CHECK-NEXT: STR B,(S),6
+; CHECK-NEXT: STB (S),6
 ; CHECK-NEXT: ADD S,A,6
-; CHECK-NEXT: STR A,(S),0
-; CHECK-NEXT: XFR (S),A,0
+; CHECK-NEXT: STA (S)
+; CHECK-NEXT: LDA (S)
 ; CHECK-NEXT: ADD A,B,2
-; CHECK-NEXT: STR B,(S),0
-; CHECK-NEXT: XFR (A),A,0
-; CHECK-NEXT: XFR (S),B,0
+; CHECK-NEXT: STB (S)
+; CHECK-NEXT: LDA (A)
+; CHECK-NEXT: LDB (S)
 ; CHECK-NEXT: ADD B,C,2
 ; CHECK-NEXT: STR C,(S),0
-; CHECK-NEXT: XFR (B),B,0
+; CHECK-NEXT: LDB (B)
 ; CHECK-NEXT: INR S,1
 ; CHECK-NEXT: RSR
 define i32 @wide(i16 %tag, ...) nounwind {
@@ -142,9 +142,9 @@ define i16 @call_regs() nounwind {
 ; CHECK-NEXT: STK Y,3
 ; CHECK-NEXT: DCR S,11
 ; CHECK-NEXT: CLR A,7
-; CHECK-NEXT: STR A,(S),10
-; CHECK-NEXT: XFR A,50
-; CHECK-NEXT: STR A,(S),8
+; CHECK-NEXT: STA (S),10
+; CHECK-NEXT: LDA 50
+; CHECK-NEXT: STA (S),8
 ; CHECK-NEXT: CLR A,1
 ; CHECK-NEXT: CLR B,2
 ; CHECK-NEXT: CLR Y,3
@@ -165,7 +165,7 @@ define i16 @call_stack() nounwind {
 ; CHECK-NEXT: STK Y,1
 ; CHECK-NEXT: DCR S,7
 ; CHECK-NEXT: CLR A,1
-; CHECK-NEXT: XFR B,4660
+; CHECK-NEXT: LDB 4660
 ; CHECK-NEXT: XFR Y,22136
 ; CHECK-NEXT: JSR (wide_decl)
 ; CHECK-NEXT: INR S,7

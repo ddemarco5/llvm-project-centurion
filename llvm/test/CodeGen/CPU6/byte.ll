@@ -146,7 +146,7 @@ define i8 @lshr_var(i8 %a, i8 %n) {
 ; CHECK-LABEL: store5:
 ; CHECK:      DCR S,0
 ; CHECK-NEXT: CLRB AL,5
-; CHECK-NEXT: STAB (S),0
+; CHECK-NEXT: STAB (S)
 ; CHECK-NEXT: INR S,0
 ; CHECK-NEXT: RSR
 define void @store5() {
@@ -158,7 +158,7 @@ define void @store5() {
 ; A truncating store is a truncate (the low byte, AL) plus STAB.
 ; CHECK-LABEL: trunc_store:
 ; CHECK:      DCR S,0
-; CHECK:      STAB (S),0
+; CHECK:      STAB (S)
 ; CHECK-NEXT: INR S,0
 ; CHECK-NEXT: RSR
 define void @trunc_store(i16 %a) {
@@ -172,8 +172,8 @@ define void @trunc_store(i16 %a) {
 ; high byte with CLRB. sext is SLR by 8 then an arithmetic SRR by 8.
 ; CHECK-LABEL: zext_load:
 ; CHECK:      DCR S,0
-; CHECK:      STAB (S),0
-; CHECK-NEXT: LDAB (S),0
+; CHECK:      STAB (S)
+; CHECK-NEXT: LDAB (S)
 ; CHECK:      CLRB AU,0
 ; CHECK-NEXT: INR S,0
 ; CHECK-NEXT: RSR
@@ -187,8 +187,8 @@ define i16 @zext_load(i8 %a) {
 
 ; CHECK-LABEL: sext_load:
 ; CHECK:      DCR S,0
-; CHECK:      STAB (S),0
-; CHECK-NEXT: LDAB (S),0
+; CHECK:      STAB (S)
+; CHECK-NEXT: LDAB (S)
 ; CHECK:      SLR A,7
 ; CHECK-NEXT: SRR A,7
 ; CHECK-NEXT: INR S,0
@@ -222,14 +222,14 @@ define i16 @sext_arg(i8 signext %a) {
 ; A sign extension of these values used to reach getTargetConstant as a
 ; negative uint64_t and assert in the unsigned APInt constructor.
 ; CHECK-LABEL: const128:
-; CHECK:      XFR A,128
+; CHECK:      LDA 128
 ; CHECK-NEXT: RSR
 define i8 @const128() {
   ret i8 128
 }
 
 ; CHECK-LABEL: const255:
-; CHECK:      XFR A,255
+; CHECK:      LDA 255
 ; CHECK-NEXT: RSR
 define i8 @const255() {
   ret i8 -1

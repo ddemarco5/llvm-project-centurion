@@ -17,7 +17,7 @@ define void @lowbyte(ptr %p, ptr %q) nounwind {
 }
 
 ; CHECK-LABEL: highbyte:
-; CHECK: LDAB (A),0
+; CHECK: LDAB (A)
 ; CHECK: RSR
 define i8 @highbyte(ptr %p) nounwind {
   %w = load i16, ptr %p

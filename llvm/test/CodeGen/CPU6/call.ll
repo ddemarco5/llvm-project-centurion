@@ -47,7 +47,7 @@ define i16 @swap(i16 %a, i16 %b) nounwind {
 ; No frame of our own, so incoming S + 2 is (S),2.
 ; CHECK-LABEL: fifth:
 ; CHECK-NEXT: # %bb.0:
-; CHECK-NEXT: XFR (S),A,2
+; CHECK-NEXT: LDA (S),2
 ; CHECK-NEXT: RSR
 define i16 @fifth(i16 %a, i16 %b, i16 %c, i16 %d, i16 %e) nounwind {
   ret i16 %e
@@ -56,7 +56,7 @@ define i16 @fifth(i16 %a, i16 %b, i16 %c, i16 %d, i16 %e) nounwind {
 ; The sixth word is one slot higher: incoming S + 4.
 ; CHECK-LABEL: sixth:
 ; CHECK-NEXT: # %bb.0:
-; CHECK-NEXT: XFR (S),A,4
+; CHECK-NEXT: LDA (S),4
 ; CHECK-NEXT: RSR
 define i16 @sixth(i16 %a, i16 %b, i16 %c, i16 %d, i16 %e, i16 %f) nounwind {
   ret i16 %f
@@ -70,9 +70,9 @@ define i16 @sixth(i16 %a, i16 %b, i16 %c, i16 %d, i16 %e, i16 %f) nounwind {
 ; CHECK-NEXT: XFR S,X
 ; CHECK-NEXT: DCR S,1
 ; CHECK-NEXT: AND S,S,-4
-; CHECK-NEXT: XFR (X),A,4
-; CHECK-NEXT: STR A,(S),0
-; CHECK-NEXT: XFR (S),A,0
+; CHECK-NEXT: LDA (X),4
+; CHECK-NEXT: STA (S)
+; CHECK-NEXT: LDA (S)
 ; CHECK-NEXT: XFR X,S
 ; CHECK-NEXT: POP X,1
 ; CHECK-NEXT: RSR
@@ -91,7 +91,7 @@ define i16 @fifth_align(i16 %a, i16 %b, i16 %c, i16 %d, i16 %e) nounwind {
 ; CHECK-NEXT: STK Y,3
 ; CHECK-NEXT: DCR S,1
 ; CHECK-NEXT: CLR A,5
-; CHECK-NEXT: STR A,(S),0
+; CHECK-NEXT: STA (S)
 ; CHECK-NEXT: CLR A,1
 ; CHECK-NEXT: CLR B,2
 ; CHECK-NEXT: CLR Y,3
@@ -111,9 +111,9 @@ define i16 @pass5() nounwind {
 ; CHECK-NEXT: STK Y,3
 ; CHECK-NEXT: DCR S,3
 ; CHECK-NEXT: CLR A,6
-; CHECK-NEXT: STR A,(S),2
+; CHECK-NEXT: STA (S),2
 ; CHECK-NEXT: CLR A,5
-; CHECK-NEXT: STR A,(S),0
+; CHECK-NEXT: STA (S)
 ; CHECK-NEXT: CLR A,1
 ; CHECK-NEXT: CLR B,2
 ; CHECK-NEXT: CLR Y,3
@@ -132,9 +132,9 @@ define i16 @pass6() nounwind {
 ; CHECK-LABEL: indir:
 ; CHECK-NEXT: # %bb.0:
 ; CHECK-NEXT: DCR S,1
-; CHECK-NEXT: STR B,(S),0
+; CHECK-NEXT: STB (S)
 ; CHECK-NEXT: XAB
-; CHECK-NEXT: XFR (S),A,0
+; CHECK-NEXT: LDA (S)
 ; CHECK-NEXT: JSR (B)
 ; CHECK-NEXT: INR S,1
 ; CHECK-NEXT: RSR
@@ -188,11 +188,11 @@ define i16 @forward(i16 %a, i16 %b, i16 %c, i16 %d, i16 %e) nounwind {
 ; CHECK-NEXT: STK Y,3
 ; CHECK-NEXT: DCR S,9
 ; CHECK-NEXT: CLR A,5
-; CHECK-NEXT: STR A,(S),0
+; CHECK-NEXT: STA (S)
 ; CHECK-NEXT: CLR A,1
-; CHECK-NEXT: STR A,(S),8
+; CHECK-NEXT: STA (S),8
 ; CHECK-NEXT: CLR B,2
-; CHECK-NEXT: STR B,(S),6
+; CHECK-NEXT: STB (S),6
 ; CHECK-NEXT: CLR Y,3
 ; CHECK-NEXT: STR Y,(S),4
 ; CHECK-NEXT: CLR Z,4
@@ -200,9 +200,9 @@ define i16 @forward(i16 %a, i16 %b, i16 %c, i16 %d, i16 %e) nounwind {
 ; CHECK-NEXT: JSR (take5)
 ; CHECK-NEXT: XFR (S),Z,2
 ; CHECK-NEXT: XFR (S),Y,4
-; CHECK-NEXT: XFR (S),B,6
+; CHECK-NEXT: LDB (S),6
 ; CHECK-NEXT: XFR A,C
-; CHECK-NEXT: XFR (S),A,8
+; CHECK-NEXT: LDA (S),8
 ; CHECK-NEXT: STR C,(S),0
 ; CHECK-NEXT: JSR (take5)
 ; CHECK-NEXT: INR S,9
@@ -224,11 +224,11 @@ define i16 @twice() nounwind {
 ; CHECK-NEXT: XFR S,X
 ; CHECK-NEXT: DCR S,5
 ; CHECK-NEXT: AND S,S,-4
-; CHECK-NEXT: STR A,(S),2
+; CHECK-NEXT: STA (S),2
 ; CHECK-NEXT: XFR (X),C,4
 ; CHECK-NEXT: CLR A,1
-; CHECK-NEXT: STR A,(S),4
-; CHECK-NEXT: XFR (S),A,2
+; CHECK-NEXT: STA (S),4
+; CHECK-NEXT: LDA (S),2
 ; CHECK-NEXT: STR C,(S),0
 ; CHECK-NEXT: JSR (take5)
 ; CHECK-NEXT: XFR X,S

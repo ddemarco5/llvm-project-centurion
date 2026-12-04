@@ -56,7 +56,8 @@ define i16 @incz(i16 %a, i16 %b, i16 %c, i16 %d) {
   ret i16 %v
 }
 
-; CLR r,n loads 0-15 in two bytes, and CLR A,0 is CLA. Larger values use XFR.
+; CLR r,n loads 0-15 in two bytes, and CLR A,0 is CLA. Larger values use XFR
+; (LDA for A).
 ; CHECK-LABEL: c0:
 ; CHECK:      CLA
 ; CHECK-NEXT: RSR
@@ -72,7 +73,7 @@ define i16 @c9() {
 }
 
 ; CHECK-LABEL: c16:
-; CHECK:      XFR A,16
+; CHECK:      LDA 16
 ; CHECK-NEXT: RSR
 define i16 @c16() {
   ret i16 16

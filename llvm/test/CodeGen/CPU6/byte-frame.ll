@@ -8,8 +8,8 @@
 
 ; CHECK-LABEL: byte_near:
 ; CHECK:       ADD S,S,-161
-; CHECK:       STAB (S),0
-; CHECK:       LDAB (S),0
+; CHECK:       STAB (S)
+; CHECK:       LDAB (S)
 ; CHECK:       ADD S,S,161
 define i8 @byte_near(i8 %c) nounwind {
   %b = alloca i8, align 1
@@ -25,10 +25,10 @@ define i8 @byte_near(i8 %c) nounwind {
 ; is the slot nearest S. The array starts at displacement 1; index 10 is 11.
 ; CHECK-LABEL: palette:
 ; CHECK:       ADD S,S,-172
-; CHECK:       STAB (S),0
+; CHECK:       STAB (S)
 ; CHECK:       STAB (S),1
 ; CHECK:       STAB (S),11
-; CHECK:       STR A,(S),12
+; CHECK:       STA (S),12
 ; CHECK:       ADD S,S,172
 define void @palette(i8 %c) nounwind {
   %p = alloca [11 x i8], align 1

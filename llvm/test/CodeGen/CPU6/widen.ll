@@ -4,7 +4,7 @@
 ; shifts and adds, not a call to __clzsi2.
 ; CHECK-LABEL: clz16:
 ; CHECK-NOT: JSR
-; CHECK: XFR A,16
+; CHECK: LDA 16
 ; CHECK: RSR
 define i16 @clz16(i16 %a) {
   %v = call i16 @llvm.ctlz.i16(i16 %a, i1 false)
