@@ -2018,6 +2018,7 @@ CPU6TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   case CPU6::MEMCPYLOOP:
   case CPU6::MEMMOVELOOP:
   case CPU6::MEMSETLOOP:
+  case CPU6::MEMFILLLOOP:
     return EmitMemLoop(MI, BB);
   case CPU6::CMPRES:
     return EmitCmpRes(MI, BB);
@@ -2147,16 +2148,69 @@ CPU6TargetLowering::EmitMulLoHi(MachineInstr &MI, MachineBasicBlock *BB) const {
 }
 
 // Copies N bytes from Src to Dst, lowest address first, between Pre and Exit.
-// Pre ends with the zero test. MVFR copies AL + 1 bytes and leaves its
-// registers alone, so each pass sets AL, then steps both pointers by 256:
+// The block loop after Pre, which ends with the zero test or knows n is not
+// zero. MVFR copies and FILR fills AL + 1 bytes, and both leave their
+// registers alone, so each pass sets AL, then steps the pointers by 256:
 //
-//   Pre:  TST n; BZ Exit
 //   Loop: SUB n,256 (flags of 256 - n); BL Last
 //   Big:  AL = 255; MVFR s,d; s += 256; d += 256; n -= 256; JMP Loop
 //   Last: AL = n - 1; MVFR s,d
 //
-// Under optsize it is a byte loop instead, about 12 bytes against 30, at
-// roughly 73 microcycles a byte against 8:
+// A fill has no Src and runs FILR Byte,d in place of each MVFR.
+static void emitBlockLoop(MachineBasicBlock *Pre, MachineBasicBlock *Exit,
+                          Register Src, Register Dst, Register N, int64_t Byte,
+                          const DebugLoc &DL) {
+  MachineFunction *MF = Pre->getParent();
+  MachineRegisterInfo &MRI = MF->getRegInfo();
+  const TargetInstrInfo &TII = *MF->getSubtarget().getInstrInfo();
+  auto NewReg = [&] { return MRI.createVirtualRegister(&CPU6::GPRRegClass); };
+  MachineBasicBlock *Loop = newBlockBefore(Exit);
+  MachineBasicBlock *Big = newBlockBefore(Exit);
+  MachineBasicBlock *Last = newBlockBefore(Exit);
+  Pre->addSuccessor(Loop);
+
+  Register S, S2;
+  Register D = NewReg(), M = NewReg(), D2 = NewReg(), M2 = NewReg();
+  if (Src) {
+    S = NewReg();
+    S2 = NewReg();
+    buildPhi2(Loop, DL, S, Src, Pre, S2, Big);
+  }
+  buildPhi2(Loop, DL, D, Dst, Pre, D2, Big);
+  buildPhi2(Loop, DL, M, N, Pre, M2, Big);
+  // Link set is no borrow: n <= 256 fits in one block.
+  BuildMI(Loop, DL, TII.get(CPU6::CMPimm), NewReg()).addReg(M).addImm(256);
+  BuildMI(Loop, DL, TII.get(CPU6::BL)).addMBB(Last);
+  Loop->addSuccessor(Big);
+  Loop->addSuccessor(Last);
+
+  auto Block = [&](MachineBasicBlock *At) {
+    if (Src)
+      BuildMI(At, DL, TII.get(CPU6::MVFR)).addReg(S).addReg(D);
+    else
+      BuildMI(At, DL, TII.get(CPU6::FILR_R)).addImm(Byte).addReg(D);
+  };
+  Register Full = NewReg();
+  BuildMI(Big, DL, TII.get(CPU6::XFRimm), Full).addImm(255);
+  BuildMI(Big, DL, TII.get(TargetOpcode::COPY), CPU6::rA).addReg(Full);
+  Block(Big);
+  if (Src)
+    BuildMI(Big, DL, TII.get(CPU6::ADDimm), S2).addReg(S).addImm(256);
+  BuildMI(Big, DL, TII.get(CPU6::ADDimm), D2).addReg(D).addImm(256);
+  BuildMI(Big, DL, TII.get(CPU6::ADDimm), M2).addReg(M).addImm(-256);
+  BuildMI(Big, DL, TII.get(CPU6::JMP_3)).addMBB(Loop);
+  Big->addSuccessor(Loop);
+
+  Register Count = NewReg();
+  BuildMI(Last, DL, TII.get(CPU6::ADDimm), Count).addReg(M).addImm(-1);
+  BuildMI(Last, DL, TII.get(TargetOpcode::COPY), CPU6::rA).addReg(Count);
+  Block(Last);
+  Last->addSuccessor(Exit);
+}
+
+// Pre ends with the zero test, then the block loop. Under optsize it is a
+// byte loop instead, about 12 bytes against 30, at roughly 73 microcycles a
+// byte against 8:
 //
 //   Pre:  TST n; BZ Exit
 //   Loop: LDAB_I (s); STAB_I (d); DCR n; TST n; BNZ Loop
@@ -2174,50 +2228,23 @@ static void emitCopyLoop(MachineBasicBlock *Pre, MachineBasicBlock *Exit,
     emitBranchIfZero(Pre, N, Exit, DL);
     Pre->addSuccessor(Exit);
   }
-  MachineBasicBlock *Loop = newBlockBefore(Exit);
-  Pre->addSuccessor(Loop);
-  Register S = NewReg(), D = NewReg(), M = NewReg();
-
-  if (MF->getFunction().hasOptSize()) {
-    Register S2 = NewReg(), D2 = NewReg(), M2 = NewReg();
-    buildPhi2(Loop, DL, S, Src, Pre, S2, Loop);
-    buildPhi2(Loop, DL, D, Dst, Pre, D2, Loop);
-    buildPhi2(Loop, DL, M, N, Pre, M2, Loop);
-    BuildMI(Loop, DL, TII.get(CPU6::LDAB_5_1), S2).addReg(S);
-    BuildMI(Loop, DL, TII.get(CPU6::STAB_5_1), D2).addReg(D);
-    emitCountDown(Loop, M2, M, Loop, DL);
-    Loop->addSuccessor(Loop);
-    Loop->addSuccessor(Exit);
+  if (!MF->getFunction().hasOptSize()) {
+    emitBlockLoop(Pre, Exit, Src, Dst, N, 0, DL);
     return;
   }
 
-  MachineBasicBlock *Big = newBlockBefore(Exit);
-  MachineBasicBlock *Last = newBlockBefore(Exit);
+  MachineBasicBlock *Loop = newBlockBefore(Exit);
+  Pre->addSuccessor(Loop);
+  Register S = NewReg(), D = NewReg(), M = NewReg();
   Register S2 = NewReg(), D2 = NewReg(), M2 = NewReg();
-  buildPhi2(Loop, DL, S, Src, Pre, S2, Big);
-  buildPhi2(Loop, DL, D, Dst, Pre, D2, Big);
-  buildPhi2(Loop, DL, M, N, Pre, M2, Big);
-  // Link set is no borrow: n <= 256 fits in one MVFR.
-  BuildMI(Loop, DL, TII.get(CPU6::CMPimm), NewReg()).addReg(M).addImm(256);
-  BuildMI(Loop, DL, TII.get(CPU6::BL)).addMBB(Last);
-  Loop->addSuccessor(Big);
-  Loop->addSuccessor(Last);
-
-  Register Full = NewReg();
-  BuildMI(Big, DL, TII.get(CPU6::XFRimm), Full).addImm(255);
-  BuildMI(Big, DL, TII.get(TargetOpcode::COPY), CPU6::rA).addReg(Full);
-  BuildMI(Big, DL, TII.get(CPU6::MVFR)).addReg(S).addReg(D);
-  BuildMI(Big, DL, TII.get(CPU6::ADDimm), S2).addReg(S).addImm(256);
-  BuildMI(Big, DL, TII.get(CPU6::ADDimm), D2).addReg(D).addImm(256);
-  BuildMI(Big, DL, TII.get(CPU6::ADDimm), M2).addReg(M).addImm(-256);
-  BuildMI(Big, DL, TII.get(CPU6::JMP_3)).addMBB(Loop);
-  Big->addSuccessor(Loop);
-
-  Register Count = NewReg();
-  BuildMI(Last, DL, TII.get(CPU6::ADDimm), Count).addReg(M).addImm(-1);
-  BuildMI(Last, DL, TII.get(TargetOpcode::COPY), CPU6::rA).addReg(Count);
-  BuildMI(Last, DL, TII.get(CPU6::MVFR)).addReg(S).addReg(D);
-  Last->addSuccessor(Exit);
+  buildPhi2(Loop, DL, S, Src, Pre, S2, Loop);
+  buildPhi2(Loop, DL, D, Dst, Pre, D2, Loop);
+  buildPhi2(Loop, DL, M, N, Pre, M2, Loop);
+  BuildMI(Loop, DL, TII.get(CPU6::LDAB_5_1), S2).addReg(S);
+  BuildMI(Loop, DL, TII.get(CPU6::STAB_5_1), D2).addReg(D);
+  emitCountDown(Loop, M2, M, Loop, DL);
+  Loop->addSuccessor(Loop);
+  Loop->addSuccessor(Exit);
 }
 
 // A memmove whose destination may start inside the source, above it:
@@ -2270,20 +2297,26 @@ static void emitMoveLoop(MachineBasicBlock *BB, MachineBasicBlock *Exit,
   emitCopyLoop(Fwd, Exit, Src, Dst, N, DL, /*TestZero=*/false);
 }
 
-// MEMCPYLOOP src,dst,n, MEMMOVELOOP src,dst,n, and MEMSETLOOP dst,byte,n.
-// memset with n != 0 stores the byte at dst, then copies n - 1 bytes from dst
-// to dst + 1: the copy reads each byte after it was written, so the first one
-// repeats.
+// MEMCPYLOOP src,dst,n, MEMMOVELOOP src,dst,n, MEMSETLOOP dst,byte,n and
+// MEMFILLLOOP dst,byte,n. MEMFILLLOOP is the block loop with FILR. memset
+// with n != 0 stores the byte at dst, then copies n - 1 bytes from dst to
+// dst + 1: the copy reads each byte after it was written, so the first one
+// repeats. Under optsize memset only stores:
+//
+//   BB:   TST n; BZ Exit
+//   Loop: AL = byte; STAB_I (d); DCR n; TST n; BNZ Loop
 MachineBasicBlock *
 CPU6TargetLowering::EmitMemLoop(MachineInstr &MI, MachineBasicBlock *BB) const {
   MachineFunction *MF = BB->getParent();
   MachineRegisterInfo &MRI = MF->getRegInfo();
   const TargetInstrInfo &TII = *MF->getSubtarget().getInstrInfo();
   const DebugLoc &DL = MI.getDebugLoc();
+  auto NewReg = [&] { return MRI.createVirtualRegister(&CPU6::GPRRegClass); };
 
   MachineBasicBlock *Exit = splitBlockAfter(MI, BB);
 
-  if (MI.getOpcode() != CPU6::MEMSETLOOP) {
+  if (MI.getOpcode() == CPU6::MEMCPYLOOP ||
+      MI.getOpcode() == CPU6::MEMMOVELOOP) {
     Register Src = MI.getOperand(0).getReg();
     Register Dst = MI.getOperand(1).getReg();
     Register N = MI.getOperand(2).getReg();
@@ -2297,17 +2330,39 @@ CPU6TargetLowering::EmitMemLoop(MachineInstr &MI, MachineBasicBlock *BB) const {
 
   Register Dst = MI.getOperand(0).getReg();
   Register N = MI.getOperand(2).getReg();
+  if (MI.getOpcode() == CPU6::MEMFILLLOOP) {
+    emitBranchIfZero(BB, N, Exit, DL);
+    BB->addSuccessor(Exit);
+    emitBlockLoop(BB, Exit, Register(), Dst, N, MI.getOperand(1).getImm(), DL);
+    MI.eraseFromParent();
+    return Exit;
+  }
+
   emitBranchIfZero(BB, N, Exit, DL);
   MachineBasicBlock *Head = newBlockBefore(Exit);
   BB->addSuccessor(Head);
   BB->addSuccessor(Exit);
 
+  // Each pass sets AL, so the pointer and the count stay out of A.
+  if (MF->getFunction().hasOptSize()) {
+    Register D = NewReg(), M = NewReg(), D2 = NewReg(), M2 = NewReg();
+    buildPhi2(Head, DL, D, Dst, BB, D2, Head);
+    buildPhi2(Head, DL, M, N, BB, M2, Head);
+    BuildMI(Head, DL, TII.get(TargetOpcode::COPY), CPU6::rAL)
+        .addReg(MI.getOperand(1).getReg());
+    BuildMI(Head, DL, TII.get(CPU6::STAB_5_1), D2).addReg(D);
+    emitCountDown(Head, M2, M, Head, DL);
+    Head->addSuccessor(Head);
+    Head->addSuccessor(Exit);
+    MI.eraseFromParent();
+    return Exit;
+  }
+
   Register Byte = MRI.createVirtualRegister(&CPU6::AccBRegClass);
   BuildMI(Head, DL, TII.get(TargetOpcode::COPY), Byte)
       .addReg(MI.getOperand(1).getReg());
   BuildMI(Head, DL, TII.get(CPU6::STABfi)).addReg(Byte).addReg(Dst).addImm(0);
-  Register Next = MRI.createVirtualRegister(&CPU6::GPRRegClass);
-  Register Rest = MRI.createVirtualRegister(&CPU6::GPRRegClass);
+  Register Next = NewReg(), Rest = NewReg();
   BuildMI(Head, DL, TII.get(CPU6::ADDimm), Next).addReg(Dst).addImm(1);
   BuildMI(Head, DL, TII.get(CPU6::ADDimm), Rest).addReg(N).addImm(-1);
   emitCopyLoop(Head, Exit, Dst, Next, Rest, DL);

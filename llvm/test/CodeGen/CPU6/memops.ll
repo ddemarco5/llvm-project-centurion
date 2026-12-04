@@ -1,5 +1,5 @@
-; Block copies and fills become MVF/FIL/MVFR. A variable length uses an
-; MVFR chunk loop, or under optsize a post-increment byte loop. memmove
+; Block copies and fills become MVF/FIL/MVFR/FILR. A variable length uses an
+; MVFR or FILR chunk loop, or under optsize a post-increment byte loop. memmove
 ; that may overlap copies backward with LDAB_D/STAB_D. Dynamic alloca
 ; keeps X as the frame pointer.
 ;
@@ -109,6 +109,59 @@ define void @setv(ptr %d, i8 %v) nounwind {
 ; CHECK: MVFR
 ; CHECK: RSR
 define void @setvar(ptr %d, i8 %v, i16 %n) nounwind {
+  call void @llvm.memset.p0.i16(ptr %d, i8 %v, i16 %n, i1 false)
+  ret void
+}
+
+; A constant byte with a variable length is FILR, 256 bytes at a time, with
+; no first store.
+; CHECK-LABEL: setconst:
+; CHECK-NOT: STAB
+; CHECK: SUB {{.*}},256
+; CHECK: LDA 255
+; CHECK: FILR 90,[[D:[A-Z]]]
+; CHECK-NEXT: ADD [[D]],[[D]],256
+; CHECK: FILR 90,[[D]]
+; CHECK-NOT: MVFR
+; CHECK: RSR
+define void @setconst(ptr %d, i16 %n) nounwind {
+  call void @llvm.memset.p0.i16(ptr %d, i8 90, i16 %n, i1 false)
+  ret void
+}
+
+; One byte past the cap uses the same FILR loop.
+; CHECK-LABEL: set1025:
+; CHECK: FILR 0,
+; CHECK: FILR 0,
+; CHECK: RSR
+define void @set1025(ptr %d) nounwind {
+  call void @llvm.memset.p0.i16(ptr %d, i8 0, i16 1025, i1 false)
+  ret void
+}
+
+; Under optsize a memset is a byte loop that only stores, setting AL on
+; each pass.
+; CHECK-LABEL: setconst_os:
+; CHECK: LDAB 90
+; CHECK-NEXT: STAB_I
+; CHECK-NEXT: DCR
+; CHECK-NEXT: BNZ
+; CHECK-NOT: FILR
+; CHECK: RSR
+define void @setconst_os(ptr %d, i16 %n) nounwind optsize {
+  call void @llvm.memset.p0.i16(ptr %d, i8 90, i16 %n, i1 false)
+  ret void
+}
+
+; CHECK-LABEL: setvar_os:
+; CHECK-NOT: LDAB_I
+; CHECK: XFRB BL,AL
+; CHECK-NEXT: STAB_I
+; CHECK-NEXT: DCR
+; CHECK-NEXT: BNZ
+; CHECK-NOT: MVFR
+; CHECK: RSR
+define void @setvar_os(ptr %d, i8 %v, i16 %n) nounwind optsize {
   call void @llvm.memset.p0.i16(ptr %d, i8 %v, i16 %n, i1 false)
   ret void
 }

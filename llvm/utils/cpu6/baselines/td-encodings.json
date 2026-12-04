@@ -7008,7 +7008,9 @@
    "abs16"
   ],
   "Defs": [],
-  "Uses": [],
+  "Uses": [
+   "rAL"
+  ],
   "Constraints": "",
   "DecoderNamespace": "",
   "isPseudo": 0,
@@ -7044,7 +7046,9 @@
    "simm16"
   ],
   "Defs": [],
-  "Uses": [],
+  "Uses": [
+   "rAL"
+  ],
   "Constraints": "",
   "DecoderNamespace": "",
   "isPseudo": 0,
@@ -7080,7 +7084,9 @@
    "simm8"
   ],
   "Defs": [],
-  "Uses": [],
+  "Uses": [
+   "rAL"
+  ],
   "Constraints": "",
   "DecoderNamespace": "",
   "isPseudo": 0,
@@ -7115,7 +7121,9 @@
    "GPR"
   ],
   "Defs": [],
-  "Uses": [],
+  "Uses": [
+   "rAL"
+  ],
   "Constraints": "",
   "DecoderNamespace": "",
   "isPseudo": 0,
@@ -16142,6 +16150,48 @@
   "Operands": [
    "GPR",
    "GPR",
+   "GPR"
+  ],
+  "Defs": [
+   "rA",
+   "rF",
+   "rL",
+   "rM",
+   "rV"
+  ],
+  "Uses": [],
+  "Constraints": "",
+  "DecoderNamespace": "",
+  "isPseudo": 1,
+  "isCodeGenOnly": 1,
+  "isAsmParserOnly": 0,
+  "mayLoad": 1,
+  "mayStore": 1,
+  "hasSideEffects": 0,
+  "isBranch": 0,
+  "isIndirectBranch": 0,
+  "isTerminator": 0,
+  "isReturn": 0,
+  "isCall": 0,
+  "isBarrier": 0,
+  "isCompare": 0,
+  "isMoveImm": 0,
+  "isAsCheapAsAMove": 0,
+  "isReMaterializable": 0,
+  "usesCustomInserter": 1,
+  "isCommutable": 0,
+  "isConvertibleToThreeAddress": 0,
+  "hasDelaySlot": 0,
+  "isNotDuplicable": 0,
+  "hasNoSchedulingInfo": 0
+ },
+ "MEMFILLLOOP": {
+  "Inst": null,
+  "Size": 0,
+  "AsmString": "#MEMFILLLOOP\t$%0,$%1,$%2",
+  "Operands": [
+   "GPR",
+   "i8imm",
    "GPR"
   ],
   "Defs": [

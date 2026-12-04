@@ -235,8 +235,8 @@
   },
   "CodeGen/memops.ll@O2": {
    "status": "ok",
-   "bytes": 639,
-   "insts": 237
+   "bytes": 760,
+   "insts": 284
   },
   "CodeGen/mul-const.ll@O0": {
    "status": "ok",
@@ -535,8 +535,8 @@
   },
   "clang/blockmove-profile.c@Os": {
    "status": "ok",
-   "bytes": 652,
-   "insts": 258
+   "bytes": 630,
+   "insts": 249
   },
   "clang/inline-asm.c@O0": {
    "status": "ok",
@@ -565,8 +565,8 @@
   },
   "clang/memops.c@Os": {
    "status": "ok",
-   "bytes": 106,
-   "insts": 49
+   "bytes": 93,
+   "insts": 44
   },
   "clang/soft-float.c@O0": {
    "status": "ok",
@@ -2939,6 +2939,24 @@
    "spills": 0,
    "reloads": 0
   },
+  "CodeGen/memops.ll@O2|set1025": {
+   "bytes": 45,
+   "insts": 15,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/memops.ll@O2|setconst": {
+   "bytes": 42,
+   "insts": 14,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/memops.ll@O2|setconst_os": {
+   "bytes": 15,
+   "insts": 8,
+   "spills": 0,
+   "reloads": 0
+  },
   "CodeGen/memops.ll@O2|setdyn": {
    "bytes": 25,
    "insts": 10,
@@ -2972,6 +2990,12 @@
   "CodeGen/memops.ll@O2|setvar": {
    "bytes": 62,
    "insts": 22,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/memops.ll@O2|setvar_os": {
+   "bytes": 19,
+   "insts": 10,
    "spills": 0,
    "reloads": 0
   },
@@ -7152,10 +7176,10 @@
    "reloads": 0
   },
   "clang/blockmove-profile.c@Os|fill_var": {
-   "bytes": 64,
-   "insts": 28,
-   "spills": 3,
-   "reloads": 3
+   "bytes": 42,
+   "insts": 19,
+   "spills": 1,
+   "reloads": 1
   },
   "clang/blockmove-profile.c@Os|move_down": {
    "bytes": 17,
@@ -7422,8 +7446,8 @@
    "reloads": 0
   },
   "clang/memops.c@Os|setvar": {
-   "bytes": 32,
-   "insts": 15,
+   "bytes": 19,
+   "insts": 10,
    "spills": 0,
    "reloads": 0
   },
@@ -7861,9 +7885,9 @@
   }
  },
  "totals": {
-  "bytes": 57053,
-  "insts": 20115,
-  "spills": 1302,
-  "reloads": 1841
+  "bytes": 57139,
+  "insts": 20148,
+  "spills": 1300,
+  "reloads": 1839
  }
 }

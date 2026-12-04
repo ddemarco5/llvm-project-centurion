@@ -116,15 +116,21 @@ SDValue CPU6SelectionDAGInfo::EmitTargetCodeForMemmove(
 }
 
 // A constant byte is FIL. Otherwise the byte is stored at Dst and copied
-// forward from Dst to Dst + 1.
+// forward from Dst to Dst + 1. The loop takes a constant byte as a target
+// constant, for FILR (MEMFILLLOOP), except under optsize, where a byte loop
+// with the byte in a register is smaller.
 SDValue CPU6SelectionDAGInfo::EmitTargetCodeForMemset(
     SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue Dst, SDValue Val,
     SDValue Size, Align, bool, bool, MachinePointerInfo DstPtrInfo) const {
   Val = DAG.getZExtOrTrunc(Val, DL, MVT::i8);
   auto *C = dyn_cast<ConstantSDNode>(Size);
-  if (!C || !fitsInBlocks(C->getZExtValue()))
+  if (!C || !fitsInBlocks(C->getZExtValue())) {
+    auto *B = dyn_cast<ConstantSDNode>(Val);
+    if (B && !DAG.getMachineFunction().getFunction().hasOptSize())
+      Val = DAG.getTargetConstant(B->getZExtValue(), DL, MVT::i8);
     return DAG.getNode(CPU6ISD::MEMSET_LOOP, DL, MVT::Other, Chain, Dst, Val,
                        DAG.getZExtOrTrunc(Size, DL, MVT::i16));
+  }
   uint64_t N = C->getZExtValue();
   if (auto *B = dyn_cast<ConstantSDNode>(Val))
     return emitBlocks(DAG, DL, CPU6ISD::BLK_FILL, Chain,

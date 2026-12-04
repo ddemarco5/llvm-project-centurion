@@ -21,16 +21,18 @@
 // MVF is selector 4, FIL is 9, CPF is 8. A 0x47 length is immediate
 // count-1 (at most 256 bytes); MVFR/FILR/CPFR take that length in AL.
 // Codegen selects the register forms and, for a single-use address, the
-// absolute and indexed 0x47 forms. MVFR is the variable-length copy.
-// CPFR_RR is the variable-length compare; the other 0x67 compare forms
-// stay in the assembler.
+// absolute and indexed 0x47 forms. MVFR is the variable-length copy and
+// FILR_R the variable-length fill of a constant byte. CPFR_RR is the
+// variable-length compare; the other 0x67 compare forms stay in the
+// assembler.
 //
 // Run in the CenREE microcode simulator: the copy goes one byte at a time
 // from the lowest address up, so a destination one byte above its source
-// repeats the first byte. Register operands are only read. MVFR ignores AU.
-// MVF and MVFR set Minus and Value from the bytes copied. FIL left both
-// flags as they were. Each costs about 60 microcycles plus 8 per byte copied
-// or 5 per byte filled.
+// repeats the first byte. Register operands are only read. MVFR and FILR
+// ignore AU. MVF and MVFR set Minus and Value from the bytes copied. FIL and
+// FILR leave Fault, Link, Minus and Value as they were. Each costs about 60
+// microcycles plus 8 per byte copied or 5 per byte filled
+// (cenree/programs/filr.s).
 
 // 0x47: the opcode, the selector and modes, count-1, then the tails.
 class Blk47Count {
@@ -165,7 +167,7 @@ def CPFR_RR : ExtRR<0x67, 8, "CPFR">;
 foreach OP = [OpSel<"MVFR", 4>, OpSel<"CPFR", 8>] in
   let hasSideEffects = 0, mayLoad = 1, mayStore = !ne(OP.Name, "CPFR") in
   defm OP.Name : ExtMem<0x67, OP.Sel, OP.Name>;
-let hasSideEffects = 0, mayLoad = 0, mayStore = 1 in
+let Uses = [rAL], hasSideEffects = 0, mayLoad = 0, mayStore = 1 in
 defm FILR_ : ExtLit<0x67, 9, "FILR", i8imm>;
 
 //===----------------------------------------------------------------------===//

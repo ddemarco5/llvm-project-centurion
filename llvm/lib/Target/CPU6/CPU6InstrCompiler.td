@@ -462,8 +462,12 @@ def : Pat<(store AccB:$src, (addr GPR:$r, i16imm:$d)),
 // MEMMOVELOOP compares the pointers first: a destination above the source
 // copies from the top down, a byte at a time with pre-decremented pointers.
 // MEMSETLOOP stores the byte at dst and copies forward from dst to dst+1,
-// which repeats it. A is the count or the byte in flight.
+// which repeats it; under optsize it is a byte loop that only stores.
+// MEMFILLLOOP is a constant byte: FILR with count-1 in AL, 256 bytes at a
+// time. A is the count or the byte in flight.
 let mayLoad = 1, mayStore = 1, Defs = [rA, rF, rL, rM, rV] in {
+def MEMFILLLOOP : CPU6CustomPseudo<(outs), (ins GPR:$dst, i8imm:$byte, GPR:$n),
+                                   "#MEMFILLLOOP", "$dst,$byte,$n">;
 def MEMCPYLOOP : CPU6CustomPseudo<(outs), (ins GPR:$src, GPR:$dst, GPR:$n),
                                   "#MEMCPYLOOP", "$src,$dst,$n">;
 def MEMMOVELOOP : CPU6CustomPseudo<(outs), (ins GPR:$src, GPR:$dst, GPR:$n),
@@ -477,6 +481,8 @@ def : Pat<(CPU6memmoveloop GPR:$src, GPR:$dst, GPR:$n),
           (MEMMOVELOOP GPR:$src, GPR:$dst, GPR:$n)>;
 def : Pat<(CPU6memsetloop GPR:$dst, GPRB:$byte, GPR:$n),
           (MEMSETLOOP GPR:$dst, GPRB:$byte, GPR:$n)>;
+def : Pat<(CPU6memsetloop GPR:$dst, timm:$byte, GPR:$n),
+          (MEMFILLLOOP GPR:$dst, timm:$byte, GPR:$n)>;
 
 // -1/0/1 from the compare glued to this (EmitCmpRes). $less is the branch
 // taken when the first buffer is less. CLR of the result happens after
