@@ -365,8 +365,8 @@
   },
   "CodeGen/wide-shift.ll@O2": {
    "status": "ok",
-   "bytes": 496,
-   "insts": 208
+   "bytes": 480,
+   "insts": 204
   },
   "CodeGen/widen.ll@O2": {
    "status": "ok",
@@ -380,8 +380,8 @@
   },
   "builtins/adddf3.c@O2": {
    "status": "ok",
-   "bytes": 3706,
-   "insts": 1428
+   "bytes": 3675,
+   "insts": 1426
   },
   "builtins/addsf3.c@O2": {
    "status": "ok",
@@ -390,8 +390,8 @@
   },
   "builtins/comparedf2.c@O2": {
    "status": "ok",
-   "bytes": 3997,
-   "insts": 472
+   "bytes": 3880,
+   "insts": 466
   },
   "builtins/comparesf2.c@O2": {
    "status": "ok",
@@ -450,8 +450,8 @@
   },
   "builtins/subdf3.c@O2": {
    "status": "ok",
-   "bytes": 63,
-   "insts": 23
+   "bytes": 46,
+   "insts": 15
   },
   "builtins/subsf3.c@O2": {
    "status": "ok",
@@ -485,13 +485,13 @@
   },
   "clang/abi-wide.c@O2": {
    "status": "ok",
-   "bytes": 1493,
-   "insts": 603
+   "bytes": 1322,
+   "insts": 537
   },
   "clang/abi-wide.c@Os": {
    "status": "ok",
-   "bytes": 1427,
-   "insts": 585
+   "bytes": 1231,
+   "insts": 521
   },
   "clang/abi-word.c@O0": {
    "status": "ok",
@@ -545,8 +545,8 @@
   },
   "clang/blockmove-profile.c@O2": {
    "status": "ok",
-   "bytes": 831,
-   "insts": 304
+   "bytes": 823,
+   "insts": 302
   },
   "clang/blockmove-profile.c@Os": {
    "status": "ok",
@@ -590,13 +590,13 @@
   },
   "clang/soft-float.c@O2": {
    "status": "ok",
-   "bytes": 91,
-   "insts": 43
+   "bytes": 79,
+   "insts": 39
   },
   "clang/soft-float.c@Os": {
    "status": "ok",
-   "bytes": 91,
-   "insts": 43
+   "bytes": 79,
+   "insts": 39
   },
   "clang/vararg.c@O0": {
    "status": "ok",
@@ -4209,10 +4209,10 @@
    "reloads": 0
   },
   "CodeGen/wide-shift.ll@O2|vshl128": {
-   "bytes": 237,
-   "insts": 82,
-   "spills": 18,
-   "reloads": 21
+   "bytes": 221,
+   "insts": 78,
+   "spills": 16,
+   "reloads": 18
   },
   "CodeGen/wide-shift.ll@O2|vshl64": {
    "bytes": 63,
@@ -4431,10 +4431,10 @@
    "reloads": 0
   },
   "builtins/adddf3.c@O2|__adddf3": {
-   "bytes": 3706,
-   "insts": 1428,
-   "spills": 101,
-   "reloads": 239
+   "bytes": 3675,
+   "insts": 1426,
+   "spills": 97,
+   "reloads": 198
   },
   "builtins/addsf3.c@O2|__addsf3": {
    "bytes": 1879,
@@ -4443,43 +4443,43 @@
    "reloads": 63
   },
   "builtins/comparedf2.c@O2|__cmpdf2": {
-   "bytes": 539,
+   "bytes": 526,
    "insts": 0,
    "spills": 0,
    "reloads": 0
   },
   "builtins/comparedf2.c@O2|__eqdf2": {
-   "bytes": 539,
+   "bytes": 526,
    "insts": 0,
    "spills": 0,
    "reloads": 0
   },
   "builtins/comparedf2.c@O2|__gedf2": {
-   "bytes": 554,
-   "insts": 203,
-   "spills": 13,
-   "reloads": 44
+   "bytes": 528,
+   "insts": 198,
+   "spills": 8,
+   "reloads": 23
   },
   "builtins/comparedf2.c@O2|__gtdf2": {
-   "bytes": 554,
+   "bytes": 528,
    "insts": 0,
    "spills": 0,
    "reloads": 0
   },
   "builtins/comparedf2.c@O2|__ledf2": {
-   "bytes": 539,
-   "insts": 195,
-   "spills": 18,
-   "reloads": 48
+   "bytes": 526,
+   "insts": 194,
+   "spills": 17,
+   "reloads": 26
   },
   "builtins/comparedf2.c@O2|__ltdf2": {
-   "bytes": 539,
+   "bytes": 526,
    "insts": 0,
    "spills": 0,
    "reloads": 0
   },
   "builtins/comparedf2.c@O2|__nedf2": {
-   "bytes": 539,
+   "bytes": 526,
    "insts": 0,
    "spills": 0,
    "reloads": 0
@@ -4605,10 +4605,10 @@
    "reloads": 57
   },
   "builtins/subdf3.c@O2|__subdf3": {
-   "bytes": 63,
-   "insts": 23,
-   "spills": 2,
-   "reloads": 2
+   "bytes": 46,
+   "insts": 15,
+   "spills": 0,
+   "reloads": 0
   },
   "builtins/subsf3.c@O2|__subsf3": {
    "bytes": 12,
@@ -5397,40 +5397,40 @@
    "reloads": 0
   },
   "clang/abi-wide.c@O2|dadd": {
-   "bytes": 61,
-   "insts": 22,
-   "spills": 2,
-   "reloads": 2
+   "bytes": 42,
+   "insts": 14,
+   "spills": 0,
+   "reloads": 0
   },
   "clang/abi-wide.c@O2|ddiv": {
-   "bytes": 61,
-   "insts": 22,
-   "spills": 2,
-   "reloads": 2
+   "bytes": 42,
+   "insts": 14,
+   "spills": 0,
+   "reloads": 0
   },
   "clang/abi-wide.c@O2|deq": {
-   "bytes": 70,
-   "insts": 27,
-   "spills": 2,
-   "reloads": 2
+   "bytes": 51,
+   "insts": 19,
+   "spills": 0,
+   "reloads": 0
   },
   "clang/abi-wide.c@O2|dlt": {
-   "bytes": 69,
-   "insts": 27,
-   "spills": 2,
-   "reloads": 2
+   "bytes": 50,
+   "insts": 19,
+   "spills": 0,
+   "reloads": 0
   },
   "clang/abi-wide.c@O2|dmix": {
-   "bytes": 126,
-   "insts": 39,
-   "spills": 6,
-   "reloads": 6
+   "bytes": 77,
+   "insts": 23,
+   "spills": 0,
+   "reloads": 0
   },
   "clang/abi-wide.c@O2|dmul": {
-   "bytes": 61,
-   "insts": 22,
-   "spills": 2,
-   "reloads": 2
+   "bytes": 42,
+   "insts": 14,
+   "spills": 0,
+   "reloads": 0
   },
   "clang/abi-wide.c@O2|dneg": {
    "bytes": 5,
@@ -5439,10 +5439,10 @@
    "reloads": 0
   },
   "clang/abi-wide.c@O2|dsub": {
-   "bytes": 61,
-   "insts": 22,
-   "spills": 2,
-   "reloads": 2
+   "bytes": 42,
+   "insts": 14,
+   "spills": 0,
+   "reloads": 0
   },
   "clang/abi-wide.c@O2|dtof": {
    "bytes": 4,
@@ -5541,10 +5541,10 @@
    "reloads": 3
   },
   "clang/abi-wide.c@O2|qadd": {
-   "bytes": 103,
-   "insts": 40,
-   "spills": 6,
-   "reloads": 6
+   "bytes": 95,
+   "insts": 38,
+   "spills": 5,
+   "reloads": 5
   },
   "clang/abi-wide.c@O2|qand": {
    "bytes": 6,
@@ -5613,40 +5613,40 @@
    "reloads": 0
   },
   "clang/abi-wide.c@Os|dadd": {
-   "bytes": 61,
-   "insts": 22,
-   "spills": 2,
-   "reloads": 2
+   "bytes": 37,
+   "insts": 14,
+   "spills": 0,
+   "reloads": 0
   },
   "clang/abi-wide.c@Os|ddiv": {
-   "bytes": 61,
-   "insts": 22,
-   "spills": 2,
-   "reloads": 2
+   "bytes": 37,
+   "insts": 14,
+   "spills": 0,
+   "reloads": 0
   },
   "clang/abi-wide.c@Os|deq": {
-   "bytes": 70,
-   "insts": 27,
-   "spills": 2,
-   "reloads": 2
+   "bytes": 46,
+   "insts": 19,
+   "spills": 0,
+   "reloads": 0
   },
   "clang/abi-wide.c@Os|dlt": {
-   "bytes": 69,
-   "insts": 27,
-   "spills": 2,
-   "reloads": 2
+   "bytes": 45,
+   "insts": 19,
+   "spills": 0,
+   "reloads": 0
   },
   "clang/abi-wide.c@Os|dmix": {
-   "bytes": 115,
-   "insts": 39,
-   "spills": 6,
-   "reloads": 6
+   "bytes": 63,
+   "insts": 23,
+   "spills": 0,
+   "reloads": 0
   },
   "clang/abi-wide.c@Os|dmul": {
-   "bytes": 61,
-   "insts": 22,
-   "spills": 2,
-   "reloads": 2
+   "bytes": 37,
+   "insts": 14,
+   "spills": 0,
+   "reloads": 0
   },
   "clang/abi-wide.c@Os|dneg": {
    "bytes": 5,
@@ -5655,10 +5655,10 @@
    "reloads": 0
   },
   "clang/abi-wide.c@Os|dsub": {
-   "bytes": 61,
-   "insts": 22,
-   "spills": 2,
-   "reloads": 2
+   "bytes": 37,
+   "insts": 14,
+   "spills": 0,
+   "reloads": 0
   },
   "clang/abi-wide.c@Os|dtof": {
    "bytes": 4,
@@ -7281,10 +7281,10 @@
    "reloads": 0
   },
   "clang/blockmove-profile.c@O2|fill_var": {
-   "bytes": 134,
-   "insts": 47,
+   "bytes": 126,
+   "insts": 45,
    "spills": 7,
-   "reloads": 9
+   "reloads": 7
   },
   "clang/blockmove-profile.c@O2|move_down": {
    "bytes": 17,
@@ -7767,10 +7767,10 @@
    "reloads": 0
   },
   "clang/soft-float.c@O2|fmix": {
-   "bytes": 32,
-   "insts": 12,
-   "spills": 1,
-   "reloads": 1
+   "bytes": 20,
+   "insts": 8,
+   "spills": 0,
+   "reloads": 0
   },
   "clang/soft-float.c@O2|fmul": {
    "bytes": 4,
@@ -7827,10 +7827,10 @@
    "reloads": 0
   },
   "clang/soft-float.c@Os|fmix": {
-   "bytes": 32,
-   "insts": 12,
-   "spills": 1,
-   "reloads": 1
+   "bytes": 20,
+   "insts": 8,
+   "spills": 0,
+   "reloads": 0
   },
   "clang/soft-float.c@Os|fmul": {
    "bytes": 4,
@@ -8116,9 +8116,9 @@
   }
  },
  "totals": {
-  "bytes": 55772,
-  "insts": 19731,
-  "spills": 1195,
-  "reloads": 1771
+  "bytes": 55192,
+  "insts": 19571,
+  "spills": 1142,
+  "reloads": 1641
  }
 }

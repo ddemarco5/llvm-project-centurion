@@ -1,0 +1,121 @@
+# A load of an incoming argument slot (an immutable fixed object) with dead
+# Minus and Value defs is rematerializable: under pressure the spiller loads
+# the argument slot again instead of spilling the value to a slot of its own.
+# A word ALU source reads the argument slot directly (ADDidx). A store's data
+# operand cannot, so the load is repeated in front of it. A slot the function
+# may write, or a load whose flags are read, is spilled as before.
+#
+# RUN: llc -mtriple=cpu6 -run-pass=greedy,virtregrewriter -stress-regalloc=2 \
+# RUN:   -verify-machineinstrs -o - %s | FileCheck %s
+
+# CHECK-LABEL: name: fold
+# CHECK-NOT: XFRidx
+# CHECK-NOT: STRidx
+# CHECK: ADDidx %fixed-stack.0, 0, {{.*}} :: (load (s16) from %fixed-stack.0
+# CHECK-NOT: STRidx
+# CHECK: RSR
+
+# CHECK-LABEL: name: reload
+# CHECK-NOT: %stack.1
+# CHECK: [[R:\$r[a-z]+]] = XFRidx %fixed-stack.0, 0, implicit-def dead $rm, implicit-def dead $rv
+# CHECK-NEXT: STRidx killed [[R]], %stack.0, 0
+# CHECK-NOT: %stack.1
+# CHECK: RSR
+
+# CHECK-LABEL: name: mutable
+# CHECK: STRidx {{.*}} :: (store (s16) into %stack.1
+# CHECK: XFRidx %stack.1, 0
+# CHECK: RSR
+
+# CHECK-LABEL: name: liveflags
+# CHECK: STRidx {{.*}} :: (store (s16) into %stack.1
+# CHECK: XFRidx %stack.1, 0
+# CHECK: RSR
+
+--- |
+  define i16 @fold() { ret i16 0 }
+  define void @reload() { ret void }
+  define void @mutable() { ret void }
+  define void @liveflags() { ret void }
+...
+---
+name: fold
+tracksRegLiveness: true
+fixedStack:
+  - { id: 0, offset: 2, size: 2, alignment: 1, isImmutable: true }
+liveins:
+  - { reg: '$rb' }
+  - { reg: '$rx' }
+body: |
+  bb.0:
+    liveins: $rb, $rx
+    %c:gpr = XFRidx %fixed-stack.0, 0, implicit-def dead $rm, implicit-def dead $rv :: (load (s16) from %fixed-stack.0, align 1)
+    %a:gpr = COPY $rb
+    %b:gpr = COPY $rx
+    %t:gpr = ADD %a, %b, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def dead $rv
+    %out:gpr = ADD %c, %t, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def dead $rv
+    $ra = COPY %out
+    RSR implicit $ra
+
+---
+name: reload
+tracksRegLiveness: true
+fixedStack:
+  - { id: 0, offset: 2, size: 2, alignment: 1, isImmutable: true }
+stack:
+  - { id: 0, size: 2, alignment: 1 }
+liveins:
+  - { reg: '$rb' }
+  - { reg: '$rx' }
+body: |
+  bb.0:
+    liveins: $rb, $rx
+    %c:gpr = XFRidx %fixed-stack.0, 0, implicit-def dead $rm, implicit-def dead $rv :: (load (s16) from %fixed-stack.0, align 1)
+    %a:gpr = COPY $rb
+    %b:gpr = COPY $rx
+    %t:gpr = ADD %a, %b, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def dead $rv
+    STRidx %t, %stack.0, 0, implicit-def dead $rm, implicit-def dead $rv :: (store (s16) into %stack.0, align 1)
+    STRidx %c, %stack.0, 0, implicit-def dead $rm, implicit-def dead $rv :: (store (s16) into %stack.0, align 1)
+    RSR
+
+---
+name: mutable
+tracksRegLiveness: true
+fixedStack:
+  - { id: 0, offset: 2, size: 2, alignment: 1, isImmutable: false }
+stack:
+  - { id: 0, size: 2, alignment: 1 }
+liveins:
+  - { reg: '$rb' }
+  - { reg: '$rx' }
+body: |
+  bb.0:
+    liveins: $rb, $rx
+    %c:gpr = XFRidx %fixed-stack.0, 0, implicit-def dead $rm, implicit-def dead $rv :: (load (s16) from %fixed-stack.0, align 1)
+    %a:gpr = COPY $rb
+    %b:gpr = COPY $rx
+    %t:gpr = ADD %a, %b, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def dead $rv
+    STRidx %t, %stack.0, 0, implicit-def dead $rm, implicit-def dead $rv :: (store (s16) into %stack.0, align 1)
+    STRidx %c, %stack.0, 0, implicit-def dead $rm, implicit-def dead $rv :: (store (s16) into %stack.0, align 1)
+    RSR
+
+---
+name: liveflags
+tracksRegLiveness: true
+fixedStack:
+  - { id: 0, offset: 2, size: 2, alignment: 1, isImmutable: true }
+stack:
+  - { id: 0, size: 2, alignment: 1 }
+liveins:
+  - { reg: '$rb' }
+  - { reg: '$rx' }
+body: |
+  bb.0:
+    liveins: $rb, $rx
+    %c:gpr = XFRidx %fixed-stack.0, 0, implicit-def $rm, implicit-def $rv :: (load (s16) from %fixed-stack.0, align 1)
+    %a:gpr = COPY $rb
+    %b:gpr = COPY $rx
+    %t:gpr = ADD %a, %b, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def dead $rv
+    STRidx %t, %stack.0, 0, implicit-def dead $rm, implicit-def dead $rv :: (store (s16) into %stack.0, align 1)
+    STRidx %c, %stack.0, 0, implicit-def dead $rm, implicit-def dead $rv :: (store (s16) into %stack.0, align 1)
+    RSR

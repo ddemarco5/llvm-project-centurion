@@ -242,6 +242,20 @@ void CPU6InstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
   addSlotAccess(MIB, FrameIndex, MachineMemOperand::MOLoad, Flags);
 }
 
+// A word ALU op whose source, operand 1, is in a slot reads it through its
+// (r)+d form, mem op dst: the register form's src op dst, and for SUB and CMP
+// src - dst (alu-mem.s). The destination, tied to operand 2, stays a
+// register.
+static const std::pair<unsigned, unsigned> AluFolds[] = {
+    {CPU6::ADD, CPU6::ADDidx}, {CPU6::SUB, CPU6::SUBidx},
+    {CPU6::AND, CPU6::ANDidx}, {CPU6::ORI, CPU6::ORIidx},
+    {CPU6::ORE, CPU6::OREidx}, {CPU6::CMP, CPU6::CMPidx}};
+
+static bool isAluSourceFold(const MachineInstr &MI, ArrayRef<unsigned> Ops) {
+  return Ops.size() == 1 && Ops[0] == 1 &&
+         any_of(AluFolds, [&](auto P) { return P.first == MI.getOpcode(); });
+}
+
 MachineInstr *
 CPU6InstrInfo::foldMemoryOperandImpl(MachineFunction &MF, MachineInstr &MI,
                                      ArrayRef<unsigned> Ops, int FrameIndex,
@@ -251,18 +265,10 @@ CPU6InstrInfo::foldMemoryOperandImpl(MachineFunction &MF, MachineInstr &MI,
   // do, with the same count field: INR, DCR and SRR by n + 1, CLR writes n,
   // IVR inverts; rmw-mem.s adds SLR by n + 1. CLR reads nothing; the others
   // read the slot they write.
-  // A word ALU op whose source, operand 1, was spilled reads the slot through
-  // its (r)+d form, mem op dst: the register form's src op dst, and for SUB
-  // and CMP src - dst (alu-mem.s). The destination, tied to operand 2, stays
-  // a register.
-  static const std::pair<unsigned, unsigned> AluFolds[] = {
-      {CPU6::ADD, CPU6::ADDidx}, {CPU6::SUB, CPU6::SUBidx},
-      {CPU6::AND, CPU6::ANDidx}, {CPU6::ORI, CPU6::ORIidx},
-      {CPU6::ORE, CPU6::OREidx}, {CPU6::CMP, CPU6::CMPidx}};
   for (auto [RegOpc, IdxOpc] : AluFolds) {
     if (MI.getOpcode() != RegOpc)
       continue;
-    if (Ops.size() != 1 || Ops[0] != 1)
+    if (!isAluSourceFold(MI, Ops))
       return nullptr;
     MachineInstrBuilder MIB =
         BuildMI(*MI.getParent(), MI, MI.getDebugLoc(), get(IdxOpc))
@@ -341,6 +347,34 @@ CPU6InstrInfo::foldMemoryOperandImpl(MachineFunction &MF, MachineInstr &MI,
     if (MO.isReg() && MO.isDef())
       MO.setIsDead();
   return MIB;
+}
+
+// The spiller repeats a load of an incoming argument slot in place of a
+// reload (isReMaterializableImpl). A word ALU source reads that slot directly,
+// as it reads a spill slot. Only that fold: the count ops write the slot they
+// read, and an argument slot is left as the caller wrote it.
+MachineInstr *CPU6InstrInfo::foldMemoryOperandImpl(
+    MachineFunction &MF, MachineInstr &MI, ArrayRef<unsigned> Ops,
+    MachineInstr &LoadMI, MachineInstr *&CopyMI, LiveIntervals *LIS,
+    VirtRegMap *VRM) const {
+  int FI;
+  if ((LoadMI.getOpcode() != CPU6::XFRidx &&
+       LoadMI.getOpcode() != CPU6::LDAfi) ||
+      !isLoadFromStackSlot(LoadMI, FI) ||
+      !MF.getFrameInfo().isImmutableObjectIndex(FI) ||
+      !isAluSourceFold(MI, Ops))
+    return nullptr;
+  return foldMemoryOperandImpl(MF, MI, Ops, FI, CopyMI, LIS, VRM);
+}
+
+// Folding a load into its user before allocation would select the tied
+// memory-source ALU forms, which cost copies (OPTIMIZATION_PLAN O5.1).
+MachineInstr *CPU6InstrInfo::optimizeLoadInstr(MachineInstr &MI,
+                                               const MachineRegisterInfo *MRI,
+                                               Register &FoldAsLoadDefReg,
+                                               MachineInstr *&DefMI,
+                                               MachineInstr *&CopyMI) const {
+  return nullptr;
 }
 
 // Every frame-slot access is the data register, the frame index as base, and
@@ -740,6 +774,31 @@ bool CPU6InstrInfo::isReMaterializableImpl(const MachineInstr &MI) const {
     return flagDefsDead(MI);
   if (MI.getOpcode() == CPU6::ADDimm)
     return false;
+  // A load of an incoming stack argument reads a slot nothing writes, so
+  // reloading from it replaces the spill store and the spill slot. Any other
+  // load could see a store in between. The generic hook accepts an immutable
+  // slot before it looks at physreg defs, so check the flags here.
+  switch (MI.getOpcode()) {
+  case CPU6::XFRidx:
+  case CPU6::LDAfi:
+  case CPU6::LDABfi:
+  case CPU6::LDBBfi: {
+    int FI;
+    if (!isLoadFromStackSlot(MI, FI) || !flagDefsDead(MI))
+      return false;
+    const MachineFunction &MF = *MI.getMF();
+    const MachineFrameInfo &MFI = MF.getFrameInfo();
+    if (!MFI.isImmutableObjectIndex(FI))
+      return false;
+    // Past a signed byte from S every load of the slot is the 4-byte XFR,
+    // where a reload from a nearer spill slot can be a 3-byte LDA, LDB or
+    // LDX. The frame's final size is not known yet: the estimate leaves out
+    // the spill slots, so it has to leave half the range for them.
+    return isInt<7>(MFI.getObjectOffset(FI) + MFI.estimateStackSize(MF));
+  }
+  default:
+    break;
+  }
   return TargetInstrInfo::isReMaterializableImpl(MI);
 }
 
@@ -749,12 +808,12 @@ void CPU6InstrInfo::reMaterialize(MachineBasicBlock &MBB,
                                   const MachineInstr &Orig,
                                   LaneBitmask UsedLanes) const {
   // The copy writes the original's flags again: Minus and Value for an
-  // XFRimm, and Fault and Link too for a stack-slot address. Neither has a
-  // form that leaves the flags alone. The copy goes just before a use of the
-  // value, and a compare is a terminator, so no flag is live there: Link is
-  // only live inside shift and rotate chains, which use neither value, and
-  // Minus and Value only between a compare and its branch. Stop rather than
-  // miscompile if that ever changes.
+  // XFRimm or an argument load, and Fault and Link too for a stack-slot
+  // address. None has a form that leaves the flags alone. The copy goes just
+  // before a use of the value, and a compare is a terminator, so no flag is
+  // live there: Link is only live inside shift and rotate chains, which never
+  // use a slot address, and Minus and Value only between a compare and its
+  // branch. Stop rather than miscompile if that ever changes.
   for (const MachineOperand &MO : Orig.implicit_operands())
     if (MO.isReg() && MO.isDef() && isFlagLiveAt(MBB, I, MO.getReg().asMCReg()))
       reportFatalInternalError(

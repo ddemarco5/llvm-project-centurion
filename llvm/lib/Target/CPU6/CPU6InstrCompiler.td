@@ -302,10 +302,14 @@ foreach N = [2, 3, 4, 5, 8] in {
 // the mnemonic already means A. These are the same encodings with the
 // register named, so selection can use them. isCodeGenOnly: the assembler
 // keeps parsing `LDA (X),21`.
-// ldBase and stBase are the opcode bytes with M = 0.
+// ldBase and stBase are the opcode bytes with M = 0. A frame load can be
+// repeated in place of a spill when it reads an incoming argument slot
+// (isReMaterializableImpl), and a word one folds into an ALU source there
+// (foldMemoryOperandImpl).
 multiclass AccMemory<int ldBase, int stBase, RegisterClass RC> {
   let isCodeGenOnly = 1, hasSideEffects = 0, Defs = MV in {
     let mayLoad = 1, mayStore = 0 in {
+      let isReMaterializable = 1, canFoldAsLoad = 1 in
       def "LD"#NAME#"fi" : MemIdx24<!add(ldBase, 5), 0x8, (outs RC:$dst),
                                     (ins GPR:$r, i16imm:$arg), "LD"#NAME,
                                     "(${r}),$arg">;

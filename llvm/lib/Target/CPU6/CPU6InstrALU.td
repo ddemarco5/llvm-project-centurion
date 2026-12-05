@@ -437,8 +437,11 @@ def XFRimm : RRW32<0x55, (outs GPR:$dst), (ins abs16:$imm), "XFR",
 // Mode 3, both nibbles odd: dst <- word at (base + big-endian imm16).
 // webCenREE rrfetchw adds get_rw(high) to the literal and loads low from
 // there. The inverse of STRidx, and loadRegFromStackSlot's reload with S
-// as the base and a frame index as the displacement.
-let hasSideEffects = 0, mayLoad = 1, mayStore = 0, Defs = MV in
+// as the base and a frame index as the displacement. A load of an incoming
+// argument slot can be repeated in place of a spill (isReMaterializableImpl)
+// or folded into an ALU source there (foldMemoryOperandImpl).
+let hasSideEffects = 0, mayLoad = 1, mayStore = 0, Defs = MV,
+    isReMaterializable = 1, canFoldAsLoad = 1 in
 def XFRidx : RRW32<0x55, (outs GPR:$dst), (ins GPR:$base, abs16:$disp),
                    "XFR", "(${base}),$dst,$disp"> {
   bits<4> dst;
