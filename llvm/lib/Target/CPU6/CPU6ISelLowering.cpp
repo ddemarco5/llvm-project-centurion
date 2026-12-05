@@ -588,6 +588,54 @@ std::optional<unsigned> literalByte(SDValue V) {
   return signedByte(C->getSExtValue());
 }
 
+// Op with the literal Byte on the Len+1 bytes at Dst.
+SDValue bnLit(SelectionDAG &DAG, unsigned Opc, const SDLoc &DL, SDValue Chain,
+              unsigned Byte, SDValue Dst, unsigned Len) {
+  return DAG.getNode(Opc, DL, MVT::Other, Chain,
+                     DAG.getTargetConstant(Byte, DL, MVT::i8), Dst,
+                     DAG.getTargetConstant(Len, DL, MVT::i8));
+}
+
+// An i32 or i64 multiply or signed divide by a constant in -128..127 (either
+// side of a multiply) is M or D with the literal on the other operand.
+struct LitOperand {
+  SDValue X;
+  unsigned Byte;
+  unsigned Opc;
+};
+std::optional<LitOperand> mulDivLiteral(unsigned Op, SDValue LHS, SDValue RHS,
+                                        EVT VT) {
+  if ((Op != ISD::MUL && Op != ISD::SDIV) || VT == MVT::i128)
+    return std::nullopt;
+  unsigned Opc = Op == ISD::MUL ? CPU6ISD::BN_MUL_LIT : CPU6ISD::BN_DIV_LIT;
+  if (std::optional<unsigned> B = literalByte(RHS))
+    return LitOperand{LHS, *B, Opc};
+  if (Op == ISD::MUL)
+    if (std::optional<unsigned> B = literalByte(LHS))
+      return LitOperand{RHS, *B, Opc};
+  return std::nullopt;
+}
+
+// store (mul/sdiv X, C), Dest: X goes to Dest, then the literal op runs
+// there. X already at Dest is used in place, another load of X is copied with
+// ZAD, and any other value is stored.
+SDValue foldMulDivLiteral(StoreSDNode *St, SelectionDAG &DAG,
+                          const LitOperand &Lit, unsigned Len) {
+  EVT VT = St->getMemoryVT();
+  SDLoc DL(St);
+  SDValue Dest = St->getBasePtr();
+  SDValue Chain = St->getChain();
+  if (LoadSDNode *Ld = getBignumLoad(Lit.X, VT)) {
+    if (!canFoldSource(Ld, St, DAG))
+      return SDValue();
+    if (addressDelta(Ld, St, DAG) != 0)
+      Chain = bn(DAG, CPU6ISD::BN_MOV, DL, Chain, Ld->getBasePtr(), Dest, Len);
+  } else {
+    Chain = DAG.getStore(Chain, DL, Lit.X, Dest, St->getMemOperand());
+  }
+  return bnLit(DAG, Lit.Opc, DL, Chain, Lit.Byte, Dest, Len);
+}
+
 // store (add/sub (load P), C), P with C in -128..127. Add commutes. Subtract
 // does not: C - P is not one in-place instruction. i32 and i64 only; the
 // caller has already rejected i128 and the multiply/divide slot path.
@@ -617,10 +665,8 @@ SDValue foldLiteralBignum(StoreSDNode *St, SelectionDAG &DAG, unsigned Op,
       !canFoldSource(Ld, St, DAG))
     return SDValue();
   unsigned Opc = Op == ISD::ADD ? CPU6ISD::BN_ADD_LIT : CPU6ISD::BN_SUB_LIT;
-  SDLoc DL(St);
-  return DAG.getNode(Opc, DL, MVT::Other, St->getChain(),
-                     DAG.getTargetConstant(*Byte, DL, MVT::i8),
-                     St->getBasePtr(), DAG.getTargetConstant(Len, DL, MVT::i8));
+  return bnLit(DAG, Opc, SDLoc(St), St->getChain(), *Byte, St->getBasePtr(),
+               Len);
 }
 
 // Dest := Dest op Right, after an optional copy of Left into Dest.
@@ -717,6 +763,19 @@ SDValue lowerBignumValue(SDNode *N, SelectionDAG &DAG, bool InPlace) {
     Read[0] = Src.Load;
     Slot = DAG.CreateStackTemporary(VT);
     Chain = bn(DAG, CPU6ISD::BN_NEG, DL, Src.Chain, Src.Ptr, Slot, *Len);
+  } else if (std::optional<LitOperand> Lit =
+                 mulDivLiteral(Opc, LHS, RHS, VT)) {
+    // A load read in place is copied to the slot; any other value is
+    // stored there, and that store's slot is the one the op works in.
+    OpMem X = asMem(DAG, DL, SDValue(), Lit->X, VT, InPlace);
+    Read[0] = X.Load;
+    Chain = X.Chain;
+    Slot = X.Ptr;
+    if (X.Load) {
+      Slot = DAG.CreateStackTemporary(VT);
+      Chain = bn(DAG, CPU6ISD::BN_MOV, DL, Chain, X.Ptr, Slot, *Len);
+    }
+    Chain = bnLit(DAG, Lit->Opc, DL, Chain, Lit->Byte, Slot, *Len);
   } else {
     OpMem L = asMem(DAG, DL, SDValue(), LHS, VT, InPlace);
     OpMem R = asMem(DAG, DL, SDValue(), RHS, VT, InPlace);
@@ -788,6 +847,14 @@ SDValue CPU6TargetLowering::combineBignumStore(StoreSDNode *St,
               *Len);
   }
 
+  // Under optsize an i32 or i64 constant in -128..127 is ZAD with the
+  // literal: 6 bytes against two to four word stores, at about twice the
+  // microcycles.
+  if (DAG.shouldOptForSize() && VT != MVT::i128)
+    if (std::optional<unsigned> Byte = literalByte(Val))
+      return bnLit(DAG, CPU6ISD::BN_MOV_LIT, DL, St->getChain(), *Byte, Dest,
+                   *Len);
+
   if (Val.getOpcode() == ISD::SUB && isNullConstant(Val.getOperand(0))) {
     SDValue SrcV = Val.getOperand(1);
     if (LoadSDNode *Ld = getBignumLoad(SrcV, VT)) {
@@ -834,6 +901,9 @@ SDValue CPU6TargetLowering::combineBignumStore(StoreSDNode *St,
     return emitViaSlot(DAG, DL, Opc, VT, St->getChain(), L0->getBasePtr(),
                        L1->getBasePtr(), Dest, *Len);
   }
+  if (std::optional<LitOperand> Lit = mulDivLiteral(Op, LHS, RHS, VT))
+    if (SDValue V = foldMulDivLiteral(St, DAG, *Lit, *Len))
+      return V;
   if (!WideArith) {
     // i32/i64 only. A constant the literal cannot encode stays the carry chain.
     if (SDValue Lit = foldLiteralBignum(St, DAG, Op, LHS, RHS, *Len))

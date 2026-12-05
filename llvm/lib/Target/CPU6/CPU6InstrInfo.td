@@ -238,6 +238,13 @@ def CPU6bnsublit : CPU6SDNode<"BN_SUB_LIT", SDT_CPU6BignumLit,
                               [SDNPHasChain, SDNPMayLoad, SDNPMayStore]>;
 def CPU6bncmplit : CPU6SDNode<"BN_CMP_LIT", SDT_CPU6BignumLit,
                               [SDNPHasChain, SDNPOutGlue, SDNPMayLoad]>;
+def CPU6bnmullit : CPU6SDNode<"BN_MUL_LIT", SDT_CPU6BignumLit,
+                              [SDNPHasChain, SDNPMayLoad, SDNPMayStore]>;
+def CPU6bndivlit : CPU6SDNode<"BN_DIV_LIT", SDT_CPU6BignumLit,
+                              [SDNPHasChain, SDNPMayLoad, SDNPMayStore]>;
+// ZAD: the destination becomes the sign-extended byte.
+def CPU6bnmovlit : CPU6SDNode<"BN_MOV_LIT", SDT_CPU6BignumLit,
+                              [SDNPHasChain, SDNPMayStore]>;
 
 // Block copy and fill (0x47). CPU6SelectionDAGInfo builds these for a
 // constant-size memcpy, memmove, or memset. One node moves at most 256

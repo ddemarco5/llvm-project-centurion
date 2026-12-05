@@ -262,7 +262,12 @@ def getCPU6BignumEntryBySelMode : SearchIndex {
 
 // Literal source (mode 3, one inline byte) into each destination mode.
 // CenREE sign-extends that byte and adds it at the low byte: 0xFF into a
-// zero i32 is -1, and 0x000000FF + 1 carries to 0x100. The address word is
+// zero i32 is -1, and 0x000000FF + 1 carries to 0x100. ZAD, M and D take it
+// the same way (bn-lit.s, at 4 and 8 bytes): ZAD 0xFD writes -3, M by 0xFD
+// multiplies by -3, and D by 0x80 divides by -128. M and D with the literal
+// take 318-1009 microcycles against 728-2562 with a 4- or 8-byte source in
+// memory. ZAD with the literal takes 131 (i32) and 195 (i64) against 62 and
+// 106 for the word stores, so only code optimized for size uses it. The address word is
 // the last two bytes, so its relocation is abs16 (tail 0). A number still
 // assembles: BNA 1,255,(613).
 class BNLitLen {
@@ -404,3 +409,6 @@ multiclass BNLitPats<SDPatternOperator op, string inst> {
 defm : BNLitPats<CPU6bnaddlit, "BNA">;
 defm : BNLitPats<CPU6bnsublit, "BNS">;
 defm : BNLitPats<CPU6bncmplit, "BNC">;
+defm : BNLitPats<CPU6bnmullit, "M">;
+defm : BNLitPats<CPU6bndivlit, "D">;
+defm : BNLitPats<CPU6bnmovlit, "ZAD">;

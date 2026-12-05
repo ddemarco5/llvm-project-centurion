@@ -35,15 +35,20 @@
    "bytes": 75,
    "insts": 33
   },
+  "CodeGen/bignum-lit.ll@O2": {
+   "status": "ok",
+   "bytes": 174,
+   "insts": 58
+  },
   "CodeGen/bignum-value-order.ll@O0": {
    "status": "ok",
-   "bytes": 315,
-   "insts": 112
+   "bytes": 314,
+   "insts": 110
   },
   "CodeGen/bignum-value-order.ll@O2": {
    "status": "ok",
-   "bytes": 283,
-   "insts": 98
+   "bytes": 282,
+   "insts": 96
   },
   "CodeGen/bignum.ll@O2": {
    "status": "ok",
@@ -575,8 +580,8 @@
   },
   "clang/memops.c@Os": {
    "status": "ok",
-   "bytes": 93,
-   "insts": 44
+   "bytes": 86,
+   "insts": 40
   },
   "clang/soft-float.c@O0": {
    "status": "ok",
@@ -625,8 +630,8 @@
   },
   "stdlibs/mandelbrot-16.c@O2": {
    "status": "ok",
-   "bytes": 476,
-   "insts": 160
+   "bytes": 439,
+   "insts": 149
   },
   "stdlibs/mandelbrot-fixed.c@O2": {
    "status": "ok",
@@ -969,6 +974,78 @@
    "spills": 0,
    "reloads": 0
   },
+  "CodeGen/bignum-lit.ll@O2|big": {
+   "bytes": 50,
+   "insts": 16,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/bignum-lit.ll@O2|d32": {
+   "bytes": 7,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/bignum-lit.ll@O2|dload": {
+   "bytes": 23,
+   "insts": 8,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/bignum-lit.ll@O2|m32": {
+   "bytes": 7,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/bignum-lit.ll@O2|m64": {
+   "bytes": 7,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/bignum-lit.ll@O2|mcopy": {
+   "bytes": 12,
+   "insts": 3,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/bignum-lit.ll@O2|mval": {
+   "bytes": 24,
+   "insts": 9,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/bignum-lit.ll@O2|store300s": {
+   "bytes": 11,
+   "insts": 5,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/bignum-lit.ll@O2|store32": {
+   "bytes": 13,
+   "insts": 5,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/bignum-lit.ll@O2|store32s": {
+   "bytes": 7,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/bignum-lit.ll@O2|store64s": {
+   "bytes": 7,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/bignum-lit.ll@O2|storeps": {
+   "bytes": 6,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
   "CodeGen/bignum-value-order.ll@O0|add128_clobber": {
    "bytes": 55,
    "insts": 20,
@@ -1000,8 +1077,8 @@
    "reloads": 1
   },
   "CodeGen/bignum-value-order.ll@O0|srem_clobber": {
-   "bytes": 33,
-   "insts": 12,
+   "bytes": 32,
+   "insts": 10,
    "spills": 0,
    "reloads": 0
   },
@@ -1036,8 +1113,8 @@
    "reloads": 0
   },
   "CodeGen/bignum-value-order.ll@O2|srem_clobber": {
-   "bytes": 33,
-   "insts": 12,
+   "bytes": 32,
+   "insts": 10,
    "spills": 0,
    "reloads": 0
   },
@@ -7564,8 +7641,8 @@
    "reloads": 0
   },
   "clang/memops.c@Os|buf_init": {
-   "bytes": 24,
-   "insts": 10,
+   "bytes": 17,
+   "insts": 6,
    "spills": 0,
    "reloads": 0
   },
@@ -8008,8 +8085,8 @@
    "reloads": 0
   },
   "stdlibs/mandelbrot-16.c@O2|main": {
-   "bytes": 422,
-   "insts": 141,
+   "bytes": 385,
+   "insts": 130,
    "spills": 6,
    "reloads": 7
   },
@@ -8039,8 +8116,8 @@
   }
  },
  "totals": {
-  "bytes": 57006,
-  "insts": 20059,
+  "bytes": 57134,
+  "insts": 20098,
   "spills": 1291,
   "reloads": 1824
  }
