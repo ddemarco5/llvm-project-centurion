@@ -21,12 +21,13 @@
 //   A different destination stays the four-byte AND, which already writes
 //   the result without a copy. CLRB's flags describe the 0 it wrote, so every
 //   flag the AND defines must be dead.
-// - TST r right after an ADD, SUB, INR or DCR that wrote r goes: it sets
-//   Minus and Value to what they already are. The one-bit shift loops test
-//   the count they just decremented this way, and the type legalizer tests
-//   the low word of a wide increment for 0 to find the carry. Until
-//   allocation is done the TST is needed: it is a terminator, so spills and
-//   copies, which write Minus and Value, go in front of it.
+// - TST r right after an instruction that set Minus and Value from r goes:
+//   an ALU op, shift, CLR, IVR or load that wrote r, or an XFR or store that
+//   moved it. The one-bit shift loops test the count they just decremented
+//   this way, the type legalizer tests the low word of a wide increment for
+//   0 to find the carry, and a load or logic op often feeds a branch on 0.
+//   Until allocation is done the TST is needed: it is a terminator, so
+//   spills and copies, which write Minus and Value, go in front of it.
 // - A word XFR or STR whose data register is A, B or X becomes LDA, LDB or
 //   LDX (STA, STB, STX): a literal or an absolute address in 3 bytes, (r)+d
 //   with d a signed byte in 3, (r) in 2, against 4 for the XFR or STR.
@@ -254,10 +255,67 @@ static MachineInstr *shrinkTransfer(const CPU6InstrInfo &TII,
   return buildTransfer(TII, TRI, MI, NewOpc, NewData, Ops);
 }
 
-// TST r, when the instruction before it is an ADD, SUB, INR or DCR that wrote
-// r. Those set Minus and Value from r as TST does, and TST writes no other
-// flag, so the TST changes nothing. Their Minus and Value now reach the
-// branch, so those defs are no longer dead.
+// Whether I sets Minus and Value from the whole word in Reg: the word an ALU
+// op, shift, CLR, IVR or load writes to Reg, or the word an XFR or a store
+// moves out of it. CenREE: alu-mem.s (ADD, SUB, AND, ORI and ORE, register
+// and memory forms), xfr-short.s (the short loads and stores) and
+// test-flags.s (the shifts, CLR, IVR with a count of 0, the literal logic
+// ops, XFR, the long loads and STR).
+static bool setsMoveFlagsOf(const MachineInstr &I, Register Reg) {
+  unsigned Opc = I.getOpcode();
+  switch (Opc) {
+  case CPU6::ADD:
+  case CPU6::ADDimm:
+  case CPU6::ADDmem:
+  case CPU6::ADDidx:
+  case CPU6::SUB:
+  case CPU6::SUBimm:
+  case CPU6::SUBmem:
+  case CPU6::SUBidx:
+  case CPU6::AND:
+  case CPU6::ANDimm:
+  case CPU6::ANDmem:
+  case CPU6::ANDidx:
+  case CPU6::ORI:
+  case CPU6::ORIimm:
+  case CPU6::ORImem:
+  case CPU6::ORIidx:
+  case CPU6::ORE:
+  case CPU6::OREimm:
+  case CPU6::OREmem:
+  case CPU6::OREidx:
+  case CPU6::INR:
+  case CPU6::DCR:
+  case CPU6::SRR:
+  case CPU6::SLR:
+  case CPU6::CLR:
+  case CPU6::XFRimm:
+  case CPU6::XFRabs:
+  case CPU6::XFRidx:
+  case CPU6::STRmem:
+  case CPU6::STRidx:
+    return I.getOperand(0).getReg() == Reg;
+  case CPU6::IVR:
+    return I.getOperand(0).getReg() == Reg && I.getOperand(2).getImm() == 0;
+  case CPU6::XFR:
+    return I.getOperand(0).getReg() == Reg || I.getOperand(1).getReg() == Reg;
+  }
+  // A short transfer's data register is implicit; a base register it names
+  // is not the word it moves.
+  for (MCRegister Data : {CPU6::rA, CPU6::rB, CPU6::rX}) {
+    const CPU6TransferForms *F = getCPU6TransferForms(Data);
+    if (is_contained({F->LdImm, F->LdAbs, F->LdIdx, F->LdIdxDisp, F->StAbs,
+                      F->StIdx, F->StIdxDisp},
+                     Opc))
+      return Reg == Data;
+  }
+  return false;
+}
+
+// TST r, when the instruction before it sets Minus and Value from r
+// (setsMoveFlagsOf). TST writes no other flag, so it changes nothing. That
+// instruction's Minus and Value now reach the branch, so those defs are no
+// longer dead.
 static bool redundantTest(MachineInstr &MI) {
   if (MI.getOpcode() != CPU6::TST)
     return false;
@@ -268,18 +326,7 @@ static bool redundantTest(MachineInstr &MI) {
       return false;
     --I;
   } while (I->isDebugInstr());
-  switch (I->getOpcode()) {
-  case CPU6::ADD:
-  case CPU6::ADDimm:
-  case CPU6::SUB:
-  case CPU6::SUBimm:
-  case CPU6::INR:
-  case CPU6::DCR:
-    break;
-  default:
-    return false;
-  }
-  if (I->getOperand(0).getReg() != MI.getOperand(0).getReg())
+  if (!setsMoveFlagsOf(*I, MI.getOperand(0).getReg()))
     return false;
   for (MachineOperand &MO : I->implicit_operands())
     if (MO.isReg() && MO.isDef() &&
