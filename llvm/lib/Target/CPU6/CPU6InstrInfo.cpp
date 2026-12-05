@@ -604,6 +604,14 @@ static bool flagDefsDead(const MachineInstr &MI) {
   return true;
 }
 
+bool CPU6InstrInfo::isSchedulingBoundary(const MachineInstr &MI,
+                                         const MachineBasicBlock *MBB,
+                                         const MachineFunction &MF) const {
+  if (TargetInstrInfo::isSchedulingBoundary(MI, MBB, MF))
+    return true;
+  return MI.isCopy() && MI.getOperand(0).getSubReg();
+}
+
 // A stack slot's address: ADDimm of a frame index, before PEI turns the
 // index into S or X.
 static bool isFrameAddress(const MachineInstr &MI) {

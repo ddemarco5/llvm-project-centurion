@@ -33,3 +33,9 @@ CPU6Subtarget::CPU6Subtarget(const Triple &TT, StringRef CPU, StringRef FS,
       TLInfo(TM, *this) {}
 
 CPU6Subtarget::~CPU6Subtarget() = default;
+
+// The generic scheduler, bottom-up with its default policy, orders each
+// block to keep fewer values live. Order alone does not change CPU6's cycle
+// count (one microcoded instruction at a time, no pipeline), but a value that
+// need not be spilled saves a stack store and reload.
+bool CPU6Subtarget::enableMachineScheduler() const { return true; }

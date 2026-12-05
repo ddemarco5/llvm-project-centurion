@@ -49,6 +49,8 @@ public:
     return &TSInfo;
   }
 
+  bool enableMachineScheduler() const override;
+
 private:
   CPU6InstrInfo InstrInfo;
   CPU6FrameLowering FrameLowering;

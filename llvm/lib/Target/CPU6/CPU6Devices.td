@@ -7,4 +7,17 @@
 //===----------------------------------------------------------------------===//
 
 // A target needs at least one processor. CPU6 has one and no features.
-def : Processor<"CPU6", NoItineraries, []>;
+// No per-instruction scheduling data. The model only says CPU6 has no
+// latency to hide: one instruction at a time, and every result, a load's
+// included, is ready for the next instruction. Without it the
+// MachineScheduler assumes a load takes four cycles and fills them with
+// other work, which can stretch an incoming argument register across a
+// byte access that needs AL or BL.
+def CPU6Model : SchedMachineModel {
+  let IssueWidth = 1;
+  let MicroOpBufferSize = 0;
+  let LoadLatency = 1;
+  let CompleteModel = 0;
+}
+
+def : ProcessorModel<"CPU6", CPU6Model, []>;

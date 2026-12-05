@@ -176,8 +176,8 @@ define i8 @selb(i8 %a, i8 %x, i8 %y) {
 ; The copy SUB's overwritten operand needs comes before the compare.
 ; CHECK-LABEL: loop:
 ; CHECK:      .LBB12_1:
-; CHECK:      XFR B,[[N:[A-Z]]]
-; CHECK-NEXT: SUB C,[[N]]
+; CHECK:      XAZ
+; CHECK-NEXT: SUB C,Z
 ; CHECK-NEXT: BNZ .LBB12_1
 define i16 @loop(i16 %n) {
 entry:

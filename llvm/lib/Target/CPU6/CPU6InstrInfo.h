@@ -117,6 +117,13 @@ public:
 
   bool isReMaterializableImpl(const MachineInstr &MI) const override;
 
+  // A copy into one byte half of a virtual register. The MachineScheduler
+  // counts register pressure in whole words, so it would reorder a run of
+  // such copies (a byte swap) into one that needs more registers.
+  bool isSchedulingBoundary(const MachineInstr &MI,
+                            const MachineBasicBlock *MBB,
+                            const MachineFunction &MF) const override;
+
   void reMaterialize(MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
                      Register DestReg, unsigned SubIdx,
                      const MachineInstr &Orig,

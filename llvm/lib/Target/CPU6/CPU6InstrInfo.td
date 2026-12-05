@@ -205,9 +205,9 @@ def CPU6stepcc : CPU6SDNode<"STEP_CC",
 //
 // These memory nodes, and the block and loop nodes below, carry no memory
 // operand: the lowering orders them by chain alone, and their instructions,
-// with no memoperands, count as touching any memory. Nothing on CPU6 would
-// use the operands: there is no MachineScheduler or post-RA scheduler, and
-// the DAGCombiner's alias walk stops at a target node either way.
+// with no memoperands, count as touching any memory. The MachineScheduler
+// therefore moves no load or store across one, and the DAGCombiner's alias
+// walk stops at a target node either way.
 def SDT_CPU6Bignum : SDTypeProfile<0, 3,
     [SDTCisVT<0, iPTR>, SDTCisVT<1, iPTR>, SDTCisVT<2, i8>]>;
 // A bignum op that reads both operands and writes the destination.
