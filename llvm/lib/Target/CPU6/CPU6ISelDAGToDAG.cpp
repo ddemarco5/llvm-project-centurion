@@ -125,11 +125,11 @@ bool CPU6DAGToDAGISel::selectIndexedLoad(SDNode *Node) {
   if (Off->getSExtValue() != (Pre ? -Size : Size))
     return false;
 
-  static constexpr unsigned Opcodes[2][2] = {
-      {CPU6::LDB_POST, CPU6::LDB_PRE}, {CPU6::LDW_POST, CPU6::LDW_PRE}};
+  static constexpr unsigned Opcodes[2][2] = {{CPU6::LDB_POST, CPU6::LDB_PRE},
+                                             {CPU6::LDW_POST, CPU6::LDW_PRE}};
   MachineSDNode *Res = CurDAG->getMachineNode(
-      Opcodes[Word][Pre], SDLoc(LD), LD->getValueType(0), MVT::i16,
-      MVT::Other, LD->getBasePtr(), LD->getChain());
+      Opcodes[Word][Pre], SDLoc(LD), LD->getValueType(0), MVT::i16, MVT::Other,
+      LD->getBasePtr(), LD->getChain());
   CurDAG->setNodeMemRefs(Res, {LD->getMemOperand()});
   Res->setNodeId(-1);
   ReplaceUses(LD, Res);
@@ -192,8 +192,7 @@ bool CPU6DAGToDAGISel::SelectAddr(SDValue N, SDValue &Base, SDValue &Disp) {
 
 // `(r),disp` for a word access. XFR and STR take a word displacement, so
 // any constant offset folds and needs no add.
-bool CPU6DAGToDAGISel::SelectWordAddr(SDValue N, SDValue &Base,
-                                      SDValue &Disp) {
+bool CPU6DAGToDAGISel::SelectWordAddr(SDValue N, SDValue &Base, SDValue &Disp) {
   // A jump-table entry, (index * 2) + table: the table's address is the
   // displacement word.
   if (N.getOpcode() == ISD::ADD) {

@@ -22,7 +22,6 @@
 #include "llvm/MC/MCRegister.h"
 #include "llvm/Target/TargetMachine.h"
 #include <algorithm>
-#include <cstring>
 #include <optional>
 
 using namespace llvm;
@@ -366,12 +365,10 @@ CPU6TargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
   return TargetLowering::getRegForInlineAsmConstraint(TRI, Constraint, VT);
 }
 
-namespace {
-
 // Length-1 nibble for a bignum operand. i32, i64, and i128 are the same
 // instruction. A wrong result at a length this accepts is a microcode bug;
 // see CPU6InstrBignum.td. Keep the fold.
-std::optional<unsigned> bignumLenMinus1(EVT VT) {
+static std::optional<unsigned> bignumLenMinus1(EVT VT) {
   if (VT == MVT::i32)
     return 3;
   if (VT == MVT::i64)
@@ -382,7 +379,7 @@ std::optional<unsigned> bignumLenMinus1(EVT VT) {
 }
 
 // A plain, non-extending load of exactly VT.
-LoadSDNode *getBignumLoad(SDValue V, EVT VT) {
+static LoadSDNode *getBignumLoad(SDValue V, EVT VT) {
   auto *Ld = dyn_cast<LoadSDNode>(V);
   if (!Ld || !Ld->isSimple() || Ld->isIndexed() ||
       Ld->getExtensionType() != ISD::NON_EXTLOAD || Ld->getMemoryVT() != VT)
@@ -391,8 +388,8 @@ LoadSDNode *getBignumLoad(SDValue V, EVT VT) {
 }
 
 // Byte distance between two accesses, when they are known to share a base.
-std::optional<int64_t> addressDelta(const MemSDNode *A, const MemSDNode *B,
-                                    const SelectionDAG &DAG) {
+static std::optional<int64_t>
+addressDelta(const MemSDNode *A, const MemSDNode *B, const SelectionDAG &DAG) {
   int64_t Off;
   if (BaseIndexOffset::match(A, DAG).equalBaseIndex(
           BaseIndexOffset::match(B, DAG), DAG, Off))
@@ -403,14 +400,14 @@ std::optional<int64_t> addressDelta(const MemSDNode *A, const MemSDNode *B,
 // The bignum instruction runs where the store (or compare) is, so every load
 // folded into it must see memory as it is there. Loads that start from one
 // chain have no write between them.
-bool loadsShareMemoryState(ArrayRef<LoadSDNode *> Loads) {
+static bool loadsShareMemoryState(ArrayRef<LoadSDNode *> Loads) {
   return all_of(Loads, [&](LoadSDNode *Ld) {
     return Ld->getChain() == Loads[0]->getChain();
   });
 }
 
 // ... and the store's chain adds nothing to that chain but those loads.
-bool onlyLoadsJoinChain(SDValue StoreChain, SDValue Root) {
+static bool onlyLoadsJoinChain(SDValue StoreChain, SDValue Root) {
   auto IsRootOrRootLoad = [&](SDValue Op) {
     if (Op == Root)
       return true;
@@ -423,15 +420,17 @@ bool onlyLoadsJoinChain(SDValue StoreChain, SDValue Root) {
 }
 
 // How a source access sits against the destination store.
+namespace {
 enum class Overlap {
   Same,     // the same bytes
   Disjoint, // proven not to touch
   Unknown,  // different pointers that may or may not be the same at run time
   Partial,  // proven to overlap without being the same bytes
 };
+} // namespace
 
-Overlap classifyOverlap(const MemSDNode *Src, const StoreSDNode *Dest,
-                        SelectionDAG &DAG) {
+static Overlap classifyOverlap(const MemSDNode *Src, const StoreSDNode *Dest,
+                               SelectionDAG &DAG) {
   int64_t Bytes = Dest->getMemoryVT().getStoreSize().getFixedValue();
   if (std::optional<int64_t> Delta = addressDelta(Src, Dest, DAG)) {
     if (*Delta == 0)
@@ -449,7 +448,7 @@ Overlap classifyOverlap(const MemSDNode *Src, const StoreSDNode *Dest,
 // Different arguments, one of them noalias. That covers an sret slot and a
 // pointer argument. computeAliasing does not look at the attribute, so two
 // incoming pointers stay Unknown there.
-bool argsAreDisjoint(const MemSDNode *A, const MemSDNode *B) {
+static bool argsAreDisjoint(const MemSDNode *A, const MemSDNode *B) {
   if (!A->getMemOperand() || !B->getMemOperand())
     return false;
   const Value *VA = A->getMemOperand()->getValue();
@@ -461,34 +460,36 @@ bool argsAreDisjoint(const MemSDNode *A, const MemSDNode *B) {
   return AA->hasNoAliasAttr() || AB->hasNoAliasAttr();
 }
 
-bool provenDisjoint(const MemSDNode *Src, const StoreSDNode *Dest,
-                    SelectionDAG &DAG) {
+static bool provenDisjoint(const MemSDNode *Src, const StoreSDNode *Dest,
+                           SelectionDAG &DAG) {
   return classifyOverlap(Src, Dest, DAG) == Overlap::Disjoint ||
          argsAreDisjoint(Src, Dest);
 }
 
 // Whether the instruction that replaces St can read Ld's bytes in place: only
 // loads stand between Ld's chain and St, and Ld is not a partial overlap.
-bool canFoldSource(LoadSDNode *Ld, StoreSDNode *St, SelectionDAG &DAG) {
+static bool canFoldSource(LoadSDNode *Ld, StoreSDNode *St, SelectionDAG &DAG) {
   return onlyLoadsJoinChain(St->getChain(), Ld->getChain()) &&
          classifyOverlap(Ld, St, DAG) != Overlap::Partial;
 }
 
-SDValue bn(SelectionDAG &DAG, unsigned Opc, const SDLoc &DL, SDValue Chain,
-           SDValue Src, SDValue Dst, unsigned Len, SDValue Glue = {}) {
+static SDValue bn(SelectionDAG &DAG, unsigned Opc, const SDLoc &DL,
+                  SDValue Chain, SDValue Src, SDValue Dst, unsigned Len,
+                  SDValue Glue = {}) {
   SDValue L = DAG.getTargetConstant(Len, DL, MVT::i8);
   if (Glue)
     return DAG.getNode(Opc, DL, MVT::Other, Chain, Src, Dst, L, Glue);
   return DAG.getNode(Opc, DL, MVT::Other, Chain, Src, Dst, L);
 }
 
-MachinePointerInfo slotInfo(SelectionDAG &DAG, SDValue Slot) {
+static MachinePointerInfo slotInfo(SelectionDAG &DAG, SDValue Slot) {
   return MachinePointerInfo::getFixedStack(
       DAG.getMachineFunction(),
       cast<FrameIndexSDNode>(Slot.getNode())->getIndex());
 }
 
-SDValue joinChain(SelectionDAG &DAG, const SDLoc &DL, SDValue A, SDValue B) {
+static SDValue joinChain(SelectionDAG &DAG, const SDLoc &DL, SDValue A,
+                         SDValue B) {
   if (!A)
     return B;
   if (!B || A == B)
@@ -500,16 +501,19 @@ SDValue joinChain(SelectionDAG &DAG, const SDLoc &DL, SDValue A, SDValue B) {
 // is what the read must follow. Load is set when Ptr is a load's own address:
 // the bytes are then read wherever the instruction is scheduled, not where
 // the load was, so the caller keeps later writes behind it (keepWritesAfter).
+namespace {
 struct OpMem {
   SDValue Ptr;
   SDValue Chain;
   LoadSDNode *Load = nullptr;
 };
+} // namespace
 
 // A value written to a fresh slot so a bignum instruction can read it. The
 // slot is the snapshot: a later re-read of the original address would see
 // stores that happened after the load.
-OpMem spillOp(SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue V) {
+static OpMem spillOp(SelectionDAG &DAG, const SDLoc &DL, SDValue Chain,
+                     SDValue V) {
   SDValue Slot = DAG.CreateStackTemporary(V.getValueType());
   SDValue St = DAG.getStore(Chain ? Chain : DAG.getEntryNode(), DL, V, Slot,
                             slotInfo(DAG, Slot));
@@ -519,8 +523,8 @@ OpMem spillOp(SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue V) {
 // A load of VT is read in place when InPlace allows it; anything else is
 // spilled. The in-place read follows the load's input chain, the memory state
 // the load saw.
-OpMem asMem(SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue V,
-            EVT VT, bool InPlace) {
+static OpMem asMem(SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue V,
+                   EVT VT, bool InPlace) {
   if (InPlace)
     if (LoadSDNode *Ld = getBignumLoad(V, VT))
       return {Ld->getBasePtr(), Ld->getChain(), Ld};
@@ -531,7 +535,7 @@ OpMem asMem(SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue V,
 // only N's operands feed. A node chained after the load that N already
 // depends on (a call whose result is the other operand, say) cannot: it would
 // then be ordered after itself.
-bool canKeepWritesAfter(LoadSDNode *Ld, SDNode *N) {
+static bool canKeepWritesAfter(LoadSDNode *Ld, SDNode *N) {
   SmallPtrSet<const SDNode *, 32> Visited;
   SmallVector<const SDNode *, 16> Worklist{N};
   for (SDUse &U : Ld->uses())
@@ -546,7 +550,7 @@ bool canKeepWritesAfter(LoadSDNode *Ld, SDNode *N) {
 // instruction that reads Ld's bytes in place. A store to those bytes after the
 // load would otherwise be free to run before the read. This is
 // SelectionDAG::makeEquivalentMemoryOrdering, which takes only a MemSDNode.
-void keepWritesAfter(SelectionDAG &DAG, LoadSDNode *Ld, SDValue Chain) {
+static void keepWritesAfter(SelectionDAG &DAG, LoadSDNode *Ld, SDValue Chain) {
   SDValue Old(Ld, 1);
   if (Old.use_empty())
     return;
@@ -555,7 +559,7 @@ void keepWritesAfter(SelectionDAG &DAG, LoadSDNode *Ld, SDValue Chain) {
   DAG.UpdateNodeOperands(TF.getNode(), Old, Chain);
 }
 
-unsigned bnOpcode(unsigned Op) {
+static unsigned bnOpcode(unsigned Op) {
   switch (Op) {
   case ISD::ADD:
     return CPU6ISD::BN_ADD;
@@ -569,19 +573,19 @@ unsigned bnOpcode(unsigned Op) {
   llvm_unreachable("not a bignum binary op");
 }
 
-bool bnCommutes(unsigned Op) { return Op == ISD::ADD || Op == ISD::MUL; }
+static bool bnCommutes(unsigned Op) { return Op == ISD::ADD || Op == ISD::MUL; }
 
 // The one-byte literal is sign-extended and applied at the low byte. CenREE:
 // 0x000000FF + 1 carries to 0x100, 0 + 0xFF is -1, and 0 - 0xFF is 1. A
 // constant outside -128..127 is a different value, so it stays the carry
 // chain. The returned byte is the encoding of that signed value.
-std::optional<unsigned> signedByte(int64_t S) {
+static std::optional<unsigned> signedByte(int64_t S) {
   if (S < -128 || S > 127)
     return std::nullopt;
   return static_cast<unsigned>(static_cast<uint8_t>(S));
 }
 
-std::optional<unsigned> literalByte(SDValue V) {
+static std::optional<unsigned> literalByte(SDValue V) {
   auto *C = dyn_cast<ConstantSDNode>(V);
   if (!C)
     return std::nullopt;
@@ -589,8 +593,8 @@ std::optional<unsigned> literalByte(SDValue V) {
 }
 
 // Op with the literal Byte on the Len+1 bytes at Dst.
-SDValue bnLit(SelectionDAG &DAG, unsigned Opc, const SDLoc &DL, SDValue Chain,
-              unsigned Byte, SDValue Dst, unsigned Len) {
+static SDValue bnLit(SelectionDAG &DAG, unsigned Opc, const SDLoc &DL,
+                     SDValue Chain, unsigned Byte, SDValue Dst, unsigned Len) {
   return DAG.getNode(Opc, DL, MVT::Other, Chain,
                      DAG.getTargetConstant(Byte, DL, MVT::i8), Dst,
                      DAG.getTargetConstant(Len, DL, MVT::i8));
@@ -598,13 +602,15 @@ SDValue bnLit(SelectionDAG &DAG, unsigned Opc, const SDLoc &DL, SDValue Chain,
 
 // An i32 or i64 multiply or signed divide by a constant in -128..127 (either
 // side of a multiply) is M or D with the literal on the other operand.
+namespace {
 struct LitOperand {
   SDValue X;
   unsigned Byte;
   unsigned Opc;
 };
-std::optional<LitOperand> mulDivLiteral(unsigned Op, SDValue LHS, SDValue RHS,
-                                        EVT VT) {
+} // namespace
+static std::optional<LitOperand> mulDivLiteral(unsigned Op, SDValue LHS,
+                                               SDValue RHS, EVT VT) {
   if ((Op != ISD::MUL && Op != ISD::SDIV) || VT == MVT::i128)
     return std::nullopt;
   unsigned Opc = Op == ISD::MUL ? CPU6ISD::BN_MUL_LIT : CPU6ISD::BN_DIV_LIT;
@@ -619,8 +625,8 @@ std::optional<LitOperand> mulDivLiteral(unsigned Op, SDValue LHS, SDValue RHS,
 // store (mul/sdiv X, C), Dest: X goes to Dest, then the literal op runs
 // there. X already at Dest is used in place, another load of X is copied with
 // ZAD, and any other value is stored.
-SDValue foldMulDivLiteral(StoreSDNode *St, SelectionDAG &DAG,
-                          const LitOperand &Lit, unsigned Len) {
+static SDValue foldMulDivLiteral(StoreSDNode *St, SelectionDAG &DAG,
+                                 const LitOperand &Lit, unsigned Len) {
   EVT VT = St->getMemoryVT();
   SDLoc DL(St);
   SDValue Dest = St->getBasePtr();
@@ -639,8 +645,9 @@ SDValue foldMulDivLiteral(StoreSDNode *St, SelectionDAG &DAG,
 // store (add/sub (load P), C), P with C in -128..127. Add commutes. Subtract
 // does not: C - P is not one in-place instruction. i32 and i64 only; the
 // caller has already rejected i128 and the multiply/divide slot path.
-SDValue foldLiteralBignum(StoreSDNode *St, SelectionDAG &DAG, unsigned Op,
-                          SDValue LHS, SDValue RHS, unsigned Len) {
+static SDValue foldLiteralBignum(StoreSDNode *St, SelectionDAG &DAG,
+                                 unsigned Op, SDValue LHS, SDValue RHS,
+                                 unsigned Len) {
   if (Op != ISD::ADD && Op != ISD::SUB)
     return SDValue();
   EVT VT = St->getMemoryVT();
@@ -670,9 +677,9 @@ SDValue foldLiteralBignum(StoreSDNode *St, SelectionDAG &DAG, unsigned Op,
 }
 
 // Dest := Dest op Right, after an optional copy of Left into Dest.
-SDValue emitBinary(SelectionDAG &DAG, const SDLoc &DL, unsigned Opc,
-                   SDValue Chain, SDValue Left, SDValue Right, SDValue Dest,
-                   unsigned Len, bool CopyLeft) {
+static SDValue emitBinary(SelectionDAG &DAG, const SDLoc &DL, unsigned Opc,
+                          SDValue Chain, SDValue Left, SDValue Right,
+                          SDValue Dest, unsigned Len, bool CopyLeft) {
   if (CopyLeft)
     Chain = bn(DAG, CPU6ISD::BN_MOV, DL, Chain, Left, Dest, Len);
   return bn(DAG, Opc, DL, Chain, Right, Dest, Len);
@@ -680,16 +687,17 @@ SDValue emitBinary(SelectionDAG &DAG, const SDLoc &DL, unsigned Opc,
 
 // Quotient in a fresh slot, remainder at Rem. The remainder must not share
 // the quotient's bytes: the quotient's sign fix would land on it.
-SDValue emitRem(SelectionDAG &DAG, const SDLoc &DL, EVT VT, SDValue Chain,
-                SDValue Num, SDValue Den, SDValue Rem, unsigned Len) {
+static SDValue emitRem(SelectionDAG &DAG, const SDLoc &DL, EVT VT,
+                       SDValue Chain, SDValue Num, SDValue Den, SDValue Rem,
+                       unsigned Len) {
   SDValue Quot = DAG.CreateStackTemporary(VT);
   Chain = bn(DAG, CPU6ISD::BN_MOV, DL, Chain, Num, Quot, Len);
   SDValue ToA = DAG.getCopyToReg(Chain, DL, CPU6::rA, Rem, SDValue());
   return bn(DAG, CPU6ISD::BN_DRM, DL, ToA, Den, Quot, Len, ToA.getValue(1));
 }
 
-SDValue loadResult(SelectionDAG &DAG, const SDLoc &DL, EVT VT, SDValue Chain,
-                   SDValue Ptr) {
+static SDValue loadResult(SelectionDAG &DAG, const SDLoc &DL, EVT VT,
+                          SDValue Chain, SDValue Ptr) {
   MachinePointerInfo Info = isa<FrameIndexSDNode>(Ptr.getNode())
                                 ? slotInfo(DAG, Ptr)
                                 : MachinePointerInfo();
@@ -698,9 +706,9 @@ SDValue loadResult(SelectionDAG &DAG, const SDLoc &DL, EVT VT, SDValue Chain,
 
 // Copy Left into a private slot, operate with Right, then copy the slot to
 // Dest. Used when Dest might overlap a source the instruction still reads.
-SDValue emitViaSlot(SelectionDAG &DAG, const SDLoc &DL, unsigned Opc, EVT VT,
-                    SDValue Chain, SDValue Left, SDValue Right, SDValue Dest,
-                    unsigned Len) {
+static SDValue emitViaSlot(SelectionDAG &DAG, const SDLoc &DL, unsigned Opc,
+                           EVT VT, SDValue Chain, SDValue Left, SDValue Right,
+                           SDValue Dest, unsigned Len) {
   SDValue Slot = DAG.CreateStackTemporary(VT);
   Chain = emitBinary(DAG, DL, Opc, Chain, Left, Right, Slot, Len,
                      /*CopyLeft=*/true);
@@ -716,7 +724,7 @@ SDValue emitViaSlot(SelectionDAG &DAG, const SDLoc &DL, unsigned Opc, EVT VT,
 // which needs the load's chain users: the combine before type legalization
 // has them. ReplaceNodeResults runs after the type legalizer split the load
 // and moved its chain users to the halves, so it snapshots every operand.
-SDValue lowerBignumValue(SDNode *N, SelectionDAG &DAG, bool InPlace) {
+static SDValue lowerBignumValue(SDNode *N, SelectionDAG &DAG, bool InPlace) {
   EVT VT = N->getValueType(0);
   auto Len = bignumLenMinus1(VT);
   if (!Len)
@@ -763,8 +771,7 @@ SDValue lowerBignumValue(SDNode *N, SelectionDAG &DAG, bool InPlace) {
     Read[0] = Src.Load;
     Slot = DAG.CreateStackTemporary(VT);
     Chain = bn(DAG, CPU6ISD::BN_NEG, DL, Src.Chain, Src.Ptr, Slot, *Len);
-  } else if (std::optional<LitOperand> Lit =
-                 mulDivLiteral(Opc, LHS, RHS, VT)) {
+  } else if (std::optional<LitOperand> Lit = mulDivLiteral(Opc, LHS, RHS, VT)) {
     // A load read in place is copied to the slot; any other value is
     // stored there, and that store's slot is the one the op works in.
     OpMem X = asMem(DAG, DL, SDValue(), Lit->X, VT, InPlace);
@@ -798,15 +805,13 @@ SDValue lowerBignumValue(SDNode *N, SelectionDAG &DAG, bool InPlace) {
 // A bignum value that no store takes. combineBignumStore owns a stored one,
 // since it can work in the destination. Lowered here, before type
 // legalization, so an operand load can still be read in place.
-SDValue combineBignumValue(SDNode *N, SelectionDAG &DAG) {
+static SDValue combineBignumValue(SDNode *N, SelectionDAG &DAG) {
   for (SDNode *U : N->users())
     if (auto *St = dyn_cast<StoreSDNode>(U);
         St && St->getValue().getNode() == N)
       return SDValue();
   return lowerBignumValue(N, DAG, /*InPlace=*/true);
 }
-
-} // namespace
 
 // store (load Src), Dest                           -> ZAD
 // store (sub 0, (load Src)), Dest                   -> ZSU
@@ -979,9 +984,8 @@ SDValue CPU6::flagsToBool(SelectionDAG &DAG, const SDLoc &DL, unsigned Br,
   SDValue Zero = DAG.getConstant(0, DL, MVT::i16);
   if (Inverted)
     std::swap(One, Zero);
-  SDValue Sel =
-      DAG.getNode(CPU6ISD::SELECT_CC, DL, MVT::i16, One, Zero,
-                  DAG.getTargetConstant(Br, DL, MVT::i16), Glue);
+  SDValue Sel = DAG.getNode(CPU6ISD::SELECT_CC, DL, MVT::i16, One, Zero,
+                            DAG.getTargetConstant(Br, DL, MVT::i16), Glue);
   return VT == MVT::i16 ? Sel : DAG.getNode(ISD::TRUNCATE, DL, VT, Sel);
 }
 
@@ -1157,8 +1161,7 @@ static SDValue combineMemcmpTest(SDNode *N, SelectionDAG &DAG) {
 // An i16 udiv and urem of the same operands become one udivrem, the two
 // halves of a single DIV (DIVREMrr). The generic combiner only does this
 // when neither node is legal on its own.
-static SDValue combineDivRem(SDNode *N,
-                             TargetLowering::DAGCombinerInfo &DCI) {
+static SDValue combineDivRem(SDNode *N, TargetLowering::DAGCombinerInfo &DCI) {
   if (N->getValueType(0) != MVT::i16)
     return SDValue();
   bool IsDiv = N->getOpcode() == ISD::UDIV;
@@ -1206,11 +1209,11 @@ static SDValue combineMulByConstant(SDNode *N, SelectionDAG &DAG) {
   }
   SDLoc DL(N);
   SDValue X = N->getOperand(0);
-  SDValue Shl = DAG.getNode(ISD::SHL, DL, VT, X,
-                            DAG.getConstant(ShAmt + TZeros, DL, VT));
-  SDValue Low = TZeros ? DAG.getNode(ISD::SHL, DL, VT, X,
-                                     DAG.getConstant(TZeros, DL, VT))
-                       : X;
+  SDValue Shl =
+      DAG.getNode(ISD::SHL, DL, VT, X, DAG.getConstant(ShAmt + TZeros, DL, VT));
+  SDValue Low =
+      TZeros ? DAG.getNode(ISD::SHL, DL, VT, X, DAG.getConstant(TZeros, DL, VT))
+             : X;
   SDValue R = DAG.getNode(Op, DL, VT, Shl, Low);
   if (C->getAPIntValue().isNegative())
     R = DAG.getNegative(R, DL, VT);
@@ -1418,10 +1421,11 @@ CPU6TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
   return DAG.getNode(CPU6ISD::RET_GLUE, DL, MVT::Other, RetOps);
 }
 
-SDValue CPU6TargetLowering::LowerCallResult(
-    SDValue Chain, SDValue InGlue, ArrayRef<CCValAssign> RVLocs,
-    const SDLoc &DL, SelectionDAG &DAG,
-    SmallVectorImpl<SDValue> &InVals) const {
+SDValue
+CPU6TargetLowering::LowerCallResult(SDValue Chain, SDValue InGlue,
+                                    ArrayRef<CCValAssign> RVLocs,
+                                    const SDLoc &DL, SelectionDAG &DAG,
+                                    SmallVectorImpl<SDValue> &InVals) const {
   for (const CCValAssign &VA : RVLocs) {
     assert(VA.isRegLoc() && "return value needs a register in RetCC_CPU6");
     SDValue Ret =
@@ -1493,9 +1497,8 @@ static bool isEligibleForTailCall(const CPU6TargetLowering &TLI,
     if (CLI.CallConv != F.getCallingConv() ||
         any_of(ArgLocs,
                [](const CCValAssign &VA) {
-                 return !VA.isRegLoc() ||
-                        (VA.getLocReg() != CPU6::rA &&
-                         VA.getLocReg() != CPU6::rB);
+                 return !VA.isRegLoc() || (VA.getLocReg() != CPU6::rA &&
+                                           VA.getLocReg() != CPU6::rB);
                }) ||
         (!CLI.RetTy->isVoidTy() &&
          F.getDataLayout().getTypeSizeInBits(CLI.RetTy) > 32))
@@ -1528,7 +1531,8 @@ bool CPU6TargetLowering::mayBeEmittedAsTailCall(const CallInst *CI) const {
   for (unsigned I = 0, E = CI->arg_size(); I != E; ++I) {
     if (CI->isByValArgument(I) || CI->paramHasAttr(I, Attribute::StructRet))
       return false;
-    Words += divideCeil(DL.getTypeAllocSize(CI->getArgOperand(I)->getType()), 2);
+    Words +=
+        divideCeil(DL.getTypeAllocSize(CI->getArgOperand(I)->getType()), 2);
   }
   return Words <= 2;
 }
@@ -1819,10 +1823,18 @@ static SDValue makeWideShiftConst(ArrayRef<SDValue> Words, unsigned Amt,
   Ops.push_back(DAG.getTargetConstant(Kind, DL, MVT::i16));
   unsigned Opc;
   switch (Words.size()) {
-  case 2: Opc = CPU6ISD::WSHIFTK2; break;
-  case 3: Opc = CPU6ISD::WSHIFTK3; break;
-  case 4: Opc = CPU6ISD::WSHIFTK4; break;
-  case 5: Opc = CPU6ISD::WSHIFTK5; break;
+  case 2:
+    Opc = CPU6ISD::WSHIFTK2;
+    break;
+  case 3:
+    Opc = CPU6ISD::WSHIFTK3;
+    break;
+  case 4:
+    Opc = CPU6ISD::WSHIFTK4;
+    break;
+  case 5:
+    Opc = CPU6ISD::WSHIFTK5;
+    break;
   default:
     assert(Words.size() == 8 && "WSHIFTK of 2, 3, 4, 5 or 8 words");
     Opc = CPU6ISD::WSHIFTK8;
@@ -1857,10 +1869,9 @@ void CPU6TargetLowering::ReplaceNodeResults(SDNode *N,
     SmallVector<SDValue, 8> Words;
     collectShiftWords(N->getOperand(0), Words, DAG, DL);
     SDValue Parts =
-        C ? makeWideShiftConst(Words, C->getZExtValue(), wideShiftKind(Opc),
-                               DL, DAG)
-          : makeWideShift(Words, N->getOperand(1), wideShiftKind(Opc), DL,
-                          DAG);
+        C ? makeWideShiftConst(Words, C->getZExtValue(), wideShiftKind(Opc), DL,
+                               DAG)
+          : makeWideShift(Words, N->getOperand(1), wideShiftKind(Opc), DL, DAG);
     SmallVector<SDValue, 8> Out;
     for (unsigned I = 0, E = Words.size(); I != E; ++I)
       Out.push_back(Parts.getValue(I));
@@ -2163,8 +2174,7 @@ MachineBasicBlock *CPU6TargetLowering::EmitRem(MachineInstr &MI,
   if (MI.getOpcode() == CPU6::DIVREMrr) {
     BuildMI(*BB, MI, DL, TII.get(TargetOpcode::COPY), CPU6::rA)
         .addReg(MI.getOperand(2).getReg());
-    BuildMI(*BB, MI, DL, TII.get(CPU6::DIVA))
-        .addReg(MI.getOperand(3).getReg());
+    BuildMI(*BB, MI, DL, TII.get(CPU6::DIVA)).addReg(MI.getOperand(3).getReg());
     BuildMI(*BB, MI, DL, TII.get(TargetOpcode::COPY), MI.getOperand(0).getReg())
         .addReg(CPU6::rB);
     BuildMI(*BB, MI, DL, TII.get(TargetOpcode::COPY), MI.getOperand(1).getReg())
@@ -2183,8 +2193,7 @@ MachineBasicBlock *CPU6TargetLowering::EmitRem(MachineInstr &MI,
   } else {
     BuildMI(*BB, MI, DL, TII.get(TargetOpcode::COPY), CPU6::rA)
         .addReg(Dividend);
-    BuildMI(*BB, MI, DL, TII.get(CPU6::DIVA))
-        .addReg(MI.getOperand(2).getReg());
+    BuildMI(*BB, MI, DL, TII.get(CPU6::DIVA)).addReg(MI.getOperand(2).getReg());
   }
   BuildMI(*BB, MI, DL, TII.get(TargetOpcode::COPY), Dst).addReg(CPU6::rA);
   MI.eraseFromParent();

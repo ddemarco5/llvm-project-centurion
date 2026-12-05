@@ -141,10 +141,10 @@ static bool isByteLiveAfter(const MachineInstr &MI, MCRegister Reg,
       return false;
   }
   return any_of(MBB.successors(), [&](const MachineBasicBlock *S) {
-    return any_of(S->liveins(), [&](const MachineBasicBlock::RegisterMaskPair
-                                         &LI) {
-      return TRI.regsOverlap(LI.PhysReg, Reg);
-    });
+    return any_of(S->liveins(),
+                  [&](const MachineBasicBlock::RegisterMaskPair &LI) {
+                    return TRI.regsOverlap(LI.PhysReg, Reg);
+                  });
   });
 }
 
@@ -180,8 +180,7 @@ static MachineInstr *buildTransfer(const CPU6InstrInfo &TII,
       else
         MO.setIsKill(DataMO.isKill());
     } else if (MO.isDef()) {
-      const MachineOperand *Old =
-          MI.findRegisterDefOperand(MO.getReg(), &TRI);
+      const MachineOperand *Old = MI.findRegisterDefOperand(MO.getReg(), &TRI);
       MO.setIsDead(!Old || Old->isDead());
     }
   }
@@ -342,9 +341,8 @@ static Register absLoadDest(const MachineInstr &MI) {
 // unless MI loads it. When MI writes no flags, the load's Minus and Value
 // must be dead.
 static bool foldIndirect(const TargetRegisterInfo &TRI, MachineInstr &MI) {
-  const auto *F = find_if(IndirectForms, [&](const auto &P) {
-    return P.first == MI.getOpcode();
-  });
+  const auto *F = find_if(
+      IndirectForms, [&](const auto &P) { return P.first == MI.getOpcode(); });
   if (F == std::end(IndirectForms))
     return false;
   Register R = MI.getOperand(0).getReg();
@@ -375,7 +373,8 @@ static bool foldIndirect(const TargetRegisterInfo &TRI, MachineInstr &MI) {
     return false;
 
   MachineFunction &MF = *MBB.getParent();
-  const MachineOperand &Addr = Load->getOperand(Load->getNumExplicitOperands() - 1);
+  const MachineOperand &Addr =
+      Load->getOperand(Load->getNumExplicitOperands() - 1);
   MI.setDesc(MF.getSubtarget().getInstrInfo()->get(F->second));
   MI.removeOperand(0);
   MI.insert(MI.operands_begin(), Addr);
@@ -395,9 +394,8 @@ static bool unfoldToOneByte(const CPU6InstrInfo &TII,
       {CPU6::ADDidx, CPU6::ADD},
       {CPU6::SUBidx, CPU6::SUB},
       {CPU6::ANDidx, CPU6::AND}};
-  const auto *F = find_if(Forms, [&](const auto &P) {
-    return P.first == MI.getOpcode();
-  });
+  const auto *F =
+      find_if(Forms, [&](const auto &P) { return P.first == MI.getOpcode(); });
   if (F == std::end(Forms))
     return false;
   const MachineOperand &Base = MI.getOperand(1);
@@ -414,10 +412,9 @@ static bool unfoldToOneByte(const CPU6InstrInfo &TII,
   for (MachineOperand &MO : Load->implicit_operands())
     if (MO.isReg() && MO.isDef() && MO.getReg() != CPU6::rA)
       MO.setIsDead();
-  MachineInstrBuilder Op =
-      BuildMI(MBB, MI, DL, TII.get(F->second), CPU6::rB)
-          .addReg(CPU6::rA, RegState::Kill)
-          .add(MI.getOperand(3));
+  MachineInstrBuilder Op = BuildMI(MBB, MI, DL, TII.get(F->second), CPU6::rB)
+                               .addReg(CPU6::rA, RegState::Kill)
+                               .add(MI.getOperand(3));
   for (MachineOperand &MO : Op->implicit_operands())
     if (MO.isReg() && MO.isDef()) {
       const MachineOperand *Old = MI.findRegisterDefOperand(MO.getReg(), &TRI);
@@ -475,9 +472,8 @@ FunctionPass *llvm::createCPU6ShrinkInstrsPass() {
   return new CPU6ShrinkInstrsLegacy();
 }
 
-PreservedAnalyses
-CPU6ShrinkInstrsPass::run(MachineFunction &MF,
-                          MachineFunctionAnalysisManager &) {
+PreservedAnalyses CPU6ShrinkInstrsPass::run(MachineFunction &MF,
+                                            MachineFunctionAnalysisManager &) {
   if (!shrinkFunction(MF))
     return PreservedAnalyses::all();
   PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();

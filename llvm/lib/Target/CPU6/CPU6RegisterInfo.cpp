@@ -87,12 +87,10 @@ bool CPU6RegisterInfo::requiresRegisterScavenging(
       ->bignumIndexedFrameMayOverflow(MF);
 }
 
-namespace {
-
 // Distance from the frame register to this slot, plus the instruction's own
 // displacement. S is not the frame register while a call has moved it.
-int64_t frameDisp(MachineFunction &MF, int FI, int64_t Extra, int SPAdj,
-                  Register &FrameReg) {
+static int64_t frameDisp(MachineFunction &MF, int FI, int64_t Extra, int SPAdj,
+                         Register &FrameReg) {
   int64_t Offset = MF.getSubtarget()
                        .getFrameLowering()
                        ->getFrameIndexReference(MF, FI, FrameReg)
@@ -107,14 +105,16 @@ int64_t frameDisp(MachineFunction &MF, int FI, int64_t Extra, int SPAdj,
 
 using BnSideKind = CPU6BignumSide;
 
+namespace {
 struct BnSideLoc {
   BnSideKind Kind;
   unsigned Op;
 };
+} // namespace
 
 // Explicit operands are l, k, then the source tail, then the destination
 // tail. An indexed tail is (base, disp); the others are one operand.
-BnSideLoc bnSideLoc(CPU6BignumMode Mode, bool IsSrc) {
+static BnSideLoc bnSideLoc(CPU6BignumMode Mode, bool IsSrc) {
   BnSideKind Src = cpu6BignumSrc(Mode);
   if (IsSrc)
     return {Src, 2};
@@ -124,7 +124,7 @@ BnSideLoc bnSideLoc(CPU6BignumMode Mode, bool IsSrc) {
 // True when some indexed frame operand does not fit in the signed byte.
 // The walk is backwards and deletes this instruction once, so the check
 // covers every frame operand, not only the one PEI asked about.
-bool bnIndexedOverflows(MachineInstr &MI, int SPAdj) {
+static bool bnIndexedOverflows(MachineInstr &MI, int SPAdj) {
   MachineFunction &MF = *MI.getParent()->getParent();
   for (unsigned I = 0, E = MI.getNumOperands(); I + 1 < E; ++I) {
     if (!MI.getOperand(I).isFI())
@@ -138,7 +138,7 @@ bool bnIndexedOverflows(MachineInstr &MI, int SPAdj) {
   return false;
 }
 
-unsigned findFrameIndexOp(MachineInstr &MI) {
+static unsigned findFrameIndexOp(MachineInstr &MI) {
   for (unsigned I = 0, E = MI.getNumOperands(); I != E; ++I)
     if (MI.getOperand(I).isFI())
       return I;
@@ -149,9 +149,9 @@ unsigned findFrameIndexOp(MachineInstr &MI) {
 // it. A free register needs no spill. Otherwise save one the instruction does
 // not itself use, into a far slot, and reload it afterwards. The reload writes
 // Minus and Value, so it is not available while those flags are live.
-Register obtainBnScratch(const CPU6RegisterInfo &This, MachineInstr &MI,
-                         int SPAdj, RegScavenger *RS,
-                         SmallVectorImpl<Register> &Taken) {
+static Register obtainBnScratch(const CPU6RegisterInfo &This, MachineInstr &MI,
+                                int SPAdj, RegScavenger *RS,
+                                SmallVectorImpl<Register> &Taken) {
   MachineFunction &MF = *MI.getParent()->getParent();
   if (!RS)
     reportFatalInternalError("CPU6 bignum indexed operand is out of range and "
@@ -218,6 +218,7 @@ Register obtainBnScratch(const CPU6RegisterInfo &This, MachineInstr &MI,
   return Stolen;
 }
 
+namespace {
 struct BnResolved {
   BnSideKind Kind = BnSideKind::Reg;
   const MachineOperand *Orig = nullptr;
@@ -225,10 +226,12 @@ struct BnResolved {
   int64_t Disp = 0;
   bool Kill = false;
 };
+} // namespace
 
-BnResolved resolveBnSide(const CPU6RegisterInfo &This, MachineInstr &MI,
-                         CPU6BignumMode Mode, bool IsSrc, int SPAdj,
-                         RegScavenger *RS, SmallVectorImpl<Register> &Taken) {
+static BnResolved resolveBnSide(const CPU6RegisterInfo &This, MachineInstr &MI,
+                                CPU6BignumMode Mode, bool IsSrc, int SPAdj,
+                                RegScavenger *RS,
+                                SmallVectorImpl<Register> &Taken) {
   BnSideLoc Loc = bnSideLoc(Mode, IsSrc);
   BnResolved Out;
   Out.Kind = Loc.Kind;
@@ -270,7 +273,7 @@ BnResolved resolveBnSide(const CPU6RegisterInfo &This, MachineInstr &MI,
   return Out;
 }
 
-void addBnSide(MachineInstrBuilder &MIB, const BnResolved &Side) {
+static void addBnSide(MachineInstrBuilder &MIB, const BnResolved &Side) {
   if (Side.Orig) {
     MIB.add(*Side.Orig);
     return;
@@ -286,8 +289,9 @@ void addBnSide(MachineInstrBuilder &MIB, const BnResolved &Side) {
 // Replace an indexed bignum that names a slot past the signed byte. Both
 // frame operands are resolved here: PEI is walking backwards and treats a
 // true return as "this instruction is gone".
-bool rewriteOutOfRangeBignum(const CPU6RegisterInfo &This, MachineInstr &MI,
-                             CPU6BignumMode Mode, int SPAdj, RegScavenger *RS) {
+static bool rewriteOutOfRangeBignum(const CPU6RegisterInfo &This,
+                                    MachineInstr &MI, CPU6BignumMode Mode,
+                                    int SPAdj, RegScavenger *RS) {
   SmallVector<Register, 2> Taken;
   BnResolved Src =
       resolveBnSide(This, MI, Mode, /*IsSrc=*/true, SPAdj, RS, Taken);
@@ -308,8 +312,6 @@ bool rewriteOutOfRangeBignum(const CPU6RegisterInfo &This, MachineInstr &MI,
   MI.eraseFromParent();
   return true;
 }
-
-} // namespace
 
 bool CPU6RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator MI,
                                            int SPAdj, unsigned FIOperandNum,

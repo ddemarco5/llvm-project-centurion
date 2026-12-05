@@ -98,11 +98,11 @@ void CPU6FrameLowering::determineCalleeSaves(MachineFunction &MF,
 
 static bool anyFlagLiveAt(const MachineBasicBlock &MBB,
                           MachineBasicBlock::const_iterator I) {
-  return any_of(std::initializer_list<MCRegister>{CPU6::rF, CPU6::rL, CPU6::rM,
-                                                  CPU6::rV},
-                [&](MCRegister Flag) {
-                  return CPU6InstrInfo::isFlagLiveAt(MBB, I, Flag);
-                });
+  return any_of(
+      std::initializer_list<MCRegister>{CPU6::rF, CPU6::rL, CPU6::rM, CPU6::rV},
+      [&](MCRegister Flag) {
+        return CPU6InstrInfo::isFlagLiveAt(MBB, I, Flag);
+      });
 }
 
 bool CPU6FrameLowering::canUseAsPrologue(const MachineBasicBlock &MBB) const {
@@ -380,8 +380,7 @@ static MachineBasicBlock::iterator untailJump(MachineBasicBlock &MBB,
 
 bool CPU6FrameLowering::restoreCalleeSavedRegisters(
     MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
-    MutableArrayRef<CalleeSavedInfo> CSI,
-    const TargetRegisterInfo *TRI) const {
+    MutableArrayRef<CalleeSavedInfo> CSI, const TargetRegisterInfo *TRI) const {
   if (MI != MBB.end() && MI->getOpcode() == CPU6::TAILJMPr)
     MI = untailJump(MBB, *MI, CSI, *TRI);
   emitSaves(MBB, MI, CSI, /*IsSpill=*/false);

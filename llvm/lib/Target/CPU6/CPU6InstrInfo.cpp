@@ -216,10 +216,11 @@ void CPU6InstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
   addSlotAccess(MIB, FrameIndex, MachineMemOperand::MOLoad, Flags);
 }
 
-MachineInstr *CPU6InstrInfo::foldMemoryOperandImpl(
-    MachineFunction &MF, MachineInstr &MI, ArrayRef<unsigned> Ops,
-    int FrameIndex, MachineInstr *&CopyMI, LiveIntervals *LIS,
-    VirtRegMap *VRM) const {
+MachineInstr *
+CPU6InstrInfo::foldMemoryOperandImpl(MachineFunction &MF, MachineInstr &MI,
+                                     ArrayRef<unsigned> Ops, int FrameIndex,
+                                     MachineInstr *&CopyMI, LiveIntervals *LIS,
+                                     VirtRegMap *VRM) const {
   // CenREE (memfold-ops.s): the memory forms compute what the register forms
   // do, with the same count field: INR, DCR and SRR by n + 1, CLR writes n,
   // IVR inverts; rmw-mem.s adds SLR by n + 1. CLR reads nothing; the others
@@ -245,8 +246,7 @@ MachineInstr *CPU6InstrInfo::foldMemoryOperandImpl(
             .add(MI.getOperand(2));
     for (MachineOperand &MO : MIB->implicit_operands())
       if (MO.isReg() && MO.isDef()) {
-        const MachineOperand *Old = MI.findRegisterDefOperand(MO.getReg(),
-                                                              &RI);
+        const MachineOperand *Old = MI.findRegisterDefOperand(MO.getReg(), &RI);
         MO.setIsDead(!Old || Old->isDead());
       }
     return MIB;
@@ -294,7 +294,9 @@ MachineInstr *CPU6InstrInfo::foldMemoryOperandImpl(
   // tied to it and so is the same register: the spiller passes only the
   // result (a tied use is left out), and folding it folds both. A source
   // folded without the result would leave the result in a register.
-  auto Foldable = [&](unsigned Op) { return Op == 0 || (ReadsSlot && Op == 1); };
+  auto Foldable = [&](unsigned Op) {
+    return Op == 0 || (ReadsSlot && Op == 1);
+  };
   if (!all_of(Ops, Foldable) || !is_contained(Ops, 0u))
     return nullptr;
   // The flags then come from the slot's value instead of a register's, which

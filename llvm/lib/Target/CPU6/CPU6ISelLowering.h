@@ -105,8 +105,8 @@ public:
   // signed byte for a byte and any word otherwise (addr, waddr). No
   // register plus register and no scaled index. LSR and CodeGenPrepare's
   // address sinking ask this through BasicTTIImpl.
-  bool isLegalAddressingMode(const DataLayout &DL, const AddrMode &AM,
-                             Type *Ty, unsigned AddrSpace,
+  bool isLegalAddressingMode(const DataLayout &DL, const AddrMode &AM, Type *Ty,
+                             unsigned AddrSpace,
                              Instruction *I = nullptr) const override;
 
   // Post-increment and pre-decrement only, and only by the access size.
@@ -167,9 +167,6 @@ private:
   SDValue combineBignumSetCC(SDNode *N, SelectionDAG &DAG) const;
   // add/sub x, (select_cc 1, 0): a carry or borrow added to a word.
   SDValue combineCarryStep(SDNode *N, SelectionDAG &DAG) const;
-  // Folds a shift by zero, and one by the whole width or more. Any other
-  // constant is left for the SLR/SRR patterns, and a variable count for the
-  // one-bit loop in EmitOneBitLoop.
 
   // N-word variable shift. The same inserter serves every width.
   MachineBasicBlock *EmitWideShift(MachineInstr &MI,

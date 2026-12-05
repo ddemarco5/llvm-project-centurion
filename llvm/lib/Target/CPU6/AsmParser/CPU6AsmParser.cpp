@@ -475,8 +475,7 @@ ParseStatus CPU6AsmParser::parsePCOffset(OperandVector &Operands) {
   // '(', the outer '(', PC, ')' and ','.
   for (unsigned I = 0, N = 4 + Outer; I != N; ++I)
     getLexer().Lex();
-  Operands.push_back(
-      CPU6Operand::createToken(Outer ? "((PC)" : "(PC)", Start));
+  Operands.push_back(CPU6Operand::createToken(Outer ? "((PC)" : "(PC)", Start));
 
   if (ParseStatus R = parseInner(Operands); !R.isSuccess())
     return R;
