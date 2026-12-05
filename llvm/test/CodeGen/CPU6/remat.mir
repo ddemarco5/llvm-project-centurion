@@ -1,7 +1,7 @@
 # XFRimm is rematerializable when Minus and Value are dead. The constant is
 # live across an ADD that already needs both allocatable registers, so keeping
 # it would spill. A dead flag def is rematerialized at the use. A live flag
-# def is spilled and reloaded with XFR (S).
+# def is spilled, and the ADD reads the slot itself (ADDidx, the spill fold).
 #
 # ADD ties its result to the second source. The constant is the first source,
 # which the spiller is allowed to rematerialize.
@@ -20,7 +20,7 @@
 # CHECK-LABEL: name: live
 # CHECK: XFRimm 4660, implicit-def $rm, implicit-def $rv
 # CHECK: STRidx {{.*}} :: (store (s16) into %stack.0
-# CHECK: XFRidx {{.*}} :: (load (s16) from %stack.0
+# CHECK: ADDidx %stack.0, 0, {{.*}} :: (load (s16) from %stack.0
 # CHECK-NOT: XFRimm
 # CHECK: RSR
 

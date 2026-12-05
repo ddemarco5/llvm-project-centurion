@@ -1,0 +1,5648 @@
+# Word ALU with a memory source (OPTIMIZATION_PLAN O5.1): 0x50-0x54 in
+# mode 1 (dst = mem[abs] op src) and mode 3 (dst = mem[base+disp] op
+# dst), each next to the register form OP Y,B with the memory word in
+# Y (SUB computes Y - B). f_ is the flags after (Fault*8 + Link*4 +
+# Minus*2 + Value), r_ the result. tstart..tend times a load plus the
+# register op against each memory form (window.__log).
+#   image.py alu-mem.s -o build/cenree/alu-mem
+# CENREE-EXPECT: f_ADD0r=0000
+# CENREE-EXPECT: r_ADD0r=2224
+# CENREE-EXPECT: f_ADD0a=0000
+# CENREE-EXPECT: r_ADD0a=2224
+# CENREE-EXPECT: f_ADD0x=0000
+# CENREE-EXPECT: r_ADD0x=2224
+# CENREE-EXPECT: f_ADD1r=000d
+# CENREE-EXPECT: r_ADD1r=0000
+# CENREE-EXPECT: f_ADD1a=000d
+# CENREE-EXPECT: r_ADD1a=0000
+# CENREE-EXPECT: f_ADD1x=000d
+# CENREE-EXPECT: r_ADD1x=0000
+# CENREE-EXPECT: f_ADD2r=000a
+# CENREE-EXPECT: r_ADD2r=8000
+# CENREE-EXPECT: f_ADD2a=000a
+# CENREE-EXPECT: r_ADD2a=8000
+# CENREE-EXPECT: f_ADD2x=000a
+# CENREE-EXPECT: r_ADD2x=8000
+# CENREE-EXPECT: f_ADD3r=0000
+# CENREE-EXPECT: r_ADD3r=000a
+# CENREE-EXPECT: f_ADD3a=0000
+# CENREE-EXPECT: r_ADD3a=000a
+# CENREE-EXPECT: f_ADD3x=0000
+# CENREE-EXPECT: r_ADD3x=000a
+# CENREE-EXPECT: f_ADD4r=0002
+# CENREE-EXPECT: r_ADD4r=8001
+# CENREE-EXPECT: f_ADD4a=0002
+# CENREE-EXPECT: r_ADD4a=8001
+# CENREE-EXPECT: f_ADD4x=0002
+# CENREE-EXPECT: r_ADD4x=8001
+# CENREE-EXPECT: f_SUB0r=0002
+# CENREE-EXPECT: r_SUB0r=fdbc
+# CENREE-EXPECT: f_SUB0a=0002
+# CENREE-EXPECT: r_SUB0a=fdbc
+# CENREE-EXPECT: f_SUB0x=0002
+# CENREE-EXPECT: r_SUB0x=fdbc
+# CENREE-EXPECT: f_SUB1r=0005
+# CENREE-EXPECT: r_SUB1r=0000
+# CENREE-EXPECT: f_SUB1a=0005
+# CENREE-EXPECT: r_SUB1a=0000
+# CENREE-EXPECT: f_SUB1x=0005
+# CENREE-EXPECT: r_SUB1x=0000
+# CENREE-EXPECT: f_SUB2r=0002
+# CENREE-EXPECT: r_SUB2r=8002
+# CENREE-EXPECT: f_SUB2a=0002
+# CENREE-EXPECT: r_SUB2a=8002
+# CENREE-EXPECT: f_SUB2x=0002
+# CENREE-EXPECT: r_SUB2x=8002
+# CENREE-EXPECT: f_SUB3r=0005
+# CENREE-EXPECT: r_SUB3r=0000
+# CENREE-EXPECT: f_SUB3a=0005
+# CENREE-EXPECT: r_SUB3a=0000
+# CENREE-EXPECT: f_SUB3x=0005
+# CENREE-EXPECT: r_SUB3x=0000
+# CENREE-EXPECT: f_SUB4r=000c
+# CENREE-EXPECT: r_SUB4r=7fff
+# CENREE-EXPECT: f_SUB4a=000c
+# CENREE-EXPECT: r_SUB4a=7fff
+# CENREE-EXPECT: f_SUB4x=000c
+# CENREE-EXPECT: r_SUB4x=7fff
+# CENREE-EXPECT: f_AND0r=0000
+# CENREE-EXPECT: r_AND0r=0230
+# CENREE-EXPECT: f_AND0a=0000
+# CENREE-EXPECT: r_AND0a=0230
+# CENREE-EXPECT: f_AND0x=0000
+# CENREE-EXPECT: r_AND0x=0230
+# CENREE-EXPECT: f_AND1r=000e
+# CENREE-EXPECT: r_AND1r=8000
+# CENREE-EXPECT: f_AND1a=000e
+# CENREE-EXPECT: r_AND1a=8000
+# CENREE-EXPECT: f_AND1x=000e
+# CENREE-EXPECT: r_AND1x=8000
+# CENREE-EXPECT: f_AND2r=0000
+# CENREE-EXPECT: r_AND2r=0001
+# CENREE-EXPECT: f_AND2a=0000
+# CENREE-EXPECT: r_AND2a=0001
+# CENREE-EXPECT: f_AND2x=0000
+# CENREE-EXPECT: r_AND2x=0001
+# CENREE-EXPECT: f_AND3r=000c
+# CENREE-EXPECT: r_AND3r=0005
+# CENREE-EXPECT: f_AND3a=000c
+# CENREE-EXPECT: r_AND3a=0005
+# CENREE-EXPECT: f_AND3x=000c
+# CENREE-EXPECT: r_AND3x=0005
+# CENREE-EXPECT: f_AND4r=0001
+# CENREE-EXPECT: r_AND4r=0000
+# CENREE-EXPECT: f_AND4a=0001
+# CENREE-EXPECT: r_AND4a=0000
+# CENREE-EXPECT: f_AND4x=0001
+# CENREE-EXPECT: r_AND4x=0000
+# CENREE-EXPECT: f_ORI0r=000c
+# CENREE-EXPECT: r_ORI0r=1ff4
+# CENREE-EXPECT: f_ORI0a=000c
+# CENREE-EXPECT: r_ORI0a=1ff4
+# CENREE-EXPECT: f_ORI0x=000c
+# CENREE-EXPECT: r_ORI0x=1ff4
+# CENREE-EXPECT: f_ORI1r=0002
+# CENREE-EXPECT: r_ORI1r=8000
+# CENREE-EXPECT: f_ORI1a=0002
+# CENREE-EXPECT: r_ORI1a=8000
+# CENREE-EXPECT: f_ORI1x=0002
+# CENREE-EXPECT: r_ORI1x=8000
+# CENREE-EXPECT: f_ORI2r=000c
+# CENREE-EXPECT: r_ORI2r=7fff
+# CENREE-EXPECT: f_ORI2a=000c
+# CENREE-EXPECT: r_ORI2a=7fff
+# CENREE-EXPECT: f_ORI2x=000c
+# CENREE-EXPECT: r_ORI2x=7fff
+# CENREE-EXPECT: f_ORI3r=0000
+# CENREE-EXPECT: r_ORI3r=0005
+# CENREE-EXPECT: f_ORI3a=0000
+# CENREE-EXPECT: r_ORI3a=0005
+# CENREE-EXPECT: f_ORI3x=0000
+# CENREE-EXPECT: r_ORI3x=0005
+# CENREE-EXPECT: f_ORI4r=000e
+# CENREE-EXPECT: r_ORI4r=8001
+# CENREE-EXPECT: f_ORI4a=000e
+# CENREE-EXPECT: r_ORI4a=8001
+# CENREE-EXPECT: f_ORI4x=000e
+# CENREE-EXPECT: r_ORI4x=8001
+# CENREE-EXPECT: f_ORE0r=0000
+# CENREE-EXPECT: r_ORE0r=1dc4
+# CENREE-EXPECT: f_ORE0a=0000
+# CENREE-EXPECT: r_ORE0a=1dc4
+# CENREE-EXPECT: f_ORE0x=0000
+# CENREE-EXPECT: r_ORE0x=1dc4
+# CENREE-EXPECT: f_ORE1r=000d
+# CENREE-EXPECT: r_ORE1r=0000
+# CENREE-EXPECT: f_ORE1a=000d
+# CENREE-EXPECT: r_ORE1a=0000
+# CENREE-EXPECT: f_ORE1x=000d
+# CENREE-EXPECT: r_ORE1x=0000
+# CENREE-EXPECT: f_ORE2r=0000
+# CENREE-EXPECT: r_ORE2r=7ffe
+# CENREE-EXPECT: f_ORE2a=0000
+# CENREE-EXPECT: r_ORE2a=7ffe
+# CENREE-EXPECT: f_ORE2x=0000
+# CENREE-EXPECT: r_ORE2x=7ffe
+# CENREE-EXPECT: f_ORE3r=000d
+# CENREE-EXPECT: r_ORE3r=0000
+# CENREE-EXPECT: f_ORE3a=000d
+# CENREE-EXPECT: r_ORE3a=0000
+# CENREE-EXPECT: f_ORE3x=000d
+# CENREE-EXPECT: r_ORE3x=0000
+# CENREE-EXPECT: f_ORE4r=0002
+# CENREE-EXPECT: r_ORE4r=8001
+# CENREE-EXPECT: f_ORE4a=0002
+# CENREE-EXPECT: r_ORE4a=8001
+# CENREE-EXPECT: f_ORE4x=0002
+# CENREE-EXPECT: r_ORE4x=8001
+	.text
+	.globl	main
+main:
+	STK	X,1
+# ADD: reg 0x1234, mem 0x0ff0
+	XFR	C,4080
+	STR	C,(cell)
+	XFR	Y,4080
+	XFR	B,4660
+	CLR	Z,0
+	ADD	Y,B
+	BF	t0_0_8
+	BL	t0_1_4
+	BM	t0_2_2
+	BZ	t0_3_1
+	CLR	C,0
+	JMP	(d0)
+t0_3_1:
+	CLR	C,1
+	JMP	(d0)
+t0_2_2:
+	BZ	t0_3_3
+	CLR	C,2
+	JMP	(d0)
+t0_3_3:
+	CLR	C,3
+	JMP	(d0)
+t0_1_4:
+	BM	t0_2_6
+	BZ	t0_3_5
+	CLR	C,4
+	JMP	(d0)
+t0_3_5:
+	CLR	C,5
+	JMP	(d0)
+t0_2_6:
+	BZ	t0_3_7
+	CLR	C,6
+	JMP	(d0)
+t0_3_7:
+	CLR	C,7
+	JMP	(d0)
+t0_0_8:
+	BL	t0_1_12
+	BM	t0_2_10
+	BZ	t0_3_9
+	CLR	C,8
+	JMP	(d0)
+t0_3_9:
+	CLR	C,9
+	JMP	(d0)
+t0_2_10:
+	BZ	t0_3_11
+	CLR	C,10
+	JMP	(d0)
+t0_3_11:
+	CLR	C,11
+	JMP	(d0)
+t0_1_12:
+	BM	t0_2_14
+	BZ	t0_3_13
+	CLR	C,12
+	JMP	(d0)
+t0_3_13:
+	CLR	C,13
+	JMP	(d0)
+t0_2_14:
+	BZ	t0_3_15
+	CLR	C,14
+	JMP	(d0)
+t0_3_15:
+	CLR	C,15
+	JMP	(d0)
+d0:
+	STR	C,(f_ADD0r)
+	STR	B,(r_ADD0r)
+	XFR	B,4660
+	XFR	A,-1
+	CLR	Z,0
+	ADD	(cell),B,A
+	BF	t1_0_8
+	BL	t1_1_4
+	BM	t1_2_2
+	BZ	t1_3_1
+	CLR	C,0
+	JMP	(d1)
+t1_3_1:
+	CLR	C,1
+	JMP	(d1)
+t1_2_2:
+	BZ	t1_3_3
+	CLR	C,2
+	JMP	(d1)
+t1_3_3:
+	CLR	C,3
+	JMP	(d1)
+t1_1_4:
+	BM	t1_2_6
+	BZ	t1_3_5
+	CLR	C,4
+	JMP	(d1)
+t1_3_5:
+	CLR	C,5
+	JMP	(d1)
+t1_2_6:
+	BZ	t1_3_7
+	CLR	C,6
+	JMP	(d1)
+t1_3_7:
+	CLR	C,7
+	JMP	(d1)
+t1_0_8:
+	BL	t1_1_12
+	BM	t1_2_10
+	BZ	t1_3_9
+	CLR	C,8
+	JMP	(d1)
+t1_3_9:
+	CLR	C,9
+	JMP	(d1)
+t1_2_10:
+	BZ	t1_3_11
+	CLR	C,10
+	JMP	(d1)
+t1_3_11:
+	CLR	C,11
+	JMP	(d1)
+t1_1_12:
+	BM	t1_2_14
+	BZ	t1_3_13
+	CLR	C,12
+	JMP	(d1)
+t1_3_13:
+	CLR	C,13
+	JMP	(d1)
+t1_2_14:
+	BZ	t1_3_15
+	CLR	C,14
+	JMP	(d1)
+t1_3_15:
+	CLR	C,15
+	JMP	(d1)
+d1:
+	STR	C,(f_ADD0a)
+	STR	A,(r_ADD0a)
+	XFR	X,cell-4
+	XFR	A,4660
+	CLR	Z,0
+	ADD	(X),A,4
+	BF	t2_0_8
+	BL	t2_1_4
+	BM	t2_2_2
+	BZ	t2_3_1
+	CLR	C,0
+	JMP	(d2)
+t2_3_1:
+	CLR	C,1
+	JMP	(d2)
+t2_2_2:
+	BZ	t2_3_3
+	CLR	C,2
+	JMP	(d2)
+t2_3_3:
+	CLR	C,3
+	JMP	(d2)
+t2_1_4:
+	BM	t2_2_6
+	BZ	t2_3_5
+	CLR	C,4
+	JMP	(d2)
+t2_3_5:
+	CLR	C,5
+	JMP	(d2)
+t2_2_6:
+	BZ	t2_3_7
+	CLR	C,6
+	JMP	(d2)
+t2_3_7:
+	CLR	C,7
+	JMP	(d2)
+t2_0_8:
+	BL	t2_1_12
+	BM	t2_2_10
+	BZ	t2_3_9
+	CLR	C,8
+	JMP	(d2)
+t2_3_9:
+	CLR	C,9
+	JMP	(d2)
+t2_2_10:
+	BZ	t2_3_11
+	CLR	C,10
+	JMP	(d2)
+t2_3_11:
+	CLR	C,11
+	JMP	(d2)
+t2_1_12:
+	BM	t2_2_14
+	BZ	t2_3_13
+	CLR	C,12
+	JMP	(d2)
+t2_3_13:
+	CLR	C,13
+	JMP	(d2)
+t2_2_14:
+	BZ	t2_3_15
+	CLR	C,14
+	JMP	(d2)
+t2_3_15:
+	CLR	C,15
+	JMP	(d2)
+d2:
+	STR	C,(f_ADD0x)
+	STR	A,(r_ADD0x)
+# ADD: reg 0x8000, mem 0x8000
+	XFR	C,32768
+	STR	C,(cell)
+	XFR	Y,32768
+	XFR	B,32768
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	ADD	Y,B
+	BF	t3_0_8
+	BL	t3_1_4
+	BM	t3_2_2
+	BZ	t3_3_1
+	CLR	C,0
+	JMP	(d3)
+t3_3_1:
+	CLR	C,1
+	JMP	(d3)
+t3_2_2:
+	BZ	t3_3_3
+	CLR	C,2
+	JMP	(d3)
+t3_3_3:
+	CLR	C,3
+	JMP	(d3)
+t3_1_4:
+	BM	t3_2_6
+	BZ	t3_3_5
+	CLR	C,4
+	JMP	(d3)
+t3_3_5:
+	CLR	C,5
+	JMP	(d3)
+t3_2_6:
+	BZ	t3_3_7
+	CLR	C,6
+	JMP	(d3)
+t3_3_7:
+	CLR	C,7
+	JMP	(d3)
+t3_0_8:
+	BL	t3_1_12
+	BM	t3_2_10
+	BZ	t3_3_9
+	CLR	C,8
+	JMP	(d3)
+t3_3_9:
+	CLR	C,9
+	JMP	(d3)
+t3_2_10:
+	BZ	t3_3_11
+	CLR	C,10
+	JMP	(d3)
+t3_3_11:
+	CLR	C,11
+	JMP	(d3)
+t3_1_12:
+	BM	t3_2_14
+	BZ	t3_3_13
+	CLR	C,12
+	JMP	(d3)
+t3_3_13:
+	CLR	C,13
+	JMP	(d3)
+t3_2_14:
+	BZ	t3_3_15
+	CLR	C,14
+	JMP	(d3)
+t3_3_15:
+	CLR	C,15
+	JMP	(d3)
+d3:
+	STR	C,(f_ADD1r)
+	STR	B,(r_ADD1r)
+	XFR	B,32768
+	XFR	A,-1
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	ADD	(cell),B,A
+	BF	t4_0_8
+	BL	t4_1_4
+	BM	t4_2_2
+	BZ	t4_3_1
+	CLR	C,0
+	JMP	(d4)
+t4_3_1:
+	CLR	C,1
+	JMP	(d4)
+t4_2_2:
+	BZ	t4_3_3
+	CLR	C,2
+	JMP	(d4)
+t4_3_3:
+	CLR	C,3
+	JMP	(d4)
+t4_1_4:
+	BM	t4_2_6
+	BZ	t4_3_5
+	CLR	C,4
+	JMP	(d4)
+t4_3_5:
+	CLR	C,5
+	JMP	(d4)
+t4_2_6:
+	BZ	t4_3_7
+	CLR	C,6
+	JMP	(d4)
+t4_3_7:
+	CLR	C,7
+	JMP	(d4)
+t4_0_8:
+	BL	t4_1_12
+	BM	t4_2_10
+	BZ	t4_3_9
+	CLR	C,8
+	JMP	(d4)
+t4_3_9:
+	CLR	C,9
+	JMP	(d4)
+t4_2_10:
+	BZ	t4_3_11
+	CLR	C,10
+	JMP	(d4)
+t4_3_11:
+	CLR	C,11
+	JMP	(d4)
+t4_1_12:
+	BM	t4_2_14
+	BZ	t4_3_13
+	CLR	C,12
+	JMP	(d4)
+t4_3_13:
+	CLR	C,13
+	JMP	(d4)
+t4_2_14:
+	BZ	t4_3_15
+	CLR	C,14
+	JMP	(d4)
+t4_3_15:
+	CLR	C,15
+	JMP	(d4)
+d4:
+	STR	C,(f_ADD1a)
+	STR	A,(r_ADD1a)
+	XFR	X,cell-4
+	XFR	A,32768
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	ADD	(X),A,4
+	BF	t5_0_8
+	BL	t5_1_4
+	BM	t5_2_2
+	BZ	t5_3_1
+	CLR	C,0
+	JMP	(d5)
+t5_3_1:
+	CLR	C,1
+	JMP	(d5)
+t5_2_2:
+	BZ	t5_3_3
+	CLR	C,2
+	JMP	(d5)
+t5_3_3:
+	CLR	C,3
+	JMP	(d5)
+t5_1_4:
+	BM	t5_2_6
+	BZ	t5_3_5
+	CLR	C,4
+	JMP	(d5)
+t5_3_5:
+	CLR	C,5
+	JMP	(d5)
+t5_2_6:
+	BZ	t5_3_7
+	CLR	C,6
+	JMP	(d5)
+t5_3_7:
+	CLR	C,7
+	JMP	(d5)
+t5_0_8:
+	BL	t5_1_12
+	BM	t5_2_10
+	BZ	t5_3_9
+	CLR	C,8
+	JMP	(d5)
+t5_3_9:
+	CLR	C,9
+	JMP	(d5)
+t5_2_10:
+	BZ	t5_3_11
+	CLR	C,10
+	JMP	(d5)
+t5_3_11:
+	CLR	C,11
+	JMP	(d5)
+t5_1_12:
+	BM	t5_2_14
+	BZ	t5_3_13
+	CLR	C,12
+	JMP	(d5)
+t5_3_13:
+	CLR	C,13
+	JMP	(d5)
+t5_2_14:
+	BZ	t5_3_15
+	CLR	C,14
+	JMP	(d5)
+t5_3_15:
+	CLR	C,15
+	JMP	(d5)
+d5:
+	STR	C,(f_ADD1x)
+	STR	A,(r_ADD1x)
+# ADD: reg 0x7fff, mem 0x0001
+	XFR	C,1
+	STR	C,(cell)
+	XFR	Y,1
+	XFR	B,32767
+	CLR	Z,0
+	ADD	Y,B
+	BF	t6_0_8
+	BL	t6_1_4
+	BM	t6_2_2
+	BZ	t6_3_1
+	CLR	C,0
+	JMP	(d6)
+t6_3_1:
+	CLR	C,1
+	JMP	(d6)
+t6_2_2:
+	BZ	t6_3_3
+	CLR	C,2
+	JMP	(d6)
+t6_3_3:
+	CLR	C,3
+	JMP	(d6)
+t6_1_4:
+	BM	t6_2_6
+	BZ	t6_3_5
+	CLR	C,4
+	JMP	(d6)
+t6_3_5:
+	CLR	C,5
+	JMP	(d6)
+t6_2_6:
+	BZ	t6_3_7
+	CLR	C,6
+	JMP	(d6)
+t6_3_7:
+	CLR	C,7
+	JMP	(d6)
+t6_0_8:
+	BL	t6_1_12
+	BM	t6_2_10
+	BZ	t6_3_9
+	CLR	C,8
+	JMP	(d6)
+t6_3_9:
+	CLR	C,9
+	JMP	(d6)
+t6_2_10:
+	BZ	t6_3_11
+	CLR	C,10
+	JMP	(d6)
+t6_3_11:
+	CLR	C,11
+	JMP	(d6)
+t6_1_12:
+	BM	t6_2_14
+	BZ	t6_3_13
+	CLR	C,12
+	JMP	(d6)
+t6_3_13:
+	CLR	C,13
+	JMP	(d6)
+t6_2_14:
+	BZ	t6_3_15
+	CLR	C,14
+	JMP	(d6)
+t6_3_15:
+	CLR	C,15
+	JMP	(d6)
+d6:
+	STR	C,(f_ADD2r)
+	STR	B,(r_ADD2r)
+	XFR	B,32767
+	XFR	A,-1
+	CLR	Z,0
+	ADD	(cell),B,A
+	BF	t7_0_8
+	BL	t7_1_4
+	BM	t7_2_2
+	BZ	t7_3_1
+	CLR	C,0
+	JMP	(d7)
+t7_3_1:
+	CLR	C,1
+	JMP	(d7)
+t7_2_2:
+	BZ	t7_3_3
+	CLR	C,2
+	JMP	(d7)
+t7_3_3:
+	CLR	C,3
+	JMP	(d7)
+t7_1_4:
+	BM	t7_2_6
+	BZ	t7_3_5
+	CLR	C,4
+	JMP	(d7)
+t7_3_5:
+	CLR	C,5
+	JMP	(d7)
+t7_2_6:
+	BZ	t7_3_7
+	CLR	C,6
+	JMP	(d7)
+t7_3_7:
+	CLR	C,7
+	JMP	(d7)
+t7_0_8:
+	BL	t7_1_12
+	BM	t7_2_10
+	BZ	t7_3_9
+	CLR	C,8
+	JMP	(d7)
+t7_3_9:
+	CLR	C,9
+	JMP	(d7)
+t7_2_10:
+	BZ	t7_3_11
+	CLR	C,10
+	JMP	(d7)
+t7_3_11:
+	CLR	C,11
+	JMP	(d7)
+t7_1_12:
+	BM	t7_2_14
+	BZ	t7_3_13
+	CLR	C,12
+	JMP	(d7)
+t7_3_13:
+	CLR	C,13
+	JMP	(d7)
+t7_2_14:
+	BZ	t7_3_15
+	CLR	C,14
+	JMP	(d7)
+t7_3_15:
+	CLR	C,15
+	JMP	(d7)
+d7:
+	STR	C,(f_ADD2a)
+	STR	A,(r_ADD2a)
+	XFR	X,cell-4
+	XFR	A,32767
+	CLR	Z,0
+	ADD	(X),A,4
+	BF	t8_0_8
+	BL	t8_1_4
+	BM	t8_2_2
+	BZ	t8_3_1
+	CLR	C,0
+	JMP	(d8)
+t8_3_1:
+	CLR	C,1
+	JMP	(d8)
+t8_2_2:
+	BZ	t8_3_3
+	CLR	C,2
+	JMP	(d8)
+t8_3_3:
+	CLR	C,3
+	JMP	(d8)
+t8_1_4:
+	BM	t8_2_6
+	BZ	t8_3_5
+	CLR	C,4
+	JMP	(d8)
+t8_3_5:
+	CLR	C,5
+	JMP	(d8)
+t8_2_6:
+	BZ	t8_3_7
+	CLR	C,6
+	JMP	(d8)
+t8_3_7:
+	CLR	C,7
+	JMP	(d8)
+t8_0_8:
+	BL	t8_1_12
+	BM	t8_2_10
+	BZ	t8_3_9
+	CLR	C,8
+	JMP	(d8)
+t8_3_9:
+	CLR	C,9
+	JMP	(d8)
+t8_2_10:
+	BZ	t8_3_11
+	CLR	C,10
+	JMP	(d8)
+t8_3_11:
+	CLR	C,11
+	JMP	(d8)
+t8_1_12:
+	BM	t8_2_14
+	BZ	t8_3_13
+	CLR	C,12
+	JMP	(d8)
+t8_3_13:
+	CLR	C,13
+	JMP	(d8)
+t8_2_14:
+	BZ	t8_3_15
+	CLR	C,14
+	JMP	(d8)
+t8_3_15:
+	CLR	C,15
+	JMP	(d8)
+d8:
+	STR	C,(f_ADD2x)
+	STR	A,(r_ADD2x)
+# ADD: reg 0x0005, mem 0x0005
+	XFR	C,5
+	STR	C,(cell)
+	XFR	Y,5
+	XFR	B,5
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	ADD	Y,B
+	BF	t9_0_8
+	BL	t9_1_4
+	BM	t9_2_2
+	BZ	t9_3_1
+	CLR	C,0
+	JMP	(d9)
+t9_3_1:
+	CLR	C,1
+	JMP	(d9)
+t9_2_2:
+	BZ	t9_3_3
+	CLR	C,2
+	JMP	(d9)
+t9_3_3:
+	CLR	C,3
+	JMP	(d9)
+t9_1_4:
+	BM	t9_2_6
+	BZ	t9_3_5
+	CLR	C,4
+	JMP	(d9)
+t9_3_5:
+	CLR	C,5
+	JMP	(d9)
+t9_2_6:
+	BZ	t9_3_7
+	CLR	C,6
+	JMP	(d9)
+t9_3_7:
+	CLR	C,7
+	JMP	(d9)
+t9_0_8:
+	BL	t9_1_12
+	BM	t9_2_10
+	BZ	t9_3_9
+	CLR	C,8
+	JMP	(d9)
+t9_3_9:
+	CLR	C,9
+	JMP	(d9)
+t9_2_10:
+	BZ	t9_3_11
+	CLR	C,10
+	JMP	(d9)
+t9_3_11:
+	CLR	C,11
+	JMP	(d9)
+t9_1_12:
+	BM	t9_2_14
+	BZ	t9_3_13
+	CLR	C,12
+	JMP	(d9)
+t9_3_13:
+	CLR	C,13
+	JMP	(d9)
+t9_2_14:
+	BZ	t9_3_15
+	CLR	C,14
+	JMP	(d9)
+t9_3_15:
+	CLR	C,15
+	JMP	(d9)
+d9:
+	STR	C,(f_ADD3r)
+	STR	B,(r_ADD3r)
+	XFR	B,5
+	XFR	A,-1
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	ADD	(cell),B,A
+	BF	t10_0_8
+	BL	t10_1_4
+	BM	t10_2_2
+	BZ	t10_3_1
+	CLR	C,0
+	JMP	(d10)
+t10_3_1:
+	CLR	C,1
+	JMP	(d10)
+t10_2_2:
+	BZ	t10_3_3
+	CLR	C,2
+	JMP	(d10)
+t10_3_3:
+	CLR	C,3
+	JMP	(d10)
+t10_1_4:
+	BM	t10_2_6
+	BZ	t10_3_5
+	CLR	C,4
+	JMP	(d10)
+t10_3_5:
+	CLR	C,5
+	JMP	(d10)
+t10_2_6:
+	BZ	t10_3_7
+	CLR	C,6
+	JMP	(d10)
+t10_3_7:
+	CLR	C,7
+	JMP	(d10)
+t10_0_8:
+	BL	t10_1_12
+	BM	t10_2_10
+	BZ	t10_3_9
+	CLR	C,8
+	JMP	(d10)
+t10_3_9:
+	CLR	C,9
+	JMP	(d10)
+t10_2_10:
+	BZ	t10_3_11
+	CLR	C,10
+	JMP	(d10)
+t10_3_11:
+	CLR	C,11
+	JMP	(d10)
+t10_1_12:
+	BM	t10_2_14
+	BZ	t10_3_13
+	CLR	C,12
+	JMP	(d10)
+t10_3_13:
+	CLR	C,13
+	JMP	(d10)
+t10_2_14:
+	BZ	t10_3_15
+	CLR	C,14
+	JMP	(d10)
+t10_3_15:
+	CLR	C,15
+	JMP	(d10)
+d10:
+	STR	C,(f_ADD3a)
+	STR	A,(r_ADD3a)
+	XFR	X,cell-4
+	XFR	A,5
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	ADD	(X),A,4
+	BF	t11_0_8
+	BL	t11_1_4
+	BM	t11_2_2
+	BZ	t11_3_1
+	CLR	C,0
+	JMP	(d11)
+t11_3_1:
+	CLR	C,1
+	JMP	(d11)
+t11_2_2:
+	BZ	t11_3_3
+	CLR	C,2
+	JMP	(d11)
+t11_3_3:
+	CLR	C,3
+	JMP	(d11)
+t11_1_4:
+	BM	t11_2_6
+	BZ	t11_3_5
+	CLR	C,4
+	JMP	(d11)
+t11_3_5:
+	CLR	C,5
+	JMP	(d11)
+t11_2_6:
+	BZ	t11_3_7
+	CLR	C,6
+	JMP	(d11)
+t11_3_7:
+	CLR	C,7
+	JMP	(d11)
+t11_0_8:
+	BL	t11_1_12
+	BM	t11_2_10
+	BZ	t11_3_9
+	CLR	C,8
+	JMP	(d11)
+t11_3_9:
+	CLR	C,9
+	JMP	(d11)
+t11_2_10:
+	BZ	t11_3_11
+	CLR	C,10
+	JMP	(d11)
+t11_3_11:
+	CLR	C,11
+	JMP	(d11)
+t11_1_12:
+	BM	t11_2_14
+	BZ	t11_3_13
+	CLR	C,12
+	JMP	(d11)
+t11_3_13:
+	CLR	C,13
+	JMP	(d11)
+t11_2_14:
+	BZ	t11_3_15
+	CLR	C,14
+	JMP	(d11)
+t11_3_15:
+	CLR	C,15
+	JMP	(d11)
+d11:
+	STR	C,(f_ADD3x)
+	STR	A,(r_ADD3x)
+# ADD: reg 0x0001, mem 0x8000
+	XFR	C,32768
+	STR	C,(cell)
+	XFR	Y,32768
+	XFR	B,1
+	CLR	Z,0
+	ADD	Y,B
+	BF	t12_0_8
+	BL	t12_1_4
+	BM	t12_2_2
+	BZ	t12_3_1
+	CLR	C,0
+	JMP	(d12)
+t12_3_1:
+	CLR	C,1
+	JMP	(d12)
+t12_2_2:
+	BZ	t12_3_3
+	CLR	C,2
+	JMP	(d12)
+t12_3_3:
+	CLR	C,3
+	JMP	(d12)
+t12_1_4:
+	BM	t12_2_6
+	BZ	t12_3_5
+	CLR	C,4
+	JMP	(d12)
+t12_3_5:
+	CLR	C,5
+	JMP	(d12)
+t12_2_6:
+	BZ	t12_3_7
+	CLR	C,6
+	JMP	(d12)
+t12_3_7:
+	CLR	C,7
+	JMP	(d12)
+t12_0_8:
+	BL	t12_1_12
+	BM	t12_2_10
+	BZ	t12_3_9
+	CLR	C,8
+	JMP	(d12)
+t12_3_9:
+	CLR	C,9
+	JMP	(d12)
+t12_2_10:
+	BZ	t12_3_11
+	CLR	C,10
+	JMP	(d12)
+t12_3_11:
+	CLR	C,11
+	JMP	(d12)
+t12_1_12:
+	BM	t12_2_14
+	BZ	t12_3_13
+	CLR	C,12
+	JMP	(d12)
+t12_3_13:
+	CLR	C,13
+	JMP	(d12)
+t12_2_14:
+	BZ	t12_3_15
+	CLR	C,14
+	JMP	(d12)
+t12_3_15:
+	CLR	C,15
+	JMP	(d12)
+d12:
+	STR	C,(f_ADD4r)
+	STR	B,(r_ADD4r)
+	XFR	B,1
+	XFR	A,-1
+	CLR	Z,0
+	ADD	(cell),B,A
+	BF	t13_0_8
+	BL	t13_1_4
+	BM	t13_2_2
+	BZ	t13_3_1
+	CLR	C,0
+	JMP	(d13)
+t13_3_1:
+	CLR	C,1
+	JMP	(d13)
+t13_2_2:
+	BZ	t13_3_3
+	CLR	C,2
+	JMP	(d13)
+t13_3_3:
+	CLR	C,3
+	JMP	(d13)
+t13_1_4:
+	BM	t13_2_6
+	BZ	t13_3_5
+	CLR	C,4
+	JMP	(d13)
+t13_3_5:
+	CLR	C,5
+	JMP	(d13)
+t13_2_6:
+	BZ	t13_3_7
+	CLR	C,6
+	JMP	(d13)
+t13_3_7:
+	CLR	C,7
+	JMP	(d13)
+t13_0_8:
+	BL	t13_1_12
+	BM	t13_2_10
+	BZ	t13_3_9
+	CLR	C,8
+	JMP	(d13)
+t13_3_9:
+	CLR	C,9
+	JMP	(d13)
+t13_2_10:
+	BZ	t13_3_11
+	CLR	C,10
+	JMP	(d13)
+t13_3_11:
+	CLR	C,11
+	JMP	(d13)
+t13_1_12:
+	BM	t13_2_14
+	BZ	t13_3_13
+	CLR	C,12
+	JMP	(d13)
+t13_3_13:
+	CLR	C,13
+	JMP	(d13)
+t13_2_14:
+	BZ	t13_3_15
+	CLR	C,14
+	JMP	(d13)
+t13_3_15:
+	CLR	C,15
+	JMP	(d13)
+d13:
+	STR	C,(f_ADD4a)
+	STR	A,(r_ADD4a)
+	XFR	X,cell-4
+	XFR	A,1
+	CLR	Z,0
+	ADD	(X),A,4
+	BF	t14_0_8
+	BL	t14_1_4
+	BM	t14_2_2
+	BZ	t14_3_1
+	CLR	C,0
+	JMP	(d14)
+t14_3_1:
+	CLR	C,1
+	JMP	(d14)
+t14_2_2:
+	BZ	t14_3_3
+	CLR	C,2
+	JMP	(d14)
+t14_3_3:
+	CLR	C,3
+	JMP	(d14)
+t14_1_4:
+	BM	t14_2_6
+	BZ	t14_3_5
+	CLR	C,4
+	JMP	(d14)
+t14_3_5:
+	CLR	C,5
+	JMP	(d14)
+t14_2_6:
+	BZ	t14_3_7
+	CLR	C,6
+	JMP	(d14)
+t14_3_7:
+	CLR	C,7
+	JMP	(d14)
+t14_0_8:
+	BL	t14_1_12
+	BM	t14_2_10
+	BZ	t14_3_9
+	CLR	C,8
+	JMP	(d14)
+t14_3_9:
+	CLR	C,9
+	JMP	(d14)
+t14_2_10:
+	BZ	t14_3_11
+	CLR	C,10
+	JMP	(d14)
+t14_3_11:
+	CLR	C,11
+	JMP	(d14)
+t14_1_12:
+	BM	t14_2_14
+	BZ	t14_3_13
+	CLR	C,12
+	JMP	(d14)
+t14_3_13:
+	CLR	C,13
+	JMP	(d14)
+t14_2_14:
+	BZ	t14_3_15
+	CLR	C,14
+	JMP	(d14)
+t14_3_15:
+	CLR	C,15
+	JMP	(d14)
+d14:
+	STR	C,(f_ADD4x)
+	STR	A,(r_ADD4x)
+# SUB: reg 0x1234, mem 0x0ff0
+	XFR	C,4080
+	STR	C,(cell)
+	XFR	Y,4080
+	XFR	B,4660
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	SUB	Y,B
+	BF	t15_0_8
+	BL	t15_1_4
+	BM	t15_2_2
+	BZ	t15_3_1
+	CLR	C,0
+	JMP	(d15)
+t15_3_1:
+	CLR	C,1
+	JMP	(d15)
+t15_2_2:
+	BZ	t15_3_3
+	CLR	C,2
+	JMP	(d15)
+t15_3_3:
+	CLR	C,3
+	JMP	(d15)
+t15_1_4:
+	BM	t15_2_6
+	BZ	t15_3_5
+	CLR	C,4
+	JMP	(d15)
+t15_3_5:
+	CLR	C,5
+	JMP	(d15)
+t15_2_6:
+	BZ	t15_3_7
+	CLR	C,6
+	JMP	(d15)
+t15_3_7:
+	CLR	C,7
+	JMP	(d15)
+t15_0_8:
+	BL	t15_1_12
+	BM	t15_2_10
+	BZ	t15_3_9
+	CLR	C,8
+	JMP	(d15)
+t15_3_9:
+	CLR	C,9
+	JMP	(d15)
+t15_2_10:
+	BZ	t15_3_11
+	CLR	C,10
+	JMP	(d15)
+t15_3_11:
+	CLR	C,11
+	JMP	(d15)
+t15_1_12:
+	BM	t15_2_14
+	BZ	t15_3_13
+	CLR	C,12
+	JMP	(d15)
+t15_3_13:
+	CLR	C,13
+	JMP	(d15)
+t15_2_14:
+	BZ	t15_3_15
+	CLR	C,14
+	JMP	(d15)
+t15_3_15:
+	CLR	C,15
+	JMP	(d15)
+d15:
+	STR	C,(f_SUB0r)
+	STR	B,(r_SUB0r)
+	XFR	B,4660
+	XFR	A,-1
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	SUB	(cell),B,A
+	BF	t16_0_8
+	BL	t16_1_4
+	BM	t16_2_2
+	BZ	t16_3_1
+	CLR	C,0
+	JMP	(d16)
+t16_3_1:
+	CLR	C,1
+	JMP	(d16)
+t16_2_2:
+	BZ	t16_3_3
+	CLR	C,2
+	JMP	(d16)
+t16_3_3:
+	CLR	C,3
+	JMP	(d16)
+t16_1_4:
+	BM	t16_2_6
+	BZ	t16_3_5
+	CLR	C,4
+	JMP	(d16)
+t16_3_5:
+	CLR	C,5
+	JMP	(d16)
+t16_2_6:
+	BZ	t16_3_7
+	CLR	C,6
+	JMP	(d16)
+t16_3_7:
+	CLR	C,7
+	JMP	(d16)
+t16_0_8:
+	BL	t16_1_12
+	BM	t16_2_10
+	BZ	t16_3_9
+	CLR	C,8
+	JMP	(d16)
+t16_3_9:
+	CLR	C,9
+	JMP	(d16)
+t16_2_10:
+	BZ	t16_3_11
+	CLR	C,10
+	JMP	(d16)
+t16_3_11:
+	CLR	C,11
+	JMP	(d16)
+t16_1_12:
+	BM	t16_2_14
+	BZ	t16_3_13
+	CLR	C,12
+	JMP	(d16)
+t16_3_13:
+	CLR	C,13
+	JMP	(d16)
+t16_2_14:
+	BZ	t16_3_15
+	CLR	C,14
+	JMP	(d16)
+t16_3_15:
+	CLR	C,15
+	JMP	(d16)
+d16:
+	STR	C,(f_SUB0a)
+	STR	A,(r_SUB0a)
+	XFR	X,cell-4
+	XFR	A,4660
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	SUB	(X),A,4
+	BF	t17_0_8
+	BL	t17_1_4
+	BM	t17_2_2
+	BZ	t17_3_1
+	CLR	C,0
+	JMP	(d17)
+t17_3_1:
+	CLR	C,1
+	JMP	(d17)
+t17_2_2:
+	BZ	t17_3_3
+	CLR	C,2
+	JMP	(d17)
+t17_3_3:
+	CLR	C,3
+	JMP	(d17)
+t17_1_4:
+	BM	t17_2_6
+	BZ	t17_3_5
+	CLR	C,4
+	JMP	(d17)
+t17_3_5:
+	CLR	C,5
+	JMP	(d17)
+t17_2_6:
+	BZ	t17_3_7
+	CLR	C,6
+	JMP	(d17)
+t17_3_7:
+	CLR	C,7
+	JMP	(d17)
+t17_0_8:
+	BL	t17_1_12
+	BM	t17_2_10
+	BZ	t17_3_9
+	CLR	C,8
+	JMP	(d17)
+t17_3_9:
+	CLR	C,9
+	JMP	(d17)
+t17_2_10:
+	BZ	t17_3_11
+	CLR	C,10
+	JMP	(d17)
+t17_3_11:
+	CLR	C,11
+	JMP	(d17)
+t17_1_12:
+	BM	t17_2_14
+	BZ	t17_3_13
+	CLR	C,12
+	JMP	(d17)
+t17_3_13:
+	CLR	C,13
+	JMP	(d17)
+t17_2_14:
+	BZ	t17_3_15
+	CLR	C,14
+	JMP	(d17)
+t17_3_15:
+	CLR	C,15
+	JMP	(d17)
+d17:
+	STR	C,(f_SUB0x)
+	STR	A,(r_SUB0x)
+# SUB: reg 0x8000, mem 0x8000
+	XFR	C,32768
+	STR	C,(cell)
+	XFR	Y,32768
+	XFR	B,32768
+	CLR	Z,0
+	SUB	Y,B
+	BF	t18_0_8
+	BL	t18_1_4
+	BM	t18_2_2
+	BZ	t18_3_1
+	CLR	C,0
+	JMP	(d18)
+t18_3_1:
+	CLR	C,1
+	JMP	(d18)
+t18_2_2:
+	BZ	t18_3_3
+	CLR	C,2
+	JMP	(d18)
+t18_3_3:
+	CLR	C,3
+	JMP	(d18)
+t18_1_4:
+	BM	t18_2_6
+	BZ	t18_3_5
+	CLR	C,4
+	JMP	(d18)
+t18_3_5:
+	CLR	C,5
+	JMP	(d18)
+t18_2_6:
+	BZ	t18_3_7
+	CLR	C,6
+	JMP	(d18)
+t18_3_7:
+	CLR	C,7
+	JMP	(d18)
+t18_0_8:
+	BL	t18_1_12
+	BM	t18_2_10
+	BZ	t18_3_9
+	CLR	C,8
+	JMP	(d18)
+t18_3_9:
+	CLR	C,9
+	JMP	(d18)
+t18_2_10:
+	BZ	t18_3_11
+	CLR	C,10
+	JMP	(d18)
+t18_3_11:
+	CLR	C,11
+	JMP	(d18)
+t18_1_12:
+	BM	t18_2_14
+	BZ	t18_3_13
+	CLR	C,12
+	JMP	(d18)
+t18_3_13:
+	CLR	C,13
+	JMP	(d18)
+t18_2_14:
+	BZ	t18_3_15
+	CLR	C,14
+	JMP	(d18)
+t18_3_15:
+	CLR	C,15
+	JMP	(d18)
+d18:
+	STR	C,(f_SUB1r)
+	STR	B,(r_SUB1r)
+	XFR	B,32768
+	XFR	A,-1
+	CLR	Z,0
+	SUB	(cell),B,A
+	BF	t19_0_8
+	BL	t19_1_4
+	BM	t19_2_2
+	BZ	t19_3_1
+	CLR	C,0
+	JMP	(d19)
+t19_3_1:
+	CLR	C,1
+	JMP	(d19)
+t19_2_2:
+	BZ	t19_3_3
+	CLR	C,2
+	JMP	(d19)
+t19_3_3:
+	CLR	C,3
+	JMP	(d19)
+t19_1_4:
+	BM	t19_2_6
+	BZ	t19_3_5
+	CLR	C,4
+	JMP	(d19)
+t19_3_5:
+	CLR	C,5
+	JMP	(d19)
+t19_2_6:
+	BZ	t19_3_7
+	CLR	C,6
+	JMP	(d19)
+t19_3_7:
+	CLR	C,7
+	JMP	(d19)
+t19_0_8:
+	BL	t19_1_12
+	BM	t19_2_10
+	BZ	t19_3_9
+	CLR	C,8
+	JMP	(d19)
+t19_3_9:
+	CLR	C,9
+	JMP	(d19)
+t19_2_10:
+	BZ	t19_3_11
+	CLR	C,10
+	JMP	(d19)
+t19_3_11:
+	CLR	C,11
+	JMP	(d19)
+t19_1_12:
+	BM	t19_2_14
+	BZ	t19_3_13
+	CLR	C,12
+	JMP	(d19)
+t19_3_13:
+	CLR	C,13
+	JMP	(d19)
+t19_2_14:
+	BZ	t19_3_15
+	CLR	C,14
+	JMP	(d19)
+t19_3_15:
+	CLR	C,15
+	JMP	(d19)
+d19:
+	STR	C,(f_SUB1a)
+	STR	A,(r_SUB1a)
+	XFR	X,cell-4
+	XFR	A,32768
+	CLR	Z,0
+	SUB	(X),A,4
+	BF	t20_0_8
+	BL	t20_1_4
+	BM	t20_2_2
+	BZ	t20_3_1
+	CLR	C,0
+	JMP	(d20)
+t20_3_1:
+	CLR	C,1
+	JMP	(d20)
+t20_2_2:
+	BZ	t20_3_3
+	CLR	C,2
+	JMP	(d20)
+t20_3_3:
+	CLR	C,3
+	JMP	(d20)
+t20_1_4:
+	BM	t20_2_6
+	BZ	t20_3_5
+	CLR	C,4
+	JMP	(d20)
+t20_3_5:
+	CLR	C,5
+	JMP	(d20)
+t20_2_6:
+	BZ	t20_3_7
+	CLR	C,6
+	JMP	(d20)
+t20_3_7:
+	CLR	C,7
+	JMP	(d20)
+t20_0_8:
+	BL	t20_1_12
+	BM	t20_2_10
+	BZ	t20_3_9
+	CLR	C,8
+	JMP	(d20)
+t20_3_9:
+	CLR	C,9
+	JMP	(d20)
+t20_2_10:
+	BZ	t20_3_11
+	CLR	C,10
+	JMP	(d20)
+t20_3_11:
+	CLR	C,11
+	JMP	(d20)
+t20_1_12:
+	BM	t20_2_14
+	BZ	t20_3_13
+	CLR	C,12
+	JMP	(d20)
+t20_3_13:
+	CLR	C,13
+	JMP	(d20)
+t20_2_14:
+	BZ	t20_3_15
+	CLR	C,14
+	JMP	(d20)
+t20_3_15:
+	CLR	C,15
+	JMP	(d20)
+d20:
+	STR	C,(f_SUB1x)
+	STR	A,(r_SUB1x)
+# SUB: reg 0x7fff, mem 0x0001
+	XFR	C,1
+	STR	C,(cell)
+	XFR	Y,1
+	XFR	B,32767
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	SUB	Y,B
+	BF	t21_0_8
+	BL	t21_1_4
+	BM	t21_2_2
+	BZ	t21_3_1
+	CLR	C,0
+	JMP	(d21)
+t21_3_1:
+	CLR	C,1
+	JMP	(d21)
+t21_2_2:
+	BZ	t21_3_3
+	CLR	C,2
+	JMP	(d21)
+t21_3_3:
+	CLR	C,3
+	JMP	(d21)
+t21_1_4:
+	BM	t21_2_6
+	BZ	t21_3_5
+	CLR	C,4
+	JMP	(d21)
+t21_3_5:
+	CLR	C,5
+	JMP	(d21)
+t21_2_6:
+	BZ	t21_3_7
+	CLR	C,6
+	JMP	(d21)
+t21_3_7:
+	CLR	C,7
+	JMP	(d21)
+t21_0_8:
+	BL	t21_1_12
+	BM	t21_2_10
+	BZ	t21_3_9
+	CLR	C,8
+	JMP	(d21)
+t21_3_9:
+	CLR	C,9
+	JMP	(d21)
+t21_2_10:
+	BZ	t21_3_11
+	CLR	C,10
+	JMP	(d21)
+t21_3_11:
+	CLR	C,11
+	JMP	(d21)
+t21_1_12:
+	BM	t21_2_14
+	BZ	t21_3_13
+	CLR	C,12
+	JMP	(d21)
+t21_3_13:
+	CLR	C,13
+	JMP	(d21)
+t21_2_14:
+	BZ	t21_3_15
+	CLR	C,14
+	JMP	(d21)
+t21_3_15:
+	CLR	C,15
+	JMP	(d21)
+d21:
+	STR	C,(f_SUB2r)
+	STR	B,(r_SUB2r)
+	XFR	B,32767
+	XFR	A,-1
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	SUB	(cell),B,A
+	BF	t22_0_8
+	BL	t22_1_4
+	BM	t22_2_2
+	BZ	t22_3_1
+	CLR	C,0
+	JMP	(d22)
+t22_3_1:
+	CLR	C,1
+	JMP	(d22)
+t22_2_2:
+	BZ	t22_3_3
+	CLR	C,2
+	JMP	(d22)
+t22_3_3:
+	CLR	C,3
+	JMP	(d22)
+t22_1_4:
+	BM	t22_2_6
+	BZ	t22_3_5
+	CLR	C,4
+	JMP	(d22)
+t22_3_5:
+	CLR	C,5
+	JMP	(d22)
+t22_2_6:
+	BZ	t22_3_7
+	CLR	C,6
+	JMP	(d22)
+t22_3_7:
+	CLR	C,7
+	JMP	(d22)
+t22_0_8:
+	BL	t22_1_12
+	BM	t22_2_10
+	BZ	t22_3_9
+	CLR	C,8
+	JMP	(d22)
+t22_3_9:
+	CLR	C,9
+	JMP	(d22)
+t22_2_10:
+	BZ	t22_3_11
+	CLR	C,10
+	JMP	(d22)
+t22_3_11:
+	CLR	C,11
+	JMP	(d22)
+t22_1_12:
+	BM	t22_2_14
+	BZ	t22_3_13
+	CLR	C,12
+	JMP	(d22)
+t22_3_13:
+	CLR	C,13
+	JMP	(d22)
+t22_2_14:
+	BZ	t22_3_15
+	CLR	C,14
+	JMP	(d22)
+t22_3_15:
+	CLR	C,15
+	JMP	(d22)
+d22:
+	STR	C,(f_SUB2a)
+	STR	A,(r_SUB2a)
+	XFR	X,cell-4
+	XFR	A,32767
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	SUB	(X),A,4
+	BF	t23_0_8
+	BL	t23_1_4
+	BM	t23_2_2
+	BZ	t23_3_1
+	CLR	C,0
+	JMP	(d23)
+t23_3_1:
+	CLR	C,1
+	JMP	(d23)
+t23_2_2:
+	BZ	t23_3_3
+	CLR	C,2
+	JMP	(d23)
+t23_3_3:
+	CLR	C,3
+	JMP	(d23)
+t23_1_4:
+	BM	t23_2_6
+	BZ	t23_3_5
+	CLR	C,4
+	JMP	(d23)
+t23_3_5:
+	CLR	C,5
+	JMP	(d23)
+t23_2_6:
+	BZ	t23_3_7
+	CLR	C,6
+	JMP	(d23)
+t23_3_7:
+	CLR	C,7
+	JMP	(d23)
+t23_0_8:
+	BL	t23_1_12
+	BM	t23_2_10
+	BZ	t23_3_9
+	CLR	C,8
+	JMP	(d23)
+t23_3_9:
+	CLR	C,9
+	JMP	(d23)
+t23_2_10:
+	BZ	t23_3_11
+	CLR	C,10
+	JMP	(d23)
+t23_3_11:
+	CLR	C,11
+	JMP	(d23)
+t23_1_12:
+	BM	t23_2_14
+	BZ	t23_3_13
+	CLR	C,12
+	JMP	(d23)
+t23_3_13:
+	CLR	C,13
+	JMP	(d23)
+t23_2_14:
+	BZ	t23_3_15
+	CLR	C,14
+	JMP	(d23)
+t23_3_15:
+	CLR	C,15
+	JMP	(d23)
+d23:
+	STR	C,(f_SUB2x)
+	STR	A,(r_SUB2x)
+# SUB: reg 0x0005, mem 0x0005
+	XFR	C,5
+	STR	C,(cell)
+	XFR	Y,5
+	XFR	B,5
+	CLR	Z,0
+	SUB	Y,B
+	BF	t24_0_8
+	BL	t24_1_4
+	BM	t24_2_2
+	BZ	t24_3_1
+	CLR	C,0
+	JMP	(d24)
+t24_3_1:
+	CLR	C,1
+	JMP	(d24)
+t24_2_2:
+	BZ	t24_3_3
+	CLR	C,2
+	JMP	(d24)
+t24_3_3:
+	CLR	C,3
+	JMP	(d24)
+t24_1_4:
+	BM	t24_2_6
+	BZ	t24_3_5
+	CLR	C,4
+	JMP	(d24)
+t24_3_5:
+	CLR	C,5
+	JMP	(d24)
+t24_2_6:
+	BZ	t24_3_7
+	CLR	C,6
+	JMP	(d24)
+t24_3_7:
+	CLR	C,7
+	JMP	(d24)
+t24_0_8:
+	BL	t24_1_12
+	BM	t24_2_10
+	BZ	t24_3_9
+	CLR	C,8
+	JMP	(d24)
+t24_3_9:
+	CLR	C,9
+	JMP	(d24)
+t24_2_10:
+	BZ	t24_3_11
+	CLR	C,10
+	JMP	(d24)
+t24_3_11:
+	CLR	C,11
+	JMP	(d24)
+t24_1_12:
+	BM	t24_2_14
+	BZ	t24_3_13
+	CLR	C,12
+	JMP	(d24)
+t24_3_13:
+	CLR	C,13
+	JMP	(d24)
+t24_2_14:
+	BZ	t24_3_15
+	CLR	C,14
+	JMP	(d24)
+t24_3_15:
+	CLR	C,15
+	JMP	(d24)
+d24:
+	STR	C,(f_SUB3r)
+	STR	B,(r_SUB3r)
+	XFR	B,5
+	XFR	A,-1
+	CLR	Z,0
+	SUB	(cell),B,A
+	BF	t25_0_8
+	BL	t25_1_4
+	BM	t25_2_2
+	BZ	t25_3_1
+	CLR	C,0
+	JMP	(d25)
+t25_3_1:
+	CLR	C,1
+	JMP	(d25)
+t25_2_2:
+	BZ	t25_3_3
+	CLR	C,2
+	JMP	(d25)
+t25_3_3:
+	CLR	C,3
+	JMP	(d25)
+t25_1_4:
+	BM	t25_2_6
+	BZ	t25_3_5
+	CLR	C,4
+	JMP	(d25)
+t25_3_5:
+	CLR	C,5
+	JMP	(d25)
+t25_2_6:
+	BZ	t25_3_7
+	CLR	C,6
+	JMP	(d25)
+t25_3_7:
+	CLR	C,7
+	JMP	(d25)
+t25_0_8:
+	BL	t25_1_12
+	BM	t25_2_10
+	BZ	t25_3_9
+	CLR	C,8
+	JMP	(d25)
+t25_3_9:
+	CLR	C,9
+	JMP	(d25)
+t25_2_10:
+	BZ	t25_3_11
+	CLR	C,10
+	JMP	(d25)
+t25_3_11:
+	CLR	C,11
+	JMP	(d25)
+t25_1_12:
+	BM	t25_2_14
+	BZ	t25_3_13
+	CLR	C,12
+	JMP	(d25)
+t25_3_13:
+	CLR	C,13
+	JMP	(d25)
+t25_2_14:
+	BZ	t25_3_15
+	CLR	C,14
+	JMP	(d25)
+t25_3_15:
+	CLR	C,15
+	JMP	(d25)
+d25:
+	STR	C,(f_SUB3a)
+	STR	A,(r_SUB3a)
+	XFR	X,cell-4
+	XFR	A,5
+	CLR	Z,0
+	SUB	(X),A,4
+	BF	t26_0_8
+	BL	t26_1_4
+	BM	t26_2_2
+	BZ	t26_3_1
+	CLR	C,0
+	JMP	(d26)
+t26_3_1:
+	CLR	C,1
+	JMP	(d26)
+t26_2_2:
+	BZ	t26_3_3
+	CLR	C,2
+	JMP	(d26)
+t26_3_3:
+	CLR	C,3
+	JMP	(d26)
+t26_1_4:
+	BM	t26_2_6
+	BZ	t26_3_5
+	CLR	C,4
+	JMP	(d26)
+t26_3_5:
+	CLR	C,5
+	JMP	(d26)
+t26_2_6:
+	BZ	t26_3_7
+	CLR	C,6
+	JMP	(d26)
+t26_3_7:
+	CLR	C,7
+	JMP	(d26)
+t26_0_8:
+	BL	t26_1_12
+	BM	t26_2_10
+	BZ	t26_3_9
+	CLR	C,8
+	JMP	(d26)
+t26_3_9:
+	CLR	C,9
+	JMP	(d26)
+t26_2_10:
+	BZ	t26_3_11
+	CLR	C,10
+	JMP	(d26)
+t26_3_11:
+	CLR	C,11
+	JMP	(d26)
+t26_1_12:
+	BM	t26_2_14
+	BZ	t26_3_13
+	CLR	C,12
+	JMP	(d26)
+t26_3_13:
+	CLR	C,13
+	JMP	(d26)
+t26_2_14:
+	BZ	t26_3_15
+	CLR	C,14
+	JMP	(d26)
+t26_3_15:
+	CLR	C,15
+	JMP	(d26)
+d26:
+	STR	C,(f_SUB3x)
+	STR	A,(r_SUB3x)
+# SUB: reg 0x0001, mem 0x8000
+	XFR	C,32768
+	STR	C,(cell)
+	XFR	Y,32768
+	XFR	B,1
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	SUB	Y,B
+	BF	t27_0_8
+	BL	t27_1_4
+	BM	t27_2_2
+	BZ	t27_3_1
+	CLR	C,0
+	JMP	(d27)
+t27_3_1:
+	CLR	C,1
+	JMP	(d27)
+t27_2_2:
+	BZ	t27_3_3
+	CLR	C,2
+	JMP	(d27)
+t27_3_3:
+	CLR	C,3
+	JMP	(d27)
+t27_1_4:
+	BM	t27_2_6
+	BZ	t27_3_5
+	CLR	C,4
+	JMP	(d27)
+t27_3_5:
+	CLR	C,5
+	JMP	(d27)
+t27_2_6:
+	BZ	t27_3_7
+	CLR	C,6
+	JMP	(d27)
+t27_3_7:
+	CLR	C,7
+	JMP	(d27)
+t27_0_8:
+	BL	t27_1_12
+	BM	t27_2_10
+	BZ	t27_3_9
+	CLR	C,8
+	JMP	(d27)
+t27_3_9:
+	CLR	C,9
+	JMP	(d27)
+t27_2_10:
+	BZ	t27_3_11
+	CLR	C,10
+	JMP	(d27)
+t27_3_11:
+	CLR	C,11
+	JMP	(d27)
+t27_1_12:
+	BM	t27_2_14
+	BZ	t27_3_13
+	CLR	C,12
+	JMP	(d27)
+t27_3_13:
+	CLR	C,13
+	JMP	(d27)
+t27_2_14:
+	BZ	t27_3_15
+	CLR	C,14
+	JMP	(d27)
+t27_3_15:
+	CLR	C,15
+	JMP	(d27)
+d27:
+	STR	C,(f_SUB4r)
+	STR	B,(r_SUB4r)
+	XFR	B,1
+	XFR	A,-1
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	SUB	(cell),B,A
+	BF	t28_0_8
+	BL	t28_1_4
+	BM	t28_2_2
+	BZ	t28_3_1
+	CLR	C,0
+	JMP	(d28)
+t28_3_1:
+	CLR	C,1
+	JMP	(d28)
+t28_2_2:
+	BZ	t28_3_3
+	CLR	C,2
+	JMP	(d28)
+t28_3_3:
+	CLR	C,3
+	JMP	(d28)
+t28_1_4:
+	BM	t28_2_6
+	BZ	t28_3_5
+	CLR	C,4
+	JMP	(d28)
+t28_3_5:
+	CLR	C,5
+	JMP	(d28)
+t28_2_6:
+	BZ	t28_3_7
+	CLR	C,6
+	JMP	(d28)
+t28_3_7:
+	CLR	C,7
+	JMP	(d28)
+t28_0_8:
+	BL	t28_1_12
+	BM	t28_2_10
+	BZ	t28_3_9
+	CLR	C,8
+	JMP	(d28)
+t28_3_9:
+	CLR	C,9
+	JMP	(d28)
+t28_2_10:
+	BZ	t28_3_11
+	CLR	C,10
+	JMP	(d28)
+t28_3_11:
+	CLR	C,11
+	JMP	(d28)
+t28_1_12:
+	BM	t28_2_14
+	BZ	t28_3_13
+	CLR	C,12
+	JMP	(d28)
+t28_3_13:
+	CLR	C,13
+	JMP	(d28)
+t28_2_14:
+	BZ	t28_3_15
+	CLR	C,14
+	JMP	(d28)
+t28_3_15:
+	CLR	C,15
+	JMP	(d28)
+d28:
+	STR	C,(f_SUB4a)
+	STR	A,(r_SUB4a)
+	XFR	X,cell-4
+	XFR	A,1
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	SUB	(X),A,4
+	BF	t29_0_8
+	BL	t29_1_4
+	BM	t29_2_2
+	BZ	t29_3_1
+	CLR	C,0
+	JMP	(d29)
+t29_3_1:
+	CLR	C,1
+	JMP	(d29)
+t29_2_2:
+	BZ	t29_3_3
+	CLR	C,2
+	JMP	(d29)
+t29_3_3:
+	CLR	C,3
+	JMP	(d29)
+t29_1_4:
+	BM	t29_2_6
+	BZ	t29_3_5
+	CLR	C,4
+	JMP	(d29)
+t29_3_5:
+	CLR	C,5
+	JMP	(d29)
+t29_2_6:
+	BZ	t29_3_7
+	CLR	C,6
+	JMP	(d29)
+t29_3_7:
+	CLR	C,7
+	JMP	(d29)
+t29_0_8:
+	BL	t29_1_12
+	BM	t29_2_10
+	BZ	t29_3_9
+	CLR	C,8
+	JMP	(d29)
+t29_3_9:
+	CLR	C,9
+	JMP	(d29)
+t29_2_10:
+	BZ	t29_3_11
+	CLR	C,10
+	JMP	(d29)
+t29_3_11:
+	CLR	C,11
+	JMP	(d29)
+t29_1_12:
+	BM	t29_2_14
+	BZ	t29_3_13
+	CLR	C,12
+	JMP	(d29)
+t29_3_13:
+	CLR	C,13
+	JMP	(d29)
+t29_2_14:
+	BZ	t29_3_15
+	CLR	C,14
+	JMP	(d29)
+t29_3_15:
+	CLR	C,15
+	JMP	(d29)
+d29:
+	STR	C,(f_SUB4x)
+	STR	A,(r_SUB4x)
+# AND: reg 0x1234, mem 0x0ff0
+	XFR	C,4080
+	STR	C,(cell)
+	XFR	Y,4080
+	XFR	B,4660
+	CLR	Z,0
+	AND	Y,B
+	BF	t30_0_8
+	BL	t30_1_4
+	BM	t30_2_2
+	BZ	t30_3_1
+	CLR	C,0
+	JMP	(d30)
+t30_3_1:
+	CLR	C,1
+	JMP	(d30)
+t30_2_2:
+	BZ	t30_3_3
+	CLR	C,2
+	JMP	(d30)
+t30_3_3:
+	CLR	C,3
+	JMP	(d30)
+t30_1_4:
+	BM	t30_2_6
+	BZ	t30_3_5
+	CLR	C,4
+	JMP	(d30)
+t30_3_5:
+	CLR	C,5
+	JMP	(d30)
+t30_2_6:
+	BZ	t30_3_7
+	CLR	C,6
+	JMP	(d30)
+t30_3_7:
+	CLR	C,7
+	JMP	(d30)
+t30_0_8:
+	BL	t30_1_12
+	BM	t30_2_10
+	BZ	t30_3_9
+	CLR	C,8
+	JMP	(d30)
+t30_3_9:
+	CLR	C,9
+	JMP	(d30)
+t30_2_10:
+	BZ	t30_3_11
+	CLR	C,10
+	JMP	(d30)
+t30_3_11:
+	CLR	C,11
+	JMP	(d30)
+t30_1_12:
+	BM	t30_2_14
+	BZ	t30_3_13
+	CLR	C,12
+	JMP	(d30)
+t30_3_13:
+	CLR	C,13
+	JMP	(d30)
+t30_2_14:
+	BZ	t30_3_15
+	CLR	C,14
+	JMP	(d30)
+t30_3_15:
+	CLR	C,15
+	JMP	(d30)
+d30:
+	STR	C,(f_AND0r)
+	STR	B,(r_AND0r)
+	XFR	B,4660
+	XFR	A,-1
+	CLR	Z,0
+	AND	(cell),B,A
+	BF	t31_0_8
+	BL	t31_1_4
+	BM	t31_2_2
+	BZ	t31_3_1
+	CLR	C,0
+	JMP	(d31)
+t31_3_1:
+	CLR	C,1
+	JMP	(d31)
+t31_2_2:
+	BZ	t31_3_3
+	CLR	C,2
+	JMP	(d31)
+t31_3_3:
+	CLR	C,3
+	JMP	(d31)
+t31_1_4:
+	BM	t31_2_6
+	BZ	t31_3_5
+	CLR	C,4
+	JMP	(d31)
+t31_3_5:
+	CLR	C,5
+	JMP	(d31)
+t31_2_6:
+	BZ	t31_3_7
+	CLR	C,6
+	JMP	(d31)
+t31_3_7:
+	CLR	C,7
+	JMP	(d31)
+t31_0_8:
+	BL	t31_1_12
+	BM	t31_2_10
+	BZ	t31_3_9
+	CLR	C,8
+	JMP	(d31)
+t31_3_9:
+	CLR	C,9
+	JMP	(d31)
+t31_2_10:
+	BZ	t31_3_11
+	CLR	C,10
+	JMP	(d31)
+t31_3_11:
+	CLR	C,11
+	JMP	(d31)
+t31_1_12:
+	BM	t31_2_14
+	BZ	t31_3_13
+	CLR	C,12
+	JMP	(d31)
+t31_3_13:
+	CLR	C,13
+	JMP	(d31)
+t31_2_14:
+	BZ	t31_3_15
+	CLR	C,14
+	JMP	(d31)
+t31_3_15:
+	CLR	C,15
+	JMP	(d31)
+d31:
+	STR	C,(f_AND0a)
+	STR	A,(r_AND0a)
+	XFR	X,cell-4
+	XFR	A,4660
+	CLR	Z,0
+	AND	(X),A,4
+	BF	t32_0_8
+	BL	t32_1_4
+	BM	t32_2_2
+	BZ	t32_3_1
+	CLR	C,0
+	JMP	(d32)
+t32_3_1:
+	CLR	C,1
+	JMP	(d32)
+t32_2_2:
+	BZ	t32_3_3
+	CLR	C,2
+	JMP	(d32)
+t32_3_3:
+	CLR	C,3
+	JMP	(d32)
+t32_1_4:
+	BM	t32_2_6
+	BZ	t32_3_5
+	CLR	C,4
+	JMP	(d32)
+t32_3_5:
+	CLR	C,5
+	JMP	(d32)
+t32_2_6:
+	BZ	t32_3_7
+	CLR	C,6
+	JMP	(d32)
+t32_3_7:
+	CLR	C,7
+	JMP	(d32)
+t32_0_8:
+	BL	t32_1_12
+	BM	t32_2_10
+	BZ	t32_3_9
+	CLR	C,8
+	JMP	(d32)
+t32_3_9:
+	CLR	C,9
+	JMP	(d32)
+t32_2_10:
+	BZ	t32_3_11
+	CLR	C,10
+	JMP	(d32)
+t32_3_11:
+	CLR	C,11
+	JMP	(d32)
+t32_1_12:
+	BM	t32_2_14
+	BZ	t32_3_13
+	CLR	C,12
+	JMP	(d32)
+t32_3_13:
+	CLR	C,13
+	JMP	(d32)
+t32_2_14:
+	BZ	t32_3_15
+	CLR	C,14
+	JMP	(d32)
+t32_3_15:
+	CLR	C,15
+	JMP	(d32)
+d32:
+	STR	C,(f_AND0x)
+	STR	A,(r_AND0x)
+# AND: reg 0x8000, mem 0x8000
+	XFR	C,32768
+	STR	C,(cell)
+	XFR	Y,32768
+	XFR	B,32768
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	AND	Y,B
+	BF	t33_0_8
+	BL	t33_1_4
+	BM	t33_2_2
+	BZ	t33_3_1
+	CLR	C,0
+	JMP	(d33)
+t33_3_1:
+	CLR	C,1
+	JMP	(d33)
+t33_2_2:
+	BZ	t33_3_3
+	CLR	C,2
+	JMP	(d33)
+t33_3_3:
+	CLR	C,3
+	JMP	(d33)
+t33_1_4:
+	BM	t33_2_6
+	BZ	t33_3_5
+	CLR	C,4
+	JMP	(d33)
+t33_3_5:
+	CLR	C,5
+	JMP	(d33)
+t33_2_6:
+	BZ	t33_3_7
+	CLR	C,6
+	JMP	(d33)
+t33_3_7:
+	CLR	C,7
+	JMP	(d33)
+t33_0_8:
+	BL	t33_1_12
+	BM	t33_2_10
+	BZ	t33_3_9
+	CLR	C,8
+	JMP	(d33)
+t33_3_9:
+	CLR	C,9
+	JMP	(d33)
+t33_2_10:
+	BZ	t33_3_11
+	CLR	C,10
+	JMP	(d33)
+t33_3_11:
+	CLR	C,11
+	JMP	(d33)
+t33_1_12:
+	BM	t33_2_14
+	BZ	t33_3_13
+	CLR	C,12
+	JMP	(d33)
+t33_3_13:
+	CLR	C,13
+	JMP	(d33)
+t33_2_14:
+	BZ	t33_3_15
+	CLR	C,14
+	JMP	(d33)
+t33_3_15:
+	CLR	C,15
+	JMP	(d33)
+d33:
+	STR	C,(f_AND1r)
+	STR	B,(r_AND1r)
+	XFR	B,32768
+	XFR	A,-1
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	AND	(cell),B,A
+	BF	t34_0_8
+	BL	t34_1_4
+	BM	t34_2_2
+	BZ	t34_3_1
+	CLR	C,0
+	JMP	(d34)
+t34_3_1:
+	CLR	C,1
+	JMP	(d34)
+t34_2_2:
+	BZ	t34_3_3
+	CLR	C,2
+	JMP	(d34)
+t34_3_3:
+	CLR	C,3
+	JMP	(d34)
+t34_1_4:
+	BM	t34_2_6
+	BZ	t34_3_5
+	CLR	C,4
+	JMP	(d34)
+t34_3_5:
+	CLR	C,5
+	JMP	(d34)
+t34_2_6:
+	BZ	t34_3_7
+	CLR	C,6
+	JMP	(d34)
+t34_3_7:
+	CLR	C,7
+	JMP	(d34)
+t34_0_8:
+	BL	t34_1_12
+	BM	t34_2_10
+	BZ	t34_3_9
+	CLR	C,8
+	JMP	(d34)
+t34_3_9:
+	CLR	C,9
+	JMP	(d34)
+t34_2_10:
+	BZ	t34_3_11
+	CLR	C,10
+	JMP	(d34)
+t34_3_11:
+	CLR	C,11
+	JMP	(d34)
+t34_1_12:
+	BM	t34_2_14
+	BZ	t34_3_13
+	CLR	C,12
+	JMP	(d34)
+t34_3_13:
+	CLR	C,13
+	JMP	(d34)
+t34_2_14:
+	BZ	t34_3_15
+	CLR	C,14
+	JMP	(d34)
+t34_3_15:
+	CLR	C,15
+	JMP	(d34)
+d34:
+	STR	C,(f_AND1a)
+	STR	A,(r_AND1a)
+	XFR	X,cell-4
+	XFR	A,32768
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	AND	(X),A,4
+	BF	t35_0_8
+	BL	t35_1_4
+	BM	t35_2_2
+	BZ	t35_3_1
+	CLR	C,0
+	JMP	(d35)
+t35_3_1:
+	CLR	C,1
+	JMP	(d35)
+t35_2_2:
+	BZ	t35_3_3
+	CLR	C,2
+	JMP	(d35)
+t35_3_3:
+	CLR	C,3
+	JMP	(d35)
+t35_1_4:
+	BM	t35_2_6
+	BZ	t35_3_5
+	CLR	C,4
+	JMP	(d35)
+t35_3_5:
+	CLR	C,5
+	JMP	(d35)
+t35_2_6:
+	BZ	t35_3_7
+	CLR	C,6
+	JMP	(d35)
+t35_3_7:
+	CLR	C,7
+	JMP	(d35)
+t35_0_8:
+	BL	t35_1_12
+	BM	t35_2_10
+	BZ	t35_3_9
+	CLR	C,8
+	JMP	(d35)
+t35_3_9:
+	CLR	C,9
+	JMP	(d35)
+t35_2_10:
+	BZ	t35_3_11
+	CLR	C,10
+	JMP	(d35)
+t35_3_11:
+	CLR	C,11
+	JMP	(d35)
+t35_1_12:
+	BM	t35_2_14
+	BZ	t35_3_13
+	CLR	C,12
+	JMP	(d35)
+t35_3_13:
+	CLR	C,13
+	JMP	(d35)
+t35_2_14:
+	BZ	t35_3_15
+	CLR	C,14
+	JMP	(d35)
+t35_3_15:
+	CLR	C,15
+	JMP	(d35)
+d35:
+	STR	C,(f_AND1x)
+	STR	A,(r_AND1x)
+# AND: reg 0x7fff, mem 0x0001
+	XFR	C,1
+	STR	C,(cell)
+	XFR	Y,1
+	XFR	B,32767
+	CLR	Z,0
+	AND	Y,B
+	BF	t36_0_8
+	BL	t36_1_4
+	BM	t36_2_2
+	BZ	t36_3_1
+	CLR	C,0
+	JMP	(d36)
+t36_3_1:
+	CLR	C,1
+	JMP	(d36)
+t36_2_2:
+	BZ	t36_3_3
+	CLR	C,2
+	JMP	(d36)
+t36_3_3:
+	CLR	C,3
+	JMP	(d36)
+t36_1_4:
+	BM	t36_2_6
+	BZ	t36_3_5
+	CLR	C,4
+	JMP	(d36)
+t36_3_5:
+	CLR	C,5
+	JMP	(d36)
+t36_2_6:
+	BZ	t36_3_7
+	CLR	C,6
+	JMP	(d36)
+t36_3_7:
+	CLR	C,7
+	JMP	(d36)
+t36_0_8:
+	BL	t36_1_12
+	BM	t36_2_10
+	BZ	t36_3_9
+	CLR	C,8
+	JMP	(d36)
+t36_3_9:
+	CLR	C,9
+	JMP	(d36)
+t36_2_10:
+	BZ	t36_3_11
+	CLR	C,10
+	JMP	(d36)
+t36_3_11:
+	CLR	C,11
+	JMP	(d36)
+t36_1_12:
+	BM	t36_2_14
+	BZ	t36_3_13
+	CLR	C,12
+	JMP	(d36)
+t36_3_13:
+	CLR	C,13
+	JMP	(d36)
+t36_2_14:
+	BZ	t36_3_15
+	CLR	C,14
+	JMP	(d36)
+t36_3_15:
+	CLR	C,15
+	JMP	(d36)
+d36:
+	STR	C,(f_AND2r)
+	STR	B,(r_AND2r)
+	XFR	B,32767
+	XFR	A,-1
+	CLR	Z,0
+	AND	(cell),B,A
+	BF	t37_0_8
+	BL	t37_1_4
+	BM	t37_2_2
+	BZ	t37_3_1
+	CLR	C,0
+	JMP	(d37)
+t37_3_1:
+	CLR	C,1
+	JMP	(d37)
+t37_2_2:
+	BZ	t37_3_3
+	CLR	C,2
+	JMP	(d37)
+t37_3_3:
+	CLR	C,3
+	JMP	(d37)
+t37_1_4:
+	BM	t37_2_6
+	BZ	t37_3_5
+	CLR	C,4
+	JMP	(d37)
+t37_3_5:
+	CLR	C,5
+	JMP	(d37)
+t37_2_6:
+	BZ	t37_3_7
+	CLR	C,6
+	JMP	(d37)
+t37_3_7:
+	CLR	C,7
+	JMP	(d37)
+t37_0_8:
+	BL	t37_1_12
+	BM	t37_2_10
+	BZ	t37_3_9
+	CLR	C,8
+	JMP	(d37)
+t37_3_9:
+	CLR	C,9
+	JMP	(d37)
+t37_2_10:
+	BZ	t37_3_11
+	CLR	C,10
+	JMP	(d37)
+t37_3_11:
+	CLR	C,11
+	JMP	(d37)
+t37_1_12:
+	BM	t37_2_14
+	BZ	t37_3_13
+	CLR	C,12
+	JMP	(d37)
+t37_3_13:
+	CLR	C,13
+	JMP	(d37)
+t37_2_14:
+	BZ	t37_3_15
+	CLR	C,14
+	JMP	(d37)
+t37_3_15:
+	CLR	C,15
+	JMP	(d37)
+d37:
+	STR	C,(f_AND2a)
+	STR	A,(r_AND2a)
+	XFR	X,cell-4
+	XFR	A,32767
+	CLR	Z,0
+	AND	(X),A,4
+	BF	t38_0_8
+	BL	t38_1_4
+	BM	t38_2_2
+	BZ	t38_3_1
+	CLR	C,0
+	JMP	(d38)
+t38_3_1:
+	CLR	C,1
+	JMP	(d38)
+t38_2_2:
+	BZ	t38_3_3
+	CLR	C,2
+	JMP	(d38)
+t38_3_3:
+	CLR	C,3
+	JMP	(d38)
+t38_1_4:
+	BM	t38_2_6
+	BZ	t38_3_5
+	CLR	C,4
+	JMP	(d38)
+t38_3_5:
+	CLR	C,5
+	JMP	(d38)
+t38_2_6:
+	BZ	t38_3_7
+	CLR	C,6
+	JMP	(d38)
+t38_3_7:
+	CLR	C,7
+	JMP	(d38)
+t38_0_8:
+	BL	t38_1_12
+	BM	t38_2_10
+	BZ	t38_3_9
+	CLR	C,8
+	JMP	(d38)
+t38_3_9:
+	CLR	C,9
+	JMP	(d38)
+t38_2_10:
+	BZ	t38_3_11
+	CLR	C,10
+	JMP	(d38)
+t38_3_11:
+	CLR	C,11
+	JMP	(d38)
+t38_1_12:
+	BM	t38_2_14
+	BZ	t38_3_13
+	CLR	C,12
+	JMP	(d38)
+t38_3_13:
+	CLR	C,13
+	JMP	(d38)
+t38_2_14:
+	BZ	t38_3_15
+	CLR	C,14
+	JMP	(d38)
+t38_3_15:
+	CLR	C,15
+	JMP	(d38)
+d38:
+	STR	C,(f_AND2x)
+	STR	A,(r_AND2x)
+# AND: reg 0x0005, mem 0x0005
+	XFR	C,5
+	STR	C,(cell)
+	XFR	Y,5
+	XFR	B,5
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	AND	Y,B
+	BF	t39_0_8
+	BL	t39_1_4
+	BM	t39_2_2
+	BZ	t39_3_1
+	CLR	C,0
+	JMP	(d39)
+t39_3_1:
+	CLR	C,1
+	JMP	(d39)
+t39_2_2:
+	BZ	t39_3_3
+	CLR	C,2
+	JMP	(d39)
+t39_3_3:
+	CLR	C,3
+	JMP	(d39)
+t39_1_4:
+	BM	t39_2_6
+	BZ	t39_3_5
+	CLR	C,4
+	JMP	(d39)
+t39_3_5:
+	CLR	C,5
+	JMP	(d39)
+t39_2_6:
+	BZ	t39_3_7
+	CLR	C,6
+	JMP	(d39)
+t39_3_7:
+	CLR	C,7
+	JMP	(d39)
+t39_0_8:
+	BL	t39_1_12
+	BM	t39_2_10
+	BZ	t39_3_9
+	CLR	C,8
+	JMP	(d39)
+t39_3_9:
+	CLR	C,9
+	JMP	(d39)
+t39_2_10:
+	BZ	t39_3_11
+	CLR	C,10
+	JMP	(d39)
+t39_3_11:
+	CLR	C,11
+	JMP	(d39)
+t39_1_12:
+	BM	t39_2_14
+	BZ	t39_3_13
+	CLR	C,12
+	JMP	(d39)
+t39_3_13:
+	CLR	C,13
+	JMP	(d39)
+t39_2_14:
+	BZ	t39_3_15
+	CLR	C,14
+	JMP	(d39)
+t39_3_15:
+	CLR	C,15
+	JMP	(d39)
+d39:
+	STR	C,(f_AND3r)
+	STR	B,(r_AND3r)
+	XFR	B,5
+	XFR	A,-1
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	AND	(cell),B,A
+	BF	t40_0_8
+	BL	t40_1_4
+	BM	t40_2_2
+	BZ	t40_3_1
+	CLR	C,0
+	JMP	(d40)
+t40_3_1:
+	CLR	C,1
+	JMP	(d40)
+t40_2_2:
+	BZ	t40_3_3
+	CLR	C,2
+	JMP	(d40)
+t40_3_3:
+	CLR	C,3
+	JMP	(d40)
+t40_1_4:
+	BM	t40_2_6
+	BZ	t40_3_5
+	CLR	C,4
+	JMP	(d40)
+t40_3_5:
+	CLR	C,5
+	JMP	(d40)
+t40_2_6:
+	BZ	t40_3_7
+	CLR	C,6
+	JMP	(d40)
+t40_3_7:
+	CLR	C,7
+	JMP	(d40)
+t40_0_8:
+	BL	t40_1_12
+	BM	t40_2_10
+	BZ	t40_3_9
+	CLR	C,8
+	JMP	(d40)
+t40_3_9:
+	CLR	C,9
+	JMP	(d40)
+t40_2_10:
+	BZ	t40_3_11
+	CLR	C,10
+	JMP	(d40)
+t40_3_11:
+	CLR	C,11
+	JMP	(d40)
+t40_1_12:
+	BM	t40_2_14
+	BZ	t40_3_13
+	CLR	C,12
+	JMP	(d40)
+t40_3_13:
+	CLR	C,13
+	JMP	(d40)
+t40_2_14:
+	BZ	t40_3_15
+	CLR	C,14
+	JMP	(d40)
+t40_3_15:
+	CLR	C,15
+	JMP	(d40)
+d40:
+	STR	C,(f_AND3a)
+	STR	A,(r_AND3a)
+	XFR	X,cell-4
+	XFR	A,5
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	AND	(X),A,4
+	BF	t41_0_8
+	BL	t41_1_4
+	BM	t41_2_2
+	BZ	t41_3_1
+	CLR	C,0
+	JMP	(d41)
+t41_3_1:
+	CLR	C,1
+	JMP	(d41)
+t41_2_2:
+	BZ	t41_3_3
+	CLR	C,2
+	JMP	(d41)
+t41_3_3:
+	CLR	C,3
+	JMP	(d41)
+t41_1_4:
+	BM	t41_2_6
+	BZ	t41_3_5
+	CLR	C,4
+	JMP	(d41)
+t41_3_5:
+	CLR	C,5
+	JMP	(d41)
+t41_2_6:
+	BZ	t41_3_7
+	CLR	C,6
+	JMP	(d41)
+t41_3_7:
+	CLR	C,7
+	JMP	(d41)
+t41_0_8:
+	BL	t41_1_12
+	BM	t41_2_10
+	BZ	t41_3_9
+	CLR	C,8
+	JMP	(d41)
+t41_3_9:
+	CLR	C,9
+	JMP	(d41)
+t41_2_10:
+	BZ	t41_3_11
+	CLR	C,10
+	JMP	(d41)
+t41_3_11:
+	CLR	C,11
+	JMP	(d41)
+t41_1_12:
+	BM	t41_2_14
+	BZ	t41_3_13
+	CLR	C,12
+	JMP	(d41)
+t41_3_13:
+	CLR	C,13
+	JMP	(d41)
+t41_2_14:
+	BZ	t41_3_15
+	CLR	C,14
+	JMP	(d41)
+t41_3_15:
+	CLR	C,15
+	JMP	(d41)
+d41:
+	STR	C,(f_AND3x)
+	STR	A,(r_AND3x)
+# AND: reg 0x0001, mem 0x8000
+	XFR	C,32768
+	STR	C,(cell)
+	XFR	Y,32768
+	XFR	B,1
+	CLR	Z,0
+	AND	Y,B
+	BF	t42_0_8
+	BL	t42_1_4
+	BM	t42_2_2
+	BZ	t42_3_1
+	CLR	C,0
+	JMP	(d42)
+t42_3_1:
+	CLR	C,1
+	JMP	(d42)
+t42_2_2:
+	BZ	t42_3_3
+	CLR	C,2
+	JMP	(d42)
+t42_3_3:
+	CLR	C,3
+	JMP	(d42)
+t42_1_4:
+	BM	t42_2_6
+	BZ	t42_3_5
+	CLR	C,4
+	JMP	(d42)
+t42_3_5:
+	CLR	C,5
+	JMP	(d42)
+t42_2_6:
+	BZ	t42_3_7
+	CLR	C,6
+	JMP	(d42)
+t42_3_7:
+	CLR	C,7
+	JMP	(d42)
+t42_0_8:
+	BL	t42_1_12
+	BM	t42_2_10
+	BZ	t42_3_9
+	CLR	C,8
+	JMP	(d42)
+t42_3_9:
+	CLR	C,9
+	JMP	(d42)
+t42_2_10:
+	BZ	t42_3_11
+	CLR	C,10
+	JMP	(d42)
+t42_3_11:
+	CLR	C,11
+	JMP	(d42)
+t42_1_12:
+	BM	t42_2_14
+	BZ	t42_3_13
+	CLR	C,12
+	JMP	(d42)
+t42_3_13:
+	CLR	C,13
+	JMP	(d42)
+t42_2_14:
+	BZ	t42_3_15
+	CLR	C,14
+	JMP	(d42)
+t42_3_15:
+	CLR	C,15
+	JMP	(d42)
+d42:
+	STR	C,(f_AND4r)
+	STR	B,(r_AND4r)
+	XFR	B,1
+	XFR	A,-1
+	CLR	Z,0
+	AND	(cell),B,A
+	BF	t43_0_8
+	BL	t43_1_4
+	BM	t43_2_2
+	BZ	t43_3_1
+	CLR	C,0
+	JMP	(d43)
+t43_3_1:
+	CLR	C,1
+	JMP	(d43)
+t43_2_2:
+	BZ	t43_3_3
+	CLR	C,2
+	JMP	(d43)
+t43_3_3:
+	CLR	C,3
+	JMP	(d43)
+t43_1_4:
+	BM	t43_2_6
+	BZ	t43_3_5
+	CLR	C,4
+	JMP	(d43)
+t43_3_5:
+	CLR	C,5
+	JMP	(d43)
+t43_2_6:
+	BZ	t43_3_7
+	CLR	C,6
+	JMP	(d43)
+t43_3_7:
+	CLR	C,7
+	JMP	(d43)
+t43_0_8:
+	BL	t43_1_12
+	BM	t43_2_10
+	BZ	t43_3_9
+	CLR	C,8
+	JMP	(d43)
+t43_3_9:
+	CLR	C,9
+	JMP	(d43)
+t43_2_10:
+	BZ	t43_3_11
+	CLR	C,10
+	JMP	(d43)
+t43_3_11:
+	CLR	C,11
+	JMP	(d43)
+t43_1_12:
+	BM	t43_2_14
+	BZ	t43_3_13
+	CLR	C,12
+	JMP	(d43)
+t43_3_13:
+	CLR	C,13
+	JMP	(d43)
+t43_2_14:
+	BZ	t43_3_15
+	CLR	C,14
+	JMP	(d43)
+t43_3_15:
+	CLR	C,15
+	JMP	(d43)
+d43:
+	STR	C,(f_AND4a)
+	STR	A,(r_AND4a)
+	XFR	X,cell-4
+	XFR	A,1
+	CLR	Z,0
+	AND	(X),A,4
+	BF	t44_0_8
+	BL	t44_1_4
+	BM	t44_2_2
+	BZ	t44_3_1
+	CLR	C,0
+	JMP	(d44)
+t44_3_1:
+	CLR	C,1
+	JMP	(d44)
+t44_2_2:
+	BZ	t44_3_3
+	CLR	C,2
+	JMP	(d44)
+t44_3_3:
+	CLR	C,3
+	JMP	(d44)
+t44_1_4:
+	BM	t44_2_6
+	BZ	t44_3_5
+	CLR	C,4
+	JMP	(d44)
+t44_3_5:
+	CLR	C,5
+	JMP	(d44)
+t44_2_6:
+	BZ	t44_3_7
+	CLR	C,6
+	JMP	(d44)
+t44_3_7:
+	CLR	C,7
+	JMP	(d44)
+t44_0_8:
+	BL	t44_1_12
+	BM	t44_2_10
+	BZ	t44_3_9
+	CLR	C,8
+	JMP	(d44)
+t44_3_9:
+	CLR	C,9
+	JMP	(d44)
+t44_2_10:
+	BZ	t44_3_11
+	CLR	C,10
+	JMP	(d44)
+t44_3_11:
+	CLR	C,11
+	JMP	(d44)
+t44_1_12:
+	BM	t44_2_14
+	BZ	t44_3_13
+	CLR	C,12
+	JMP	(d44)
+t44_3_13:
+	CLR	C,13
+	JMP	(d44)
+t44_2_14:
+	BZ	t44_3_15
+	CLR	C,14
+	JMP	(d44)
+t44_3_15:
+	CLR	C,15
+	JMP	(d44)
+d44:
+	STR	C,(f_AND4x)
+	STR	A,(r_AND4x)
+# ORI: reg 0x1234, mem 0x0ff0
+	XFR	C,4080
+	STR	C,(cell)
+	XFR	Y,4080
+	XFR	B,4660
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	ORI	Y,B
+	BF	t45_0_8
+	BL	t45_1_4
+	BM	t45_2_2
+	BZ	t45_3_1
+	CLR	C,0
+	JMP	(d45)
+t45_3_1:
+	CLR	C,1
+	JMP	(d45)
+t45_2_2:
+	BZ	t45_3_3
+	CLR	C,2
+	JMP	(d45)
+t45_3_3:
+	CLR	C,3
+	JMP	(d45)
+t45_1_4:
+	BM	t45_2_6
+	BZ	t45_3_5
+	CLR	C,4
+	JMP	(d45)
+t45_3_5:
+	CLR	C,5
+	JMP	(d45)
+t45_2_6:
+	BZ	t45_3_7
+	CLR	C,6
+	JMP	(d45)
+t45_3_7:
+	CLR	C,7
+	JMP	(d45)
+t45_0_8:
+	BL	t45_1_12
+	BM	t45_2_10
+	BZ	t45_3_9
+	CLR	C,8
+	JMP	(d45)
+t45_3_9:
+	CLR	C,9
+	JMP	(d45)
+t45_2_10:
+	BZ	t45_3_11
+	CLR	C,10
+	JMP	(d45)
+t45_3_11:
+	CLR	C,11
+	JMP	(d45)
+t45_1_12:
+	BM	t45_2_14
+	BZ	t45_3_13
+	CLR	C,12
+	JMP	(d45)
+t45_3_13:
+	CLR	C,13
+	JMP	(d45)
+t45_2_14:
+	BZ	t45_3_15
+	CLR	C,14
+	JMP	(d45)
+t45_3_15:
+	CLR	C,15
+	JMP	(d45)
+d45:
+	STR	C,(f_ORI0r)
+	STR	B,(r_ORI0r)
+	XFR	B,4660
+	XFR	A,-1
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	ORI	(cell),B,A
+	BF	t46_0_8
+	BL	t46_1_4
+	BM	t46_2_2
+	BZ	t46_3_1
+	CLR	C,0
+	JMP	(d46)
+t46_3_1:
+	CLR	C,1
+	JMP	(d46)
+t46_2_2:
+	BZ	t46_3_3
+	CLR	C,2
+	JMP	(d46)
+t46_3_3:
+	CLR	C,3
+	JMP	(d46)
+t46_1_4:
+	BM	t46_2_6
+	BZ	t46_3_5
+	CLR	C,4
+	JMP	(d46)
+t46_3_5:
+	CLR	C,5
+	JMP	(d46)
+t46_2_6:
+	BZ	t46_3_7
+	CLR	C,6
+	JMP	(d46)
+t46_3_7:
+	CLR	C,7
+	JMP	(d46)
+t46_0_8:
+	BL	t46_1_12
+	BM	t46_2_10
+	BZ	t46_3_9
+	CLR	C,8
+	JMP	(d46)
+t46_3_9:
+	CLR	C,9
+	JMP	(d46)
+t46_2_10:
+	BZ	t46_3_11
+	CLR	C,10
+	JMP	(d46)
+t46_3_11:
+	CLR	C,11
+	JMP	(d46)
+t46_1_12:
+	BM	t46_2_14
+	BZ	t46_3_13
+	CLR	C,12
+	JMP	(d46)
+t46_3_13:
+	CLR	C,13
+	JMP	(d46)
+t46_2_14:
+	BZ	t46_3_15
+	CLR	C,14
+	JMP	(d46)
+t46_3_15:
+	CLR	C,15
+	JMP	(d46)
+d46:
+	STR	C,(f_ORI0a)
+	STR	A,(r_ORI0a)
+	XFR	X,cell-4
+	XFR	A,4660
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	ORI	(X),A,4
+	BF	t47_0_8
+	BL	t47_1_4
+	BM	t47_2_2
+	BZ	t47_3_1
+	CLR	C,0
+	JMP	(d47)
+t47_3_1:
+	CLR	C,1
+	JMP	(d47)
+t47_2_2:
+	BZ	t47_3_3
+	CLR	C,2
+	JMP	(d47)
+t47_3_3:
+	CLR	C,3
+	JMP	(d47)
+t47_1_4:
+	BM	t47_2_6
+	BZ	t47_3_5
+	CLR	C,4
+	JMP	(d47)
+t47_3_5:
+	CLR	C,5
+	JMP	(d47)
+t47_2_6:
+	BZ	t47_3_7
+	CLR	C,6
+	JMP	(d47)
+t47_3_7:
+	CLR	C,7
+	JMP	(d47)
+t47_0_8:
+	BL	t47_1_12
+	BM	t47_2_10
+	BZ	t47_3_9
+	CLR	C,8
+	JMP	(d47)
+t47_3_9:
+	CLR	C,9
+	JMP	(d47)
+t47_2_10:
+	BZ	t47_3_11
+	CLR	C,10
+	JMP	(d47)
+t47_3_11:
+	CLR	C,11
+	JMP	(d47)
+t47_1_12:
+	BM	t47_2_14
+	BZ	t47_3_13
+	CLR	C,12
+	JMP	(d47)
+t47_3_13:
+	CLR	C,13
+	JMP	(d47)
+t47_2_14:
+	BZ	t47_3_15
+	CLR	C,14
+	JMP	(d47)
+t47_3_15:
+	CLR	C,15
+	JMP	(d47)
+d47:
+	STR	C,(f_ORI0x)
+	STR	A,(r_ORI0x)
+# ORI: reg 0x8000, mem 0x8000
+	XFR	C,32768
+	STR	C,(cell)
+	XFR	Y,32768
+	XFR	B,32768
+	CLR	Z,0
+	ORI	Y,B
+	BF	t48_0_8
+	BL	t48_1_4
+	BM	t48_2_2
+	BZ	t48_3_1
+	CLR	C,0
+	JMP	(d48)
+t48_3_1:
+	CLR	C,1
+	JMP	(d48)
+t48_2_2:
+	BZ	t48_3_3
+	CLR	C,2
+	JMP	(d48)
+t48_3_3:
+	CLR	C,3
+	JMP	(d48)
+t48_1_4:
+	BM	t48_2_6
+	BZ	t48_3_5
+	CLR	C,4
+	JMP	(d48)
+t48_3_5:
+	CLR	C,5
+	JMP	(d48)
+t48_2_6:
+	BZ	t48_3_7
+	CLR	C,6
+	JMP	(d48)
+t48_3_7:
+	CLR	C,7
+	JMP	(d48)
+t48_0_8:
+	BL	t48_1_12
+	BM	t48_2_10
+	BZ	t48_3_9
+	CLR	C,8
+	JMP	(d48)
+t48_3_9:
+	CLR	C,9
+	JMP	(d48)
+t48_2_10:
+	BZ	t48_3_11
+	CLR	C,10
+	JMP	(d48)
+t48_3_11:
+	CLR	C,11
+	JMP	(d48)
+t48_1_12:
+	BM	t48_2_14
+	BZ	t48_3_13
+	CLR	C,12
+	JMP	(d48)
+t48_3_13:
+	CLR	C,13
+	JMP	(d48)
+t48_2_14:
+	BZ	t48_3_15
+	CLR	C,14
+	JMP	(d48)
+t48_3_15:
+	CLR	C,15
+	JMP	(d48)
+d48:
+	STR	C,(f_ORI1r)
+	STR	B,(r_ORI1r)
+	XFR	B,32768
+	XFR	A,-1
+	CLR	Z,0
+	ORI	(cell),B,A
+	BF	t49_0_8
+	BL	t49_1_4
+	BM	t49_2_2
+	BZ	t49_3_1
+	CLR	C,0
+	JMP	(d49)
+t49_3_1:
+	CLR	C,1
+	JMP	(d49)
+t49_2_2:
+	BZ	t49_3_3
+	CLR	C,2
+	JMP	(d49)
+t49_3_3:
+	CLR	C,3
+	JMP	(d49)
+t49_1_4:
+	BM	t49_2_6
+	BZ	t49_3_5
+	CLR	C,4
+	JMP	(d49)
+t49_3_5:
+	CLR	C,5
+	JMP	(d49)
+t49_2_6:
+	BZ	t49_3_7
+	CLR	C,6
+	JMP	(d49)
+t49_3_7:
+	CLR	C,7
+	JMP	(d49)
+t49_0_8:
+	BL	t49_1_12
+	BM	t49_2_10
+	BZ	t49_3_9
+	CLR	C,8
+	JMP	(d49)
+t49_3_9:
+	CLR	C,9
+	JMP	(d49)
+t49_2_10:
+	BZ	t49_3_11
+	CLR	C,10
+	JMP	(d49)
+t49_3_11:
+	CLR	C,11
+	JMP	(d49)
+t49_1_12:
+	BM	t49_2_14
+	BZ	t49_3_13
+	CLR	C,12
+	JMP	(d49)
+t49_3_13:
+	CLR	C,13
+	JMP	(d49)
+t49_2_14:
+	BZ	t49_3_15
+	CLR	C,14
+	JMP	(d49)
+t49_3_15:
+	CLR	C,15
+	JMP	(d49)
+d49:
+	STR	C,(f_ORI1a)
+	STR	A,(r_ORI1a)
+	XFR	X,cell-4
+	XFR	A,32768
+	CLR	Z,0
+	ORI	(X),A,4
+	BF	t50_0_8
+	BL	t50_1_4
+	BM	t50_2_2
+	BZ	t50_3_1
+	CLR	C,0
+	JMP	(d50)
+t50_3_1:
+	CLR	C,1
+	JMP	(d50)
+t50_2_2:
+	BZ	t50_3_3
+	CLR	C,2
+	JMP	(d50)
+t50_3_3:
+	CLR	C,3
+	JMP	(d50)
+t50_1_4:
+	BM	t50_2_6
+	BZ	t50_3_5
+	CLR	C,4
+	JMP	(d50)
+t50_3_5:
+	CLR	C,5
+	JMP	(d50)
+t50_2_6:
+	BZ	t50_3_7
+	CLR	C,6
+	JMP	(d50)
+t50_3_7:
+	CLR	C,7
+	JMP	(d50)
+t50_0_8:
+	BL	t50_1_12
+	BM	t50_2_10
+	BZ	t50_3_9
+	CLR	C,8
+	JMP	(d50)
+t50_3_9:
+	CLR	C,9
+	JMP	(d50)
+t50_2_10:
+	BZ	t50_3_11
+	CLR	C,10
+	JMP	(d50)
+t50_3_11:
+	CLR	C,11
+	JMP	(d50)
+t50_1_12:
+	BM	t50_2_14
+	BZ	t50_3_13
+	CLR	C,12
+	JMP	(d50)
+t50_3_13:
+	CLR	C,13
+	JMP	(d50)
+t50_2_14:
+	BZ	t50_3_15
+	CLR	C,14
+	JMP	(d50)
+t50_3_15:
+	CLR	C,15
+	JMP	(d50)
+d50:
+	STR	C,(f_ORI1x)
+	STR	A,(r_ORI1x)
+# ORI: reg 0x7fff, mem 0x0001
+	XFR	C,1
+	STR	C,(cell)
+	XFR	Y,1
+	XFR	B,32767
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	ORI	Y,B
+	BF	t51_0_8
+	BL	t51_1_4
+	BM	t51_2_2
+	BZ	t51_3_1
+	CLR	C,0
+	JMP	(d51)
+t51_3_1:
+	CLR	C,1
+	JMP	(d51)
+t51_2_2:
+	BZ	t51_3_3
+	CLR	C,2
+	JMP	(d51)
+t51_3_3:
+	CLR	C,3
+	JMP	(d51)
+t51_1_4:
+	BM	t51_2_6
+	BZ	t51_3_5
+	CLR	C,4
+	JMP	(d51)
+t51_3_5:
+	CLR	C,5
+	JMP	(d51)
+t51_2_6:
+	BZ	t51_3_7
+	CLR	C,6
+	JMP	(d51)
+t51_3_7:
+	CLR	C,7
+	JMP	(d51)
+t51_0_8:
+	BL	t51_1_12
+	BM	t51_2_10
+	BZ	t51_3_9
+	CLR	C,8
+	JMP	(d51)
+t51_3_9:
+	CLR	C,9
+	JMP	(d51)
+t51_2_10:
+	BZ	t51_3_11
+	CLR	C,10
+	JMP	(d51)
+t51_3_11:
+	CLR	C,11
+	JMP	(d51)
+t51_1_12:
+	BM	t51_2_14
+	BZ	t51_3_13
+	CLR	C,12
+	JMP	(d51)
+t51_3_13:
+	CLR	C,13
+	JMP	(d51)
+t51_2_14:
+	BZ	t51_3_15
+	CLR	C,14
+	JMP	(d51)
+t51_3_15:
+	CLR	C,15
+	JMP	(d51)
+d51:
+	STR	C,(f_ORI2r)
+	STR	B,(r_ORI2r)
+	XFR	B,32767
+	XFR	A,-1
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	ORI	(cell),B,A
+	BF	t52_0_8
+	BL	t52_1_4
+	BM	t52_2_2
+	BZ	t52_3_1
+	CLR	C,0
+	JMP	(d52)
+t52_3_1:
+	CLR	C,1
+	JMP	(d52)
+t52_2_2:
+	BZ	t52_3_3
+	CLR	C,2
+	JMP	(d52)
+t52_3_3:
+	CLR	C,3
+	JMP	(d52)
+t52_1_4:
+	BM	t52_2_6
+	BZ	t52_3_5
+	CLR	C,4
+	JMP	(d52)
+t52_3_5:
+	CLR	C,5
+	JMP	(d52)
+t52_2_6:
+	BZ	t52_3_7
+	CLR	C,6
+	JMP	(d52)
+t52_3_7:
+	CLR	C,7
+	JMP	(d52)
+t52_0_8:
+	BL	t52_1_12
+	BM	t52_2_10
+	BZ	t52_3_9
+	CLR	C,8
+	JMP	(d52)
+t52_3_9:
+	CLR	C,9
+	JMP	(d52)
+t52_2_10:
+	BZ	t52_3_11
+	CLR	C,10
+	JMP	(d52)
+t52_3_11:
+	CLR	C,11
+	JMP	(d52)
+t52_1_12:
+	BM	t52_2_14
+	BZ	t52_3_13
+	CLR	C,12
+	JMP	(d52)
+t52_3_13:
+	CLR	C,13
+	JMP	(d52)
+t52_2_14:
+	BZ	t52_3_15
+	CLR	C,14
+	JMP	(d52)
+t52_3_15:
+	CLR	C,15
+	JMP	(d52)
+d52:
+	STR	C,(f_ORI2a)
+	STR	A,(r_ORI2a)
+	XFR	X,cell-4
+	XFR	A,32767
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	ORI	(X),A,4
+	BF	t53_0_8
+	BL	t53_1_4
+	BM	t53_2_2
+	BZ	t53_3_1
+	CLR	C,0
+	JMP	(d53)
+t53_3_1:
+	CLR	C,1
+	JMP	(d53)
+t53_2_2:
+	BZ	t53_3_3
+	CLR	C,2
+	JMP	(d53)
+t53_3_3:
+	CLR	C,3
+	JMP	(d53)
+t53_1_4:
+	BM	t53_2_6
+	BZ	t53_3_5
+	CLR	C,4
+	JMP	(d53)
+t53_3_5:
+	CLR	C,5
+	JMP	(d53)
+t53_2_6:
+	BZ	t53_3_7
+	CLR	C,6
+	JMP	(d53)
+t53_3_7:
+	CLR	C,7
+	JMP	(d53)
+t53_0_8:
+	BL	t53_1_12
+	BM	t53_2_10
+	BZ	t53_3_9
+	CLR	C,8
+	JMP	(d53)
+t53_3_9:
+	CLR	C,9
+	JMP	(d53)
+t53_2_10:
+	BZ	t53_3_11
+	CLR	C,10
+	JMP	(d53)
+t53_3_11:
+	CLR	C,11
+	JMP	(d53)
+t53_1_12:
+	BM	t53_2_14
+	BZ	t53_3_13
+	CLR	C,12
+	JMP	(d53)
+t53_3_13:
+	CLR	C,13
+	JMP	(d53)
+t53_2_14:
+	BZ	t53_3_15
+	CLR	C,14
+	JMP	(d53)
+t53_3_15:
+	CLR	C,15
+	JMP	(d53)
+d53:
+	STR	C,(f_ORI2x)
+	STR	A,(r_ORI2x)
+# ORI: reg 0x0005, mem 0x0005
+	XFR	C,5
+	STR	C,(cell)
+	XFR	Y,5
+	XFR	B,5
+	CLR	Z,0
+	ORI	Y,B
+	BF	t54_0_8
+	BL	t54_1_4
+	BM	t54_2_2
+	BZ	t54_3_1
+	CLR	C,0
+	JMP	(d54)
+t54_3_1:
+	CLR	C,1
+	JMP	(d54)
+t54_2_2:
+	BZ	t54_3_3
+	CLR	C,2
+	JMP	(d54)
+t54_3_3:
+	CLR	C,3
+	JMP	(d54)
+t54_1_4:
+	BM	t54_2_6
+	BZ	t54_3_5
+	CLR	C,4
+	JMP	(d54)
+t54_3_5:
+	CLR	C,5
+	JMP	(d54)
+t54_2_6:
+	BZ	t54_3_7
+	CLR	C,6
+	JMP	(d54)
+t54_3_7:
+	CLR	C,7
+	JMP	(d54)
+t54_0_8:
+	BL	t54_1_12
+	BM	t54_2_10
+	BZ	t54_3_9
+	CLR	C,8
+	JMP	(d54)
+t54_3_9:
+	CLR	C,9
+	JMP	(d54)
+t54_2_10:
+	BZ	t54_3_11
+	CLR	C,10
+	JMP	(d54)
+t54_3_11:
+	CLR	C,11
+	JMP	(d54)
+t54_1_12:
+	BM	t54_2_14
+	BZ	t54_3_13
+	CLR	C,12
+	JMP	(d54)
+t54_3_13:
+	CLR	C,13
+	JMP	(d54)
+t54_2_14:
+	BZ	t54_3_15
+	CLR	C,14
+	JMP	(d54)
+t54_3_15:
+	CLR	C,15
+	JMP	(d54)
+d54:
+	STR	C,(f_ORI3r)
+	STR	B,(r_ORI3r)
+	XFR	B,5
+	XFR	A,-1
+	CLR	Z,0
+	ORI	(cell),B,A
+	BF	t55_0_8
+	BL	t55_1_4
+	BM	t55_2_2
+	BZ	t55_3_1
+	CLR	C,0
+	JMP	(d55)
+t55_3_1:
+	CLR	C,1
+	JMP	(d55)
+t55_2_2:
+	BZ	t55_3_3
+	CLR	C,2
+	JMP	(d55)
+t55_3_3:
+	CLR	C,3
+	JMP	(d55)
+t55_1_4:
+	BM	t55_2_6
+	BZ	t55_3_5
+	CLR	C,4
+	JMP	(d55)
+t55_3_5:
+	CLR	C,5
+	JMP	(d55)
+t55_2_6:
+	BZ	t55_3_7
+	CLR	C,6
+	JMP	(d55)
+t55_3_7:
+	CLR	C,7
+	JMP	(d55)
+t55_0_8:
+	BL	t55_1_12
+	BM	t55_2_10
+	BZ	t55_3_9
+	CLR	C,8
+	JMP	(d55)
+t55_3_9:
+	CLR	C,9
+	JMP	(d55)
+t55_2_10:
+	BZ	t55_3_11
+	CLR	C,10
+	JMP	(d55)
+t55_3_11:
+	CLR	C,11
+	JMP	(d55)
+t55_1_12:
+	BM	t55_2_14
+	BZ	t55_3_13
+	CLR	C,12
+	JMP	(d55)
+t55_3_13:
+	CLR	C,13
+	JMP	(d55)
+t55_2_14:
+	BZ	t55_3_15
+	CLR	C,14
+	JMP	(d55)
+t55_3_15:
+	CLR	C,15
+	JMP	(d55)
+d55:
+	STR	C,(f_ORI3a)
+	STR	A,(r_ORI3a)
+	XFR	X,cell-4
+	XFR	A,5
+	CLR	Z,0
+	ORI	(X),A,4
+	BF	t56_0_8
+	BL	t56_1_4
+	BM	t56_2_2
+	BZ	t56_3_1
+	CLR	C,0
+	JMP	(d56)
+t56_3_1:
+	CLR	C,1
+	JMP	(d56)
+t56_2_2:
+	BZ	t56_3_3
+	CLR	C,2
+	JMP	(d56)
+t56_3_3:
+	CLR	C,3
+	JMP	(d56)
+t56_1_4:
+	BM	t56_2_6
+	BZ	t56_3_5
+	CLR	C,4
+	JMP	(d56)
+t56_3_5:
+	CLR	C,5
+	JMP	(d56)
+t56_2_6:
+	BZ	t56_3_7
+	CLR	C,6
+	JMP	(d56)
+t56_3_7:
+	CLR	C,7
+	JMP	(d56)
+t56_0_8:
+	BL	t56_1_12
+	BM	t56_2_10
+	BZ	t56_3_9
+	CLR	C,8
+	JMP	(d56)
+t56_3_9:
+	CLR	C,9
+	JMP	(d56)
+t56_2_10:
+	BZ	t56_3_11
+	CLR	C,10
+	JMP	(d56)
+t56_3_11:
+	CLR	C,11
+	JMP	(d56)
+t56_1_12:
+	BM	t56_2_14
+	BZ	t56_3_13
+	CLR	C,12
+	JMP	(d56)
+t56_3_13:
+	CLR	C,13
+	JMP	(d56)
+t56_2_14:
+	BZ	t56_3_15
+	CLR	C,14
+	JMP	(d56)
+t56_3_15:
+	CLR	C,15
+	JMP	(d56)
+d56:
+	STR	C,(f_ORI3x)
+	STR	A,(r_ORI3x)
+# ORI: reg 0x0001, mem 0x8000
+	XFR	C,32768
+	STR	C,(cell)
+	XFR	Y,32768
+	XFR	B,1
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	ORI	Y,B
+	BF	t57_0_8
+	BL	t57_1_4
+	BM	t57_2_2
+	BZ	t57_3_1
+	CLR	C,0
+	JMP	(d57)
+t57_3_1:
+	CLR	C,1
+	JMP	(d57)
+t57_2_2:
+	BZ	t57_3_3
+	CLR	C,2
+	JMP	(d57)
+t57_3_3:
+	CLR	C,3
+	JMP	(d57)
+t57_1_4:
+	BM	t57_2_6
+	BZ	t57_3_5
+	CLR	C,4
+	JMP	(d57)
+t57_3_5:
+	CLR	C,5
+	JMP	(d57)
+t57_2_6:
+	BZ	t57_3_7
+	CLR	C,6
+	JMP	(d57)
+t57_3_7:
+	CLR	C,7
+	JMP	(d57)
+t57_0_8:
+	BL	t57_1_12
+	BM	t57_2_10
+	BZ	t57_3_9
+	CLR	C,8
+	JMP	(d57)
+t57_3_9:
+	CLR	C,9
+	JMP	(d57)
+t57_2_10:
+	BZ	t57_3_11
+	CLR	C,10
+	JMP	(d57)
+t57_3_11:
+	CLR	C,11
+	JMP	(d57)
+t57_1_12:
+	BM	t57_2_14
+	BZ	t57_3_13
+	CLR	C,12
+	JMP	(d57)
+t57_3_13:
+	CLR	C,13
+	JMP	(d57)
+t57_2_14:
+	BZ	t57_3_15
+	CLR	C,14
+	JMP	(d57)
+t57_3_15:
+	CLR	C,15
+	JMP	(d57)
+d57:
+	STR	C,(f_ORI4r)
+	STR	B,(r_ORI4r)
+	XFR	B,1
+	XFR	A,-1
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	ORI	(cell),B,A
+	BF	t58_0_8
+	BL	t58_1_4
+	BM	t58_2_2
+	BZ	t58_3_1
+	CLR	C,0
+	JMP	(d58)
+t58_3_1:
+	CLR	C,1
+	JMP	(d58)
+t58_2_2:
+	BZ	t58_3_3
+	CLR	C,2
+	JMP	(d58)
+t58_3_3:
+	CLR	C,3
+	JMP	(d58)
+t58_1_4:
+	BM	t58_2_6
+	BZ	t58_3_5
+	CLR	C,4
+	JMP	(d58)
+t58_3_5:
+	CLR	C,5
+	JMP	(d58)
+t58_2_6:
+	BZ	t58_3_7
+	CLR	C,6
+	JMP	(d58)
+t58_3_7:
+	CLR	C,7
+	JMP	(d58)
+t58_0_8:
+	BL	t58_1_12
+	BM	t58_2_10
+	BZ	t58_3_9
+	CLR	C,8
+	JMP	(d58)
+t58_3_9:
+	CLR	C,9
+	JMP	(d58)
+t58_2_10:
+	BZ	t58_3_11
+	CLR	C,10
+	JMP	(d58)
+t58_3_11:
+	CLR	C,11
+	JMP	(d58)
+t58_1_12:
+	BM	t58_2_14
+	BZ	t58_3_13
+	CLR	C,12
+	JMP	(d58)
+t58_3_13:
+	CLR	C,13
+	JMP	(d58)
+t58_2_14:
+	BZ	t58_3_15
+	CLR	C,14
+	JMP	(d58)
+t58_3_15:
+	CLR	C,15
+	JMP	(d58)
+d58:
+	STR	C,(f_ORI4a)
+	STR	A,(r_ORI4a)
+	XFR	X,cell-4
+	XFR	A,1
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	ORI	(X),A,4
+	BF	t59_0_8
+	BL	t59_1_4
+	BM	t59_2_2
+	BZ	t59_3_1
+	CLR	C,0
+	JMP	(d59)
+t59_3_1:
+	CLR	C,1
+	JMP	(d59)
+t59_2_2:
+	BZ	t59_3_3
+	CLR	C,2
+	JMP	(d59)
+t59_3_3:
+	CLR	C,3
+	JMP	(d59)
+t59_1_4:
+	BM	t59_2_6
+	BZ	t59_3_5
+	CLR	C,4
+	JMP	(d59)
+t59_3_5:
+	CLR	C,5
+	JMP	(d59)
+t59_2_6:
+	BZ	t59_3_7
+	CLR	C,6
+	JMP	(d59)
+t59_3_7:
+	CLR	C,7
+	JMP	(d59)
+t59_0_8:
+	BL	t59_1_12
+	BM	t59_2_10
+	BZ	t59_3_9
+	CLR	C,8
+	JMP	(d59)
+t59_3_9:
+	CLR	C,9
+	JMP	(d59)
+t59_2_10:
+	BZ	t59_3_11
+	CLR	C,10
+	JMP	(d59)
+t59_3_11:
+	CLR	C,11
+	JMP	(d59)
+t59_1_12:
+	BM	t59_2_14
+	BZ	t59_3_13
+	CLR	C,12
+	JMP	(d59)
+t59_3_13:
+	CLR	C,13
+	JMP	(d59)
+t59_2_14:
+	BZ	t59_3_15
+	CLR	C,14
+	JMP	(d59)
+t59_3_15:
+	CLR	C,15
+	JMP	(d59)
+d59:
+	STR	C,(f_ORI4x)
+	STR	A,(r_ORI4x)
+# ORE: reg 0x1234, mem 0x0ff0
+	XFR	C,4080
+	STR	C,(cell)
+	XFR	Y,4080
+	XFR	B,4660
+	CLR	Z,0
+	ORE	Y,B
+	BF	t60_0_8
+	BL	t60_1_4
+	BM	t60_2_2
+	BZ	t60_3_1
+	CLR	C,0
+	JMP	(d60)
+t60_3_1:
+	CLR	C,1
+	JMP	(d60)
+t60_2_2:
+	BZ	t60_3_3
+	CLR	C,2
+	JMP	(d60)
+t60_3_3:
+	CLR	C,3
+	JMP	(d60)
+t60_1_4:
+	BM	t60_2_6
+	BZ	t60_3_5
+	CLR	C,4
+	JMP	(d60)
+t60_3_5:
+	CLR	C,5
+	JMP	(d60)
+t60_2_6:
+	BZ	t60_3_7
+	CLR	C,6
+	JMP	(d60)
+t60_3_7:
+	CLR	C,7
+	JMP	(d60)
+t60_0_8:
+	BL	t60_1_12
+	BM	t60_2_10
+	BZ	t60_3_9
+	CLR	C,8
+	JMP	(d60)
+t60_3_9:
+	CLR	C,9
+	JMP	(d60)
+t60_2_10:
+	BZ	t60_3_11
+	CLR	C,10
+	JMP	(d60)
+t60_3_11:
+	CLR	C,11
+	JMP	(d60)
+t60_1_12:
+	BM	t60_2_14
+	BZ	t60_3_13
+	CLR	C,12
+	JMP	(d60)
+t60_3_13:
+	CLR	C,13
+	JMP	(d60)
+t60_2_14:
+	BZ	t60_3_15
+	CLR	C,14
+	JMP	(d60)
+t60_3_15:
+	CLR	C,15
+	JMP	(d60)
+d60:
+	STR	C,(f_ORE0r)
+	STR	B,(r_ORE0r)
+	XFR	B,4660
+	XFR	A,-1
+	CLR	Z,0
+	ORE	(cell),B,A
+	BF	t61_0_8
+	BL	t61_1_4
+	BM	t61_2_2
+	BZ	t61_3_1
+	CLR	C,0
+	JMP	(d61)
+t61_3_1:
+	CLR	C,1
+	JMP	(d61)
+t61_2_2:
+	BZ	t61_3_3
+	CLR	C,2
+	JMP	(d61)
+t61_3_3:
+	CLR	C,3
+	JMP	(d61)
+t61_1_4:
+	BM	t61_2_6
+	BZ	t61_3_5
+	CLR	C,4
+	JMP	(d61)
+t61_3_5:
+	CLR	C,5
+	JMP	(d61)
+t61_2_6:
+	BZ	t61_3_7
+	CLR	C,6
+	JMP	(d61)
+t61_3_7:
+	CLR	C,7
+	JMP	(d61)
+t61_0_8:
+	BL	t61_1_12
+	BM	t61_2_10
+	BZ	t61_3_9
+	CLR	C,8
+	JMP	(d61)
+t61_3_9:
+	CLR	C,9
+	JMP	(d61)
+t61_2_10:
+	BZ	t61_3_11
+	CLR	C,10
+	JMP	(d61)
+t61_3_11:
+	CLR	C,11
+	JMP	(d61)
+t61_1_12:
+	BM	t61_2_14
+	BZ	t61_3_13
+	CLR	C,12
+	JMP	(d61)
+t61_3_13:
+	CLR	C,13
+	JMP	(d61)
+t61_2_14:
+	BZ	t61_3_15
+	CLR	C,14
+	JMP	(d61)
+t61_3_15:
+	CLR	C,15
+	JMP	(d61)
+d61:
+	STR	C,(f_ORE0a)
+	STR	A,(r_ORE0a)
+	XFR	X,cell-4
+	XFR	A,4660
+	CLR	Z,0
+	ORE	(X),A,4
+	BF	t62_0_8
+	BL	t62_1_4
+	BM	t62_2_2
+	BZ	t62_3_1
+	CLR	C,0
+	JMP	(d62)
+t62_3_1:
+	CLR	C,1
+	JMP	(d62)
+t62_2_2:
+	BZ	t62_3_3
+	CLR	C,2
+	JMP	(d62)
+t62_3_3:
+	CLR	C,3
+	JMP	(d62)
+t62_1_4:
+	BM	t62_2_6
+	BZ	t62_3_5
+	CLR	C,4
+	JMP	(d62)
+t62_3_5:
+	CLR	C,5
+	JMP	(d62)
+t62_2_6:
+	BZ	t62_3_7
+	CLR	C,6
+	JMP	(d62)
+t62_3_7:
+	CLR	C,7
+	JMP	(d62)
+t62_0_8:
+	BL	t62_1_12
+	BM	t62_2_10
+	BZ	t62_3_9
+	CLR	C,8
+	JMP	(d62)
+t62_3_9:
+	CLR	C,9
+	JMP	(d62)
+t62_2_10:
+	BZ	t62_3_11
+	CLR	C,10
+	JMP	(d62)
+t62_3_11:
+	CLR	C,11
+	JMP	(d62)
+t62_1_12:
+	BM	t62_2_14
+	BZ	t62_3_13
+	CLR	C,12
+	JMP	(d62)
+t62_3_13:
+	CLR	C,13
+	JMP	(d62)
+t62_2_14:
+	BZ	t62_3_15
+	CLR	C,14
+	JMP	(d62)
+t62_3_15:
+	CLR	C,15
+	JMP	(d62)
+d62:
+	STR	C,(f_ORE0x)
+	STR	A,(r_ORE0x)
+# ORE: reg 0x8000, mem 0x8000
+	XFR	C,32768
+	STR	C,(cell)
+	XFR	Y,32768
+	XFR	B,32768
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	ORE	Y,B
+	BF	t63_0_8
+	BL	t63_1_4
+	BM	t63_2_2
+	BZ	t63_3_1
+	CLR	C,0
+	JMP	(d63)
+t63_3_1:
+	CLR	C,1
+	JMP	(d63)
+t63_2_2:
+	BZ	t63_3_3
+	CLR	C,2
+	JMP	(d63)
+t63_3_3:
+	CLR	C,3
+	JMP	(d63)
+t63_1_4:
+	BM	t63_2_6
+	BZ	t63_3_5
+	CLR	C,4
+	JMP	(d63)
+t63_3_5:
+	CLR	C,5
+	JMP	(d63)
+t63_2_6:
+	BZ	t63_3_7
+	CLR	C,6
+	JMP	(d63)
+t63_3_7:
+	CLR	C,7
+	JMP	(d63)
+t63_0_8:
+	BL	t63_1_12
+	BM	t63_2_10
+	BZ	t63_3_9
+	CLR	C,8
+	JMP	(d63)
+t63_3_9:
+	CLR	C,9
+	JMP	(d63)
+t63_2_10:
+	BZ	t63_3_11
+	CLR	C,10
+	JMP	(d63)
+t63_3_11:
+	CLR	C,11
+	JMP	(d63)
+t63_1_12:
+	BM	t63_2_14
+	BZ	t63_3_13
+	CLR	C,12
+	JMP	(d63)
+t63_3_13:
+	CLR	C,13
+	JMP	(d63)
+t63_2_14:
+	BZ	t63_3_15
+	CLR	C,14
+	JMP	(d63)
+t63_3_15:
+	CLR	C,15
+	JMP	(d63)
+d63:
+	STR	C,(f_ORE1r)
+	STR	B,(r_ORE1r)
+	XFR	B,32768
+	XFR	A,-1
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	ORE	(cell),B,A
+	BF	t64_0_8
+	BL	t64_1_4
+	BM	t64_2_2
+	BZ	t64_3_1
+	CLR	C,0
+	JMP	(d64)
+t64_3_1:
+	CLR	C,1
+	JMP	(d64)
+t64_2_2:
+	BZ	t64_3_3
+	CLR	C,2
+	JMP	(d64)
+t64_3_3:
+	CLR	C,3
+	JMP	(d64)
+t64_1_4:
+	BM	t64_2_6
+	BZ	t64_3_5
+	CLR	C,4
+	JMP	(d64)
+t64_3_5:
+	CLR	C,5
+	JMP	(d64)
+t64_2_6:
+	BZ	t64_3_7
+	CLR	C,6
+	JMP	(d64)
+t64_3_7:
+	CLR	C,7
+	JMP	(d64)
+t64_0_8:
+	BL	t64_1_12
+	BM	t64_2_10
+	BZ	t64_3_9
+	CLR	C,8
+	JMP	(d64)
+t64_3_9:
+	CLR	C,9
+	JMP	(d64)
+t64_2_10:
+	BZ	t64_3_11
+	CLR	C,10
+	JMP	(d64)
+t64_3_11:
+	CLR	C,11
+	JMP	(d64)
+t64_1_12:
+	BM	t64_2_14
+	BZ	t64_3_13
+	CLR	C,12
+	JMP	(d64)
+t64_3_13:
+	CLR	C,13
+	JMP	(d64)
+t64_2_14:
+	BZ	t64_3_15
+	CLR	C,14
+	JMP	(d64)
+t64_3_15:
+	CLR	C,15
+	JMP	(d64)
+d64:
+	STR	C,(f_ORE1a)
+	STR	A,(r_ORE1a)
+	XFR	X,cell-4
+	XFR	A,32768
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	ORE	(X),A,4
+	BF	t65_0_8
+	BL	t65_1_4
+	BM	t65_2_2
+	BZ	t65_3_1
+	CLR	C,0
+	JMP	(d65)
+t65_3_1:
+	CLR	C,1
+	JMP	(d65)
+t65_2_2:
+	BZ	t65_3_3
+	CLR	C,2
+	JMP	(d65)
+t65_3_3:
+	CLR	C,3
+	JMP	(d65)
+t65_1_4:
+	BM	t65_2_6
+	BZ	t65_3_5
+	CLR	C,4
+	JMP	(d65)
+t65_3_5:
+	CLR	C,5
+	JMP	(d65)
+t65_2_6:
+	BZ	t65_3_7
+	CLR	C,6
+	JMP	(d65)
+t65_3_7:
+	CLR	C,7
+	JMP	(d65)
+t65_0_8:
+	BL	t65_1_12
+	BM	t65_2_10
+	BZ	t65_3_9
+	CLR	C,8
+	JMP	(d65)
+t65_3_9:
+	CLR	C,9
+	JMP	(d65)
+t65_2_10:
+	BZ	t65_3_11
+	CLR	C,10
+	JMP	(d65)
+t65_3_11:
+	CLR	C,11
+	JMP	(d65)
+t65_1_12:
+	BM	t65_2_14
+	BZ	t65_3_13
+	CLR	C,12
+	JMP	(d65)
+t65_3_13:
+	CLR	C,13
+	JMP	(d65)
+t65_2_14:
+	BZ	t65_3_15
+	CLR	C,14
+	JMP	(d65)
+t65_3_15:
+	CLR	C,15
+	JMP	(d65)
+d65:
+	STR	C,(f_ORE1x)
+	STR	A,(r_ORE1x)
+# ORE: reg 0x7fff, mem 0x0001
+	XFR	C,1
+	STR	C,(cell)
+	XFR	Y,1
+	XFR	B,32767
+	CLR	Z,0
+	ORE	Y,B
+	BF	t66_0_8
+	BL	t66_1_4
+	BM	t66_2_2
+	BZ	t66_3_1
+	CLR	C,0
+	JMP	(d66)
+t66_3_1:
+	CLR	C,1
+	JMP	(d66)
+t66_2_2:
+	BZ	t66_3_3
+	CLR	C,2
+	JMP	(d66)
+t66_3_3:
+	CLR	C,3
+	JMP	(d66)
+t66_1_4:
+	BM	t66_2_6
+	BZ	t66_3_5
+	CLR	C,4
+	JMP	(d66)
+t66_3_5:
+	CLR	C,5
+	JMP	(d66)
+t66_2_6:
+	BZ	t66_3_7
+	CLR	C,6
+	JMP	(d66)
+t66_3_7:
+	CLR	C,7
+	JMP	(d66)
+t66_0_8:
+	BL	t66_1_12
+	BM	t66_2_10
+	BZ	t66_3_9
+	CLR	C,8
+	JMP	(d66)
+t66_3_9:
+	CLR	C,9
+	JMP	(d66)
+t66_2_10:
+	BZ	t66_3_11
+	CLR	C,10
+	JMP	(d66)
+t66_3_11:
+	CLR	C,11
+	JMP	(d66)
+t66_1_12:
+	BM	t66_2_14
+	BZ	t66_3_13
+	CLR	C,12
+	JMP	(d66)
+t66_3_13:
+	CLR	C,13
+	JMP	(d66)
+t66_2_14:
+	BZ	t66_3_15
+	CLR	C,14
+	JMP	(d66)
+t66_3_15:
+	CLR	C,15
+	JMP	(d66)
+d66:
+	STR	C,(f_ORE2r)
+	STR	B,(r_ORE2r)
+	XFR	B,32767
+	XFR	A,-1
+	CLR	Z,0
+	ORE	(cell),B,A
+	BF	t67_0_8
+	BL	t67_1_4
+	BM	t67_2_2
+	BZ	t67_3_1
+	CLR	C,0
+	JMP	(d67)
+t67_3_1:
+	CLR	C,1
+	JMP	(d67)
+t67_2_2:
+	BZ	t67_3_3
+	CLR	C,2
+	JMP	(d67)
+t67_3_3:
+	CLR	C,3
+	JMP	(d67)
+t67_1_4:
+	BM	t67_2_6
+	BZ	t67_3_5
+	CLR	C,4
+	JMP	(d67)
+t67_3_5:
+	CLR	C,5
+	JMP	(d67)
+t67_2_6:
+	BZ	t67_3_7
+	CLR	C,6
+	JMP	(d67)
+t67_3_7:
+	CLR	C,7
+	JMP	(d67)
+t67_0_8:
+	BL	t67_1_12
+	BM	t67_2_10
+	BZ	t67_3_9
+	CLR	C,8
+	JMP	(d67)
+t67_3_9:
+	CLR	C,9
+	JMP	(d67)
+t67_2_10:
+	BZ	t67_3_11
+	CLR	C,10
+	JMP	(d67)
+t67_3_11:
+	CLR	C,11
+	JMP	(d67)
+t67_1_12:
+	BM	t67_2_14
+	BZ	t67_3_13
+	CLR	C,12
+	JMP	(d67)
+t67_3_13:
+	CLR	C,13
+	JMP	(d67)
+t67_2_14:
+	BZ	t67_3_15
+	CLR	C,14
+	JMP	(d67)
+t67_3_15:
+	CLR	C,15
+	JMP	(d67)
+d67:
+	STR	C,(f_ORE2a)
+	STR	A,(r_ORE2a)
+	XFR	X,cell-4
+	XFR	A,32767
+	CLR	Z,0
+	ORE	(X),A,4
+	BF	t68_0_8
+	BL	t68_1_4
+	BM	t68_2_2
+	BZ	t68_3_1
+	CLR	C,0
+	JMP	(d68)
+t68_3_1:
+	CLR	C,1
+	JMP	(d68)
+t68_2_2:
+	BZ	t68_3_3
+	CLR	C,2
+	JMP	(d68)
+t68_3_3:
+	CLR	C,3
+	JMP	(d68)
+t68_1_4:
+	BM	t68_2_6
+	BZ	t68_3_5
+	CLR	C,4
+	JMP	(d68)
+t68_3_5:
+	CLR	C,5
+	JMP	(d68)
+t68_2_6:
+	BZ	t68_3_7
+	CLR	C,6
+	JMP	(d68)
+t68_3_7:
+	CLR	C,7
+	JMP	(d68)
+t68_0_8:
+	BL	t68_1_12
+	BM	t68_2_10
+	BZ	t68_3_9
+	CLR	C,8
+	JMP	(d68)
+t68_3_9:
+	CLR	C,9
+	JMP	(d68)
+t68_2_10:
+	BZ	t68_3_11
+	CLR	C,10
+	JMP	(d68)
+t68_3_11:
+	CLR	C,11
+	JMP	(d68)
+t68_1_12:
+	BM	t68_2_14
+	BZ	t68_3_13
+	CLR	C,12
+	JMP	(d68)
+t68_3_13:
+	CLR	C,13
+	JMP	(d68)
+t68_2_14:
+	BZ	t68_3_15
+	CLR	C,14
+	JMP	(d68)
+t68_3_15:
+	CLR	C,15
+	JMP	(d68)
+d68:
+	STR	C,(f_ORE2x)
+	STR	A,(r_ORE2x)
+# ORE: reg 0x0005, mem 0x0005
+	XFR	C,5
+	STR	C,(cell)
+	XFR	Y,5
+	XFR	B,5
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	ORE	Y,B
+	BF	t69_0_8
+	BL	t69_1_4
+	BM	t69_2_2
+	BZ	t69_3_1
+	CLR	C,0
+	JMP	(d69)
+t69_3_1:
+	CLR	C,1
+	JMP	(d69)
+t69_2_2:
+	BZ	t69_3_3
+	CLR	C,2
+	JMP	(d69)
+t69_3_3:
+	CLR	C,3
+	JMP	(d69)
+t69_1_4:
+	BM	t69_2_6
+	BZ	t69_3_5
+	CLR	C,4
+	JMP	(d69)
+t69_3_5:
+	CLR	C,5
+	JMP	(d69)
+t69_2_6:
+	BZ	t69_3_7
+	CLR	C,6
+	JMP	(d69)
+t69_3_7:
+	CLR	C,7
+	JMP	(d69)
+t69_0_8:
+	BL	t69_1_12
+	BM	t69_2_10
+	BZ	t69_3_9
+	CLR	C,8
+	JMP	(d69)
+t69_3_9:
+	CLR	C,9
+	JMP	(d69)
+t69_2_10:
+	BZ	t69_3_11
+	CLR	C,10
+	JMP	(d69)
+t69_3_11:
+	CLR	C,11
+	JMP	(d69)
+t69_1_12:
+	BM	t69_2_14
+	BZ	t69_3_13
+	CLR	C,12
+	JMP	(d69)
+t69_3_13:
+	CLR	C,13
+	JMP	(d69)
+t69_2_14:
+	BZ	t69_3_15
+	CLR	C,14
+	JMP	(d69)
+t69_3_15:
+	CLR	C,15
+	JMP	(d69)
+d69:
+	STR	C,(f_ORE3r)
+	STR	B,(r_ORE3r)
+	XFR	B,5
+	XFR	A,-1
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	ORE	(cell),B,A
+	BF	t70_0_8
+	BL	t70_1_4
+	BM	t70_2_2
+	BZ	t70_3_1
+	CLR	C,0
+	JMP	(d70)
+t70_3_1:
+	CLR	C,1
+	JMP	(d70)
+t70_2_2:
+	BZ	t70_3_3
+	CLR	C,2
+	JMP	(d70)
+t70_3_3:
+	CLR	C,3
+	JMP	(d70)
+t70_1_4:
+	BM	t70_2_6
+	BZ	t70_3_5
+	CLR	C,4
+	JMP	(d70)
+t70_3_5:
+	CLR	C,5
+	JMP	(d70)
+t70_2_6:
+	BZ	t70_3_7
+	CLR	C,6
+	JMP	(d70)
+t70_3_7:
+	CLR	C,7
+	JMP	(d70)
+t70_0_8:
+	BL	t70_1_12
+	BM	t70_2_10
+	BZ	t70_3_9
+	CLR	C,8
+	JMP	(d70)
+t70_3_9:
+	CLR	C,9
+	JMP	(d70)
+t70_2_10:
+	BZ	t70_3_11
+	CLR	C,10
+	JMP	(d70)
+t70_3_11:
+	CLR	C,11
+	JMP	(d70)
+t70_1_12:
+	BM	t70_2_14
+	BZ	t70_3_13
+	CLR	C,12
+	JMP	(d70)
+t70_3_13:
+	CLR	C,13
+	JMP	(d70)
+t70_2_14:
+	BZ	t70_3_15
+	CLR	C,14
+	JMP	(d70)
+t70_3_15:
+	CLR	C,15
+	JMP	(d70)
+d70:
+	STR	C,(f_ORE3a)
+	STR	A,(r_ORE3a)
+	XFR	X,cell-4
+	XFR	A,5
+	XFR	Z,-1
+	XFR	C,-32768
+	ADD	Z,C
+	ORE	(X),A,4
+	BF	t71_0_8
+	BL	t71_1_4
+	BM	t71_2_2
+	BZ	t71_3_1
+	CLR	C,0
+	JMP	(d71)
+t71_3_1:
+	CLR	C,1
+	JMP	(d71)
+t71_2_2:
+	BZ	t71_3_3
+	CLR	C,2
+	JMP	(d71)
+t71_3_3:
+	CLR	C,3
+	JMP	(d71)
+t71_1_4:
+	BM	t71_2_6
+	BZ	t71_3_5
+	CLR	C,4
+	JMP	(d71)
+t71_3_5:
+	CLR	C,5
+	JMP	(d71)
+t71_2_6:
+	BZ	t71_3_7
+	CLR	C,6
+	JMP	(d71)
+t71_3_7:
+	CLR	C,7
+	JMP	(d71)
+t71_0_8:
+	BL	t71_1_12
+	BM	t71_2_10
+	BZ	t71_3_9
+	CLR	C,8
+	JMP	(d71)
+t71_3_9:
+	CLR	C,9
+	JMP	(d71)
+t71_2_10:
+	BZ	t71_3_11
+	CLR	C,10
+	JMP	(d71)
+t71_3_11:
+	CLR	C,11
+	JMP	(d71)
+t71_1_12:
+	BM	t71_2_14
+	BZ	t71_3_13
+	CLR	C,12
+	JMP	(d71)
+t71_3_13:
+	CLR	C,13
+	JMP	(d71)
+t71_2_14:
+	BZ	t71_3_15
+	CLR	C,14
+	JMP	(d71)
+t71_3_15:
+	CLR	C,15
+	JMP	(d71)
+d71:
+	STR	C,(f_ORE3x)
+	STR	A,(r_ORE3x)
+# ORE: reg 0x0001, mem 0x8000
+	XFR	C,32768
+	STR	C,(cell)
+	XFR	Y,32768
+	XFR	B,1
+	CLR	Z,0
+	ORE	Y,B
+	BF	t72_0_8
+	BL	t72_1_4
+	BM	t72_2_2
+	BZ	t72_3_1
+	CLR	C,0
+	JMP	(d72)
+t72_3_1:
+	CLR	C,1
+	JMP	(d72)
+t72_2_2:
+	BZ	t72_3_3
+	CLR	C,2
+	JMP	(d72)
+t72_3_3:
+	CLR	C,3
+	JMP	(d72)
+t72_1_4:
+	BM	t72_2_6
+	BZ	t72_3_5
+	CLR	C,4
+	JMP	(d72)
+t72_3_5:
+	CLR	C,5
+	JMP	(d72)
+t72_2_6:
+	BZ	t72_3_7
+	CLR	C,6
+	JMP	(d72)
+t72_3_7:
+	CLR	C,7
+	JMP	(d72)
+t72_0_8:
+	BL	t72_1_12
+	BM	t72_2_10
+	BZ	t72_3_9
+	CLR	C,8
+	JMP	(d72)
+t72_3_9:
+	CLR	C,9
+	JMP	(d72)
+t72_2_10:
+	BZ	t72_3_11
+	CLR	C,10
+	JMP	(d72)
+t72_3_11:
+	CLR	C,11
+	JMP	(d72)
+t72_1_12:
+	BM	t72_2_14
+	BZ	t72_3_13
+	CLR	C,12
+	JMP	(d72)
+t72_3_13:
+	CLR	C,13
+	JMP	(d72)
+t72_2_14:
+	BZ	t72_3_15
+	CLR	C,14
+	JMP	(d72)
+t72_3_15:
+	CLR	C,15
+	JMP	(d72)
+d72:
+	STR	C,(f_ORE4r)
+	STR	B,(r_ORE4r)
+	XFR	B,1
+	XFR	A,-1
+	CLR	Z,0
+	ORE	(cell),B,A
+	BF	t73_0_8
+	BL	t73_1_4
+	BM	t73_2_2
+	BZ	t73_3_1
+	CLR	C,0
+	JMP	(d73)
+t73_3_1:
+	CLR	C,1
+	JMP	(d73)
+t73_2_2:
+	BZ	t73_3_3
+	CLR	C,2
+	JMP	(d73)
+t73_3_3:
+	CLR	C,3
+	JMP	(d73)
+t73_1_4:
+	BM	t73_2_6
+	BZ	t73_3_5
+	CLR	C,4
+	JMP	(d73)
+t73_3_5:
+	CLR	C,5
+	JMP	(d73)
+t73_2_6:
+	BZ	t73_3_7
+	CLR	C,6
+	JMP	(d73)
+t73_3_7:
+	CLR	C,7
+	JMP	(d73)
+t73_0_8:
+	BL	t73_1_12
+	BM	t73_2_10
+	BZ	t73_3_9
+	CLR	C,8
+	JMP	(d73)
+t73_3_9:
+	CLR	C,9
+	JMP	(d73)
+t73_2_10:
+	BZ	t73_3_11
+	CLR	C,10
+	JMP	(d73)
+t73_3_11:
+	CLR	C,11
+	JMP	(d73)
+t73_1_12:
+	BM	t73_2_14
+	BZ	t73_3_13
+	CLR	C,12
+	JMP	(d73)
+t73_3_13:
+	CLR	C,13
+	JMP	(d73)
+t73_2_14:
+	BZ	t73_3_15
+	CLR	C,14
+	JMP	(d73)
+t73_3_15:
+	CLR	C,15
+	JMP	(d73)
+d73:
+	STR	C,(f_ORE4a)
+	STR	A,(r_ORE4a)
+	XFR	X,cell-4
+	XFR	A,1
+	CLR	Z,0
+	ORE	(X),A,4
+	BF	t74_0_8
+	BL	t74_1_4
+	BM	t74_2_2
+	BZ	t74_3_1
+	CLR	C,0
+	JMP	(d74)
+t74_3_1:
+	CLR	C,1
+	JMP	(d74)
+t74_2_2:
+	BZ	t74_3_3
+	CLR	C,2
+	JMP	(d74)
+t74_3_3:
+	CLR	C,3
+	JMP	(d74)
+t74_1_4:
+	BM	t74_2_6
+	BZ	t74_3_5
+	CLR	C,4
+	JMP	(d74)
+t74_3_5:
+	CLR	C,5
+	JMP	(d74)
+t74_2_6:
+	BZ	t74_3_7
+	CLR	C,6
+	JMP	(d74)
+t74_3_7:
+	CLR	C,7
+	JMP	(d74)
+t74_0_8:
+	BL	t74_1_12
+	BM	t74_2_10
+	BZ	t74_3_9
+	CLR	C,8
+	JMP	(d74)
+t74_3_9:
+	CLR	C,9
+	JMP	(d74)
+t74_2_10:
+	BZ	t74_3_11
+	CLR	C,10
+	JMP	(d74)
+t74_3_11:
+	CLR	C,11
+	JMP	(d74)
+t74_1_12:
+	BM	t74_2_14
+	BZ	t74_3_13
+	CLR	C,12
+	JMP	(d74)
+t74_3_13:
+	CLR	C,13
+	JMP	(d74)
+t74_2_14:
+	BZ	t74_3_15
+	CLR	C,14
+	JMP	(d74)
+t74_3_15:
+	CLR	C,15
+	JMP	(d74)
+d74:
+	STR	C,(f_ORE4x)
+	STR	A,(r_ORE4x)
+tstart:
+	XFR	B,5
+	XFR	(cell),Y
+	ADD	Y,B
+	ADD	(cell),B,A
+	XFR	X,cell-4
+	XFR	(X),Y,4
+	ADD	Y,A
+	ADD	(X),A,4
+	SUB	(cell),B,A
+tend:
+	POP	X,1
+	RSR
+	.data
+cell:	.word	0
+f_ADD0r:	.word	0
+r_ADD0r:	.word	0
+f_ADD0a:	.word	0
+r_ADD0a:	.word	0
+f_ADD0x:	.word	0
+r_ADD0x:	.word	0
+f_ADD1r:	.word	0
+r_ADD1r:	.word	0
+f_ADD1a:	.word	0
+r_ADD1a:	.word	0
+f_ADD1x:	.word	0
+r_ADD1x:	.word	0
+f_ADD2r:	.word	0
+r_ADD2r:	.word	0
+f_ADD2a:	.word	0
+r_ADD2a:	.word	0
+f_ADD2x:	.word	0
+r_ADD2x:	.word	0
+f_ADD3r:	.word	0
+r_ADD3r:	.word	0
+f_ADD3a:	.word	0
+r_ADD3a:	.word	0
+f_ADD3x:	.word	0
+r_ADD3x:	.word	0
+f_ADD4r:	.word	0
+r_ADD4r:	.word	0
+f_ADD4a:	.word	0
+r_ADD4a:	.word	0
+f_ADD4x:	.word	0
+r_ADD4x:	.word	0
+f_SUB0r:	.word	0
+r_SUB0r:	.word	0
+f_SUB0a:	.word	0
+r_SUB0a:	.word	0
+f_SUB0x:	.word	0
+r_SUB0x:	.word	0
+f_SUB1r:	.word	0
+r_SUB1r:	.word	0
+f_SUB1a:	.word	0
+r_SUB1a:	.word	0
+f_SUB1x:	.word	0
+r_SUB1x:	.word	0
+f_SUB2r:	.word	0
+r_SUB2r:	.word	0
+f_SUB2a:	.word	0
+r_SUB2a:	.word	0
+f_SUB2x:	.word	0
+r_SUB2x:	.word	0
+f_SUB3r:	.word	0
+r_SUB3r:	.word	0
+f_SUB3a:	.word	0
+r_SUB3a:	.word	0
+f_SUB3x:	.word	0
+r_SUB3x:	.word	0
+f_SUB4r:	.word	0
+r_SUB4r:	.word	0
+f_SUB4a:	.word	0
+r_SUB4a:	.word	0
+f_SUB4x:	.word	0
+r_SUB4x:	.word	0
+f_AND0r:	.word	0
+r_AND0r:	.word	0
+f_AND0a:	.word	0
+r_AND0a:	.word	0
+f_AND0x:	.word	0
+r_AND0x:	.word	0
+f_AND1r:	.word	0
+r_AND1r:	.word	0
+f_AND1a:	.word	0
+r_AND1a:	.word	0
+f_AND1x:	.word	0
+r_AND1x:	.word	0
+f_AND2r:	.word	0
+r_AND2r:	.word	0
+f_AND2a:	.word	0
+r_AND2a:	.word	0
+f_AND2x:	.word	0
+r_AND2x:	.word	0
+f_AND3r:	.word	0
+r_AND3r:	.word	0
+f_AND3a:	.word	0
+r_AND3a:	.word	0
+f_AND3x:	.word	0
+r_AND3x:	.word	0
+f_AND4r:	.word	0
+r_AND4r:	.word	0
+f_AND4a:	.word	0
+r_AND4a:	.word	0
+f_AND4x:	.word	0
+r_AND4x:	.word	0
+f_ORI0r:	.word	0
+r_ORI0r:	.word	0
+f_ORI0a:	.word	0
+r_ORI0a:	.word	0
+f_ORI0x:	.word	0
+r_ORI0x:	.word	0
+f_ORI1r:	.word	0
+r_ORI1r:	.word	0
+f_ORI1a:	.word	0
+r_ORI1a:	.word	0
+f_ORI1x:	.word	0
+r_ORI1x:	.word	0
+f_ORI2r:	.word	0
+r_ORI2r:	.word	0
+f_ORI2a:	.word	0
+r_ORI2a:	.word	0
+f_ORI2x:	.word	0
+r_ORI2x:	.word	0
+f_ORI3r:	.word	0
+r_ORI3r:	.word	0
+f_ORI3a:	.word	0
+r_ORI3a:	.word	0
+f_ORI3x:	.word	0
+r_ORI3x:	.word	0
+f_ORI4r:	.word	0
+r_ORI4r:	.word	0
+f_ORI4a:	.word	0
+r_ORI4a:	.word	0
+f_ORI4x:	.word	0
+r_ORI4x:	.word	0
+f_ORE0r:	.word	0
+r_ORE0r:	.word	0
+f_ORE0a:	.word	0
+r_ORE0a:	.word	0
+f_ORE0x:	.word	0
+r_ORE0x:	.word	0
+f_ORE1r:	.word	0
+r_ORE1r:	.word	0
+f_ORE1a:	.word	0
+r_ORE1a:	.word	0
+f_ORE1x:	.word	0
+r_ORE1x:	.word	0
+f_ORE2r:	.word	0
+r_ORE2r:	.word	0
+f_ORE2a:	.word	0
+r_ORE2a:	.word	0
+f_ORE2x:	.word	0
+r_ORE2x:	.word	0
+f_ORE3r:	.word	0
+r_ORE3r:	.word	0
+f_ORE3a:	.word	0
+r_ORE3a:	.word	0
+f_ORE3x:	.word	0
+r_ORE3x:	.word	0
+f_ORE4r:	.word	0
+r_ORE4r:	.word	0
+f_ORE4a:	.word	0
+r_ORE4a:	.word	0
+f_ORE4x:	.word	0
+r_ORE4x:	.word	0

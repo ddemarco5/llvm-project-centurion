@@ -224,6 +224,34 @@ MachineInstr *CPU6InstrInfo::foldMemoryOperandImpl(
   // do, with the same count field: INR, DCR and SRR by n + 1, CLR writes n,
   // IVR inverts; rmw-mem.s adds SLR by n + 1. CLR reads nothing; the others
   // read the slot they write.
+  // A word ALU op whose source, operand 1, was spilled reads the slot through
+  // its (r)+d form, mem op dst: the register form's src op dst, and for SUB
+  // and CMP src - dst (alu-mem.s). The destination, tied to operand 2, stays
+  // a register.
+  static const std::pair<unsigned, unsigned> AluFolds[] = {
+      {CPU6::ADD, CPU6::ADDidx}, {CPU6::SUB, CPU6::SUBidx},
+      {CPU6::AND, CPU6::ANDidx}, {CPU6::ORI, CPU6::ORIidx},
+      {CPU6::ORE, CPU6::OREidx}, {CPU6::CMP, CPU6::CMPidx}};
+  for (auto [RegOpc, IdxOpc] : AluFolds) {
+    if (MI.getOpcode() != RegOpc)
+      continue;
+    if (Ops.size() != 1 || Ops[0] != 1)
+      return nullptr;
+    MachineInstrBuilder MIB =
+        BuildMI(*MI.getParent(), MI, MI.getDebugLoc(), get(IdxOpc))
+            .add(MI.getOperand(0))
+            .addFrameIndex(FrameIndex)
+            .addImm(0)
+            .add(MI.getOperand(2));
+    for (MachineOperand &MO : MIB->implicit_operands())
+      if (MO.isReg() && MO.isDef()) {
+        const MachineOperand *Old = MI.findRegisterDefOperand(MO.getReg(),
+                                                              &RI);
+        MO.setIsDead(!Old || Old->isDead());
+      }
+    return MIB;
+  }
+
   unsigned MemOpc;
   bool ReadsSlot = true;
   int64_t Count = -1;

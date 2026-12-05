@@ -1512,6 +1512,37 @@ ORI B,B,3
 # CHECK-ASM-AND-OBJ: ORE A,A,2
 # CHECK-ASM: encoding: [0x54,0x10,0x00,0x02]
 ORE A,A,2
+# The memory-source modes: (addr),src,dst is mode 1, (base),dst,disp mode 3.
+# CHECK-ASM-AND-OBJ: ADD (10639),B,A
+# CHECK-ASM: encoding: [0x50,0x21,0x29,0x8f]
+ADD (10639),B,A
+# CHECK-ASM-AND-OBJ: ADD (X),A,4
+# CHECK-ASM: encoding: [0x50,0x51,0x00,0x04]
+ADD (X),A,4
+# CHECK-ASM-AND-OBJ: SUB (4660),A,Z
+# CHECK-ASM: encoding: [0x51,0x09,0x12,0x34]
+SUB (4660),A,Z
+# CHECK-ASM-AND-OBJ: SUB (S),B,65534
+# CHECK-ASM: encoding: [0x51,0xb3,0xff,0xfe]
+SUB (S),B,65534
+# CHECK-ASM-AND-OBJ: AND (4660),Y,B
+# CHECK-ASM: encoding: [0x52,0x63,0x12,0x34]
+AND (4660),Y,B
+# CHECK-ASM-AND-OBJ: AND (Z),C,0
+# CHECK-ASM: encoding: [0x52,0x9d,0x00,0x00]
+AND (Z),C,0
+# CHECK-ASM-AND-OBJ: ORI (4660),X,Y
+# CHECK-ASM: encoding: [0x53,0x47,0x12,0x34]
+ORI (4660),X,Y
+# CHECK-ASM-AND-OBJ: ORI (B),X,8
+# CHECK-ASM: encoding: [0x53,0x35,0x00,0x08]
+ORI (B),X,8
+# CHECK-ASM-AND-OBJ: ORE (4660),C,C
+# CHECK-ASM: encoding: [0x54,0xcd,0x12,0x34]
+ORE (4660),C,C
+# CHECK-ASM-AND-OBJ: ORE (A),A,2
+# CHECK-ASM: encoding: [0x54,0x11,0x00,0x02]
+ORE (A),A,2
 # CHECK-ASM-AND-OBJ: MUL B,B,10
 # CHECK-ASM: encoding: [0x77,0x32,0x00,0x0a]
 MUL B,B,10

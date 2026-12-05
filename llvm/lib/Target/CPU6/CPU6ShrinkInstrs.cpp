@@ -385,6 +385,47 @@ static bool foldIndirect(const TargetRegisterInfo &TRI, MachineInstr &MI) {
   return true;
 }
 
+// The spill fold's ADD, SUB or AND (r),B,0 with A free is LDA (r), 2 bytes,
+// then AAB, SAB or NAB, 1 byte: 3 bytes against the memory form's 4, with
+// the same result and flags (alu-mem.s). The register form here is ADD A,B
+// (src A, dst B), which the AsmPrinter compresses.
+static bool unfoldToOneByte(const CPU6InstrInfo &TII,
+                            const TargetRegisterInfo &TRI, MachineInstr &MI) {
+  static const std::pair<unsigned, unsigned> Forms[] = {
+      {CPU6::ADDidx, CPU6::ADD},
+      {CPU6::SUBidx, CPU6::SUB},
+      {CPU6::ANDidx, CPU6::AND}};
+  const auto *F = find_if(Forms, [&](const auto &P) {
+    return P.first == MI.getOpcode();
+  });
+  if (F == std::end(Forms))
+    return false;
+  const MachineOperand &Base = MI.getOperand(1);
+  const MachineOperand &Disp = MI.getOperand(2);
+  if (MI.getOperand(0).getReg() != CPU6::rB || !Base.isReg() ||
+      TRI.regsOverlap(Base.getReg(), CPU6::rA) || !Disp.isImm() ||
+      Disp.getImm() != 0 || isByteLiveAfter(MI, CPU6::rA, TRI))
+    return false;
+  MachineBasicBlock &MBB = *MI.getParent();
+  const DebugLoc &DL = MI.getDebugLoc();
+  MachineInstrBuilder Load =
+      BuildMI(MBB, MI, DL, TII.get(CPU6::LDA_5_0)).add(Base).cloneMemRefs(MI);
+  // The op writes Minus and Value again.
+  for (MachineOperand &MO : Load->implicit_operands())
+    if (MO.isReg() && MO.isDef() && MO.getReg() != CPU6::rA)
+      MO.setIsDead();
+  MachineInstrBuilder Op =
+      BuildMI(MBB, MI, DL, TII.get(F->second), CPU6::rB)
+          .addReg(CPU6::rA, RegState::Kill)
+          .add(MI.getOperand(3));
+  for (MachineOperand &MO : Op->implicit_operands())
+    if (MO.isReg() && MO.isDef()) {
+      const MachineOperand *Old = MI.findRegisterDefOperand(MO.getReg(), &TRI);
+      MO.setIsDead(!Old || Old->isDead());
+    }
+  return true;
+}
+
 static bool shrinkFunction(MachineFunction &MF) {
   const auto &STI = MF.getSubtarget<CPU6Subtarget>();
   const CPU6InstrInfo &TII = *STI.getInstrInfo();
@@ -393,7 +434,7 @@ static bool shrinkFunction(MachineFunction &MF) {
   for (MachineBasicBlock &MBB : MF)
     for (MachineInstr &MI : llvm::make_early_inc_range(MBB))
       if (shrink(TII, TRI, MI) || shrinkTransfer(TII, TRI, MI) ||
-          redundantTest(MI)) {
+          redundantTest(MI) || unfoldToOneByte(TII, TRI, MI)) {
         MI.eraseFromParent();
         Changed = true;
       }

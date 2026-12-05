@@ -1,0 +1,45 @@
+# RUN: llc -mtriple=cpu6 -start-after=postrapseudos -verify-machineinstrs -o - %s | FileCheck %s
+
+# CPU6ShrinkInstrs turns the spill fold's ADD, SUB or AND (r),B,0 into LDA (r)
+# and the one-byte AAB, SAB or NAB when A is free: 3 bytes against 4. With a
+# displacement, with another destination, or with A live, the memory form
+# stays.
+
+# CHECK-LABEL: unfold:
+# CHECK:      LDA (S)
+# CHECK-NEXT: AAB
+# CHECK-NEXT: LDA (X)
+# CHECK-NEXT: SAB
+# CHECK-NEXT: LDA (S)
+# CHECK-NEXT: NAB
+# CHECK-NEXT: RSR
+---
+name: unfold
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $rb, $rx
+    $rb = ADDidx $rs, 0, killed $rb, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def dead $rv
+    $rb = SUBidx $rx, 0, killed $rb, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def dead $rv
+    $rb = ANDidx $rs, 0, killed $rb, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def dead $rv
+    RSR implicit $rb
+...
+
+# CHECK-LABEL: keep:
+# CHECK:      ADD (S),B,2
+# CHECK-NEXT: ADD (S),A,0
+# CHECK-NEXT: ORE (S),B,0
+# CHECK-NEXT: ADD (S),B,0
+# CHECK-NEXT: RSR
+---
+name: keep
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $ra, $rb
+    $rb = ADDidx $rs, 2, killed $rb, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def dead $rv
+    $ra = ADDidx $rs, 0, killed $ra, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def dead $rv
+    $rb = OREidx $rs, 0, killed $rb, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def dead $rv
+    $rb = ADDidx $rs, 0, killed $rb, implicit-def dead $rf, implicit-def dead $rl, implicit-def dead $rm, implicit-def dead $rv
+    RSR implicit $ra, implicit $rb
+...

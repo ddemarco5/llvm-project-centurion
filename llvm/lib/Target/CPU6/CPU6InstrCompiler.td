@@ -38,6 +38,8 @@ def CMP : DoubleReg16RMW<0x51, "SUB">;
 def CMPB : DoubleReg16BRMW<0x41, "SUBB">;
 }
 def CMPimm : DoubleRegImm32<0x51, "SUB">;
+// The spill fold's compare with a slot (foldMemoryOperandImpl).
+def CMPidx : AluIdx32<0x51, "SUB">;
 let hasSideEffects = 0, mayLoad = 0, mayStore = 0, Defs = MV in {
 def TST : Test16<0x55, GPR, "XFR">;
 def TSTB : Test16<0x45, GPRB, "XFRB">;
@@ -587,6 +589,13 @@ def : FrameWord<CLRidx>;
 def : FrameWord<IVRidx>;
 def : FrameWord<SRRidx>;
 def : FrameWord<SLRidx>;
+// The ALU ops with a memory source, on a local or a folded reload.
+def : FrameWord<ADDidx>;
+def : FrameWord<SUBidx>;
+def : FrameWord<ANDidx>;
+def : FrameWord<ORIidx>;
+def : FrameWord<OREidx>;
+def : FrameWord<CMPidx>;
 def : FrameNarrow<LDAfi, XFRidx, /*Load*/ 1>;
 def : FrameNarrow<STAfi, STRidx, 0, /*Store*/ 1>;
 def : FrameNarrow<FIL_I8, FIL_I16>;

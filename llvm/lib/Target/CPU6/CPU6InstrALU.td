@@ -354,6 +354,58 @@ def ANDimm : DoubleRegImm32<0x52, "AND">;
 def ORIimm : DoubleRegImm32<0x53, "ORI">;
 def OREimm : DoubleRegImm32<0x54, "ORE">;
 
+// The memory-source modes of the same opcodes (rrfetchw). The word read
+// takes the place of the register form's source: the result is
+// mem op reg, and SUB is mem - reg.
+//   Mode 1, source nibble even, destination odd, then a big-endian address:
+//   dst = mem[addr] op src. `50 21 29 8f` is ADD (0x298f),B,A.
+//   Mode 3, both odd, then a big-endian displacement:
+//   dst = mem[base + disp] op dst. `50 51 00 04` is ADD (X),A,4.
+// CenREE (alu-mem.s): for each of the five operations in both modes, the
+// result and all four flags equal the register form OP r,dst with the
+// memory word in r. A memory form takes 28 or 29 microcycles against 43 or
+// 44 for a load and the register form. Code generation uses only mode 3,
+// in the spill fold (foldMemoryOperandImpl); mode 1 is for the assembler.
+class AluMem32<bits<8> opcode, string opstr>
+      : RRW32<opcode, (outs GPR:$dst), (ins GPR:$src, abs16:$addr), opstr,
+              "(${addr}),$src,$dst"> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 0;
+  let Defs = FLMV;
+  bits<4> src;
+  bits<4> dst;
+  bits<16> addr;
+  let Hi = {src{3-1}, 0};
+  let Lo = {dst{3-1}, 1};
+  let Word = addr;
+}
+class AluIdx32<bits<8> opcode, string opstr>
+      : RRW32<opcode, (outs GPR:$dst), (ins GPR:$base, abs16:$disp, GPR:$in),
+              opstr, "(${base}),$dst,$disp"> {
+  let Constraints = "$dst = $in";
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 0;
+  let Defs = FLMV;
+  bits<4> base;
+  bits<4> dst;
+  bits<16> disp;
+  let Hi = {base{3-1}, 1};
+  let Lo = {dst{3-1}, 1};
+  let Word = disp;
+}
+def ADDmem : AluMem32<0x50, "ADD">;
+def ADDidx : AluIdx32<0x50, "ADD">;
+def SUBmem : AluMem32<0x51, "SUB">;
+def SUBidx : AluIdx32<0x51, "SUB">;
+def ANDmem : AluMem32<0x52, "AND">;
+def ANDidx : AluIdx32<0x52, "AND">;
+def ORImem : AluMem32<0x53, "ORI">;
+def ORIidx : AluIdx32<0x53, "ORI">;
+def OREmem : AluMem32<0x54, "ORE">;
+def OREidx : AluIdx32<0x54, "ORE">;
+
 //===----------------------------------------------------------------------===//
 // Transfers
 //===----------------------------------------------------------------------===//
