@@ -11,6 +11,7 @@
 #include "MCTargetDesc/CPU6MCTargetDesc.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/LivePhysRegs.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
@@ -23,6 +24,16 @@
 #include "CPU6GenInstrInfo.inc"
 
 using namespace llvm;
+
+#define DEBUG_TYPE "cpu6-instr-info"
+
+STATISTIC(NumByteDirect, "Byte accesses through their own AL or BL");
+STATISTIC(NumByteCopied, "Byte accesses copied through a free AL or BL");
+STATISTIC(NumByteParked, "Byte accesses that park a live AL or BL");
+STATISTIC(NumIdxDirect, "Indexed accesses whose data is A, B or X");
+STATISTIC(NumIdxCopied, "Indexed accesses copied through a free register");
+STATISTIC(NumIdxParked, "Indexed byte accesses that park a live AL or BL");
+STATISTIC(NumIdxStepped, "Indexed word accesses with a separate INR or DCR");
 
 CPU6InstrInfo::CPU6InstrInfo(const CPU6Subtarget &STI)
     : CPU6GenInstrInfo(STI, RI, CPU6::ADJCALLSTACKDOWN, CPU6::ADJCALLSTACKUP),
@@ -73,6 +84,21 @@ struct CPU6OppositeBranch {
 
 const CPU6FrameAccess *llvm::getCPU6FrameAccess(unsigned Opcode) {
   return CPU6::getCPU6FrameAccess(Opcode);
+}
+
+static const CPU6TransferForms Transfers[] = {
+    {CPU6::rA, CPU6::LDA_0, CPU6::LDA_1, CPU6::LDA_5_0, CPU6::LDA_5_8,
+     CPU6::STA_1, CPU6::STA_5_0, CPU6::STA_5_8, CPU6::LDAB_0},
+    {CPU6::rB, CPU6::LDB_0, CPU6::LDB_1, CPU6::LDB_5_0, CPU6::LDB_5_8,
+     CPU6::STB_1, CPU6::STB_5_0, CPU6::STB_5_8, CPU6::LDBB_0},
+    {CPU6::rX, CPU6::LDX_0, CPU6::LDX_1, CPU6::LDX_5_0, CPU6::LDX_5_8,
+     CPU6::STX_1, CPU6::STX_5_0, CPU6::STX_5_8, 0},
+};
+
+const CPU6TransferForms *llvm::getCPU6TransferForms(MCRegister Data) {
+  const CPU6TransferForms *F = find_if(
+      Transfers, [&](const CPU6TransferForms &T) { return T.Data == Data; });
+  return F == std::end(Transfers) ? nullptr : F;
 }
 
 bool llvm::classifyCPU6Bignum(unsigned Opcode, CPU6BignumMode &Mode) {
@@ -410,6 +436,7 @@ static bool expandByteAccess(const CPU6InstrInfo &TII, MachineInstr &MI) {
 
   const Register Accs[] = {CPU6::rAL, CPU6::rBL};
   if (is_contained(Accs, Reg)) {
+    ++NumByteDirect;
     Emit(Reg, KillReg);
     MI.eraseFromParent();
     return true;
@@ -419,6 +446,7 @@ static bool expandByteAccess(const CPU6InstrInfo &TII, MachineInstr &MI) {
   for (Register Acc : Accs) {
     if (Live.contains(Acc))
       continue;
+    ++NumByteCopied;
     if (IsStore)
       Xfrb(Acc, Reg, KillReg);
     Emit(Acc, /*Kill=*/true);
@@ -427,6 +455,7 @@ static bool expandByteAccess(const CPU6InstrInfo &TII, MachineInstr &MI) {
     MI.eraseFromParent();
     return true;
   }
+  ++NumByteParked;
   Register Acc = InBase(CPU6::rAL) ? CPU6::rBL : CPU6::rAL;
   if (InBase(Reg)) {
     // Acc is outside the base and Reg is inside it, so Acc's word does not
@@ -506,6 +535,7 @@ static bool expandIndexedMem(const CPU6InstrInfo &TII, MachineInstr &MI) {
   for (unsigned Slot = 0; Slot < N; ++Slot) {
     if (idxAcc(*M, Slot) != Data)
       continue;
+    ++NumIdxDirect;
     emit(Slot);
     MI.eraseFromParent();
     return true;
@@ -518,6 +548,7 @@ static bool expandIndexedMem(const CPU6InstrInfo &TII, MachineInstr &MI) {
     Register Acc = idxAcc(*M, Slot);
     if (TRI.regsOverlap(Acc, Base) || !Live.available(MRI, Acc))
       continue;
+    ++NumIdxCopied;
     if (M->IsStore)
       xfer(Acc, Data, MI.getOperand(2).isKill());
     emit(Slot);
@@ -529,6 +560,7 @@ static bool expandIndexedMem(const CPU6InstrInfo &TII, MachineInstr &MI) {
 
   // Park the accumulator that is not the pointer. swapBytes restores it.
   if (M->IsByte) {
+    ++NumIdxParked;
     unsigned Slot = TRI.regsOverlap(Base, CPU6::rA) ? 1 : 0;
     Register Acc = idxAcc(*M, Slot);
     if (TRI.regsOverlap(Data, Acc))
@@ -551,6 +583,7 @@ static bool expandIndexedMem(const CPU6InstrInfo &TII, MachineInstr &MI) {
         .addReg(Base)
         .addImm(1);
   };
+  ++NumIdxStepped;
   if (M->IsPre)
     step(true);
   if (M->IsStore)
@@ -581,6 +614,85 @@ bool CPU6InstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
     return expandByteAccess(*this, MI);
   default:
     return expandIndexedMem(*this, MI);
+  }
+}
+
+unsigned CPU6InstrInfo::getShortFormSaving(const MachineInstr &MI,
+                                           unsigned OpNo,
+                                           MCRegister Reg) const {
+  unsigned Opc = MI.getOpcode();
+  switch (Opc) {
+  case CPU6::XFRimm:
+  case CPU6::XFRabs:
+  case CPU6::STRmem:
+  case CPU6::XFRidx:
+  case CPU6::STRidx: {
+    const CPU6TransferForms *F = getCPU6TransferForms(Reg);
+    if (OpNo != 0 || !F)
+      return 0;
+    unsigned Short = 0;
+    if (Opc == CPU6::XFRimm) {
+      Short = F->LdImm;
+    } else if (Opc == CPU6::XFRabs) {
+      Short = F->LdAbs;
+    } else if (Opc == CPU6::STRmem) {
+      Short = F->StAbs;
+    } else {
+      bool IsLoad = Opc == CPU6::XFRidx;
+      const MachineOperand &Base = MI.getOperand(1);
+      const MachineOperand &Disp = MI.getOperand(2);
+      if (!Disp.isImm())
+        return 0;
+      int64_t D = Disp.getImm();
+      if (Base.isReg() && D == 0) {
+        Short = IsLoad ? F->LdIdx : F->StIdx;
+      } else {
+        // A slot's offset from S is known only after frame lowering. It is
+        // no more than the frame's size.
+        if (Base.isFI())
+          D += MI.getMF()->getFrameInfo().estimateStackSize(*MI.getMF());
+        if (!isInt<8>(D))
+          return 0;
+        Short = IsLoad ? F->LdIdxDisp : F->StIdxDisp;
+      }
+    }
+    return get(Opc).getSize() - get(Short).getSize();
+  }
+  // The one-byte CompressPat forms: a count of 0 on A or AL, and INR or DCR
+  // on X.
+  case CPU6::INR:
+  case CPU6::DCR:
+  case CPU6::CLR:
+  case CPU6::IVR:
+  case CPU6::SRR:
+  case CPU6::SLR:
+  case CPU6::INRB:
+  case CPU6::DCRB:
+  case CPU6::CLRB:
+  case CPU6::SRRB:
+  case CPU6::SLRB:
+  case CPU6::IVRB: {
+    bool OnX = Reg == CPU6::rX && (Opc == CPU6::INR || Opc == CPU6::DCR);
+    if (OpNo != 0 || (Reg != CPU6::rA && Reg != CPU6::rAL && !OnX))
+      return 0;
+    // IVRB has no count.
+    const MachineOperand &Count =
+        MI.getOperand(MI.getNumExplicitOperands() - 1);
+    if (Opc != CPU6::IVRB && (!Count.isImm() || Count.getImm() != 0))
+      return 0;
+    return get(Opc).getSize() - 1;
+  }
+  case CPU6::ADDimm: {
+    // CPU6ShrinkInstrs makes an in-place ADD of 1 or -1 an INR or DCR with a
+    // count of 0, so the sum and the addend both count.
+    const MachineOperand &Imm = MI.getOperand(2);
+    if (OpNo > 1 || !Imm.isImm() || (Imm.getImm() != 1 && Imm.getImm() != -1) ||
+        (Reg != CPU6::rA && Reg != CPU6::rX))
+      return 0;
+    return get(CPU6::INR).getSize() - 1;
+  }
+  default:
+    return 0;
   }
 }
 

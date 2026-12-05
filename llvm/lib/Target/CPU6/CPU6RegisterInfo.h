@@ -43,6 +43,14 @@ struct CPU6RegisterInfo : public CPU6GenRegisterInfo {
   // the lowered S. Only the fixed-size slots need the prologue to round S.
   bool shouldRealignStack(const MachineFunction &MF) const override;
 
+  // Under optsize, after the copy hints: A, B and X (AL for a byte
+  // register) in the order of the bytes their short forms save on the
+  // register's defs and uses (CPU6InstrInfo::getShortFormSaving).
+  bool getRegAllocationHints(Register VirtReg, ArrayRef<MCPhysReg> Order,
+                             SmallVectorImpl<MCPhysReg> &Hints,
+                             const MachineFunction &MF, const VirtRegMap *VRM,
+                             const LiveRegMatrix *Matrix) const override;
+
   bool shouldCoalesce(MachineInstr *MI, const TargetRegisterClass *SrcRC,
                       unsigned SubReg, const TargetRegisterClass *DstRC,
                       unsigned DstSubReg, const TargetRegisterClass *NewRC,

@@ -16,6 +16,7 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/LiveIntervals.h"
+#include "llvm/CodeGen/LiveRegMatrix.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
@@ -351,6 +352,55 @@ bool CPU6RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator MI,
   }
   Instr.getOperand(FIOperandNum).ChangeToRegister(FrameReg, /*isDef=*/false);
   Disp.setImm(Offset);
+  return false;
+}
+
+bool CPU6RegisterInfo::getRegAllocationHints(
+    Register VirtReg, ArrayRef<MCPhysReg> Order,
+    SmallVectorImpl<MCPhysReg> &Hints, const MachineFunction &MF,
+    const VirtRegMap *VRM, const LiveRegMatrix *Matrix) const {
+  if (TargetRegisterInfo::getRegAllocationHints(VirtReg, Order, Hints, MF, VRM,
+                                                Matrix))
+    return true;
+  // The savings are static bytes. Outside optsize they would steer values
+  // with no regard for loops, and the CenREE loops got slower.
+  if (!MF.getFunction().hasOptSize())
+    return false;
+  const MachineRegisterInfo &MRI = MF.getRegInfo();
+  const CPU6InstrInfo &TII = *MF.getSubtarget<CPU6Subtarget>().getInstrInfo();
+  // X is callee-saved. Its first value costs a save and a restore, more than
+  // a short form saves, so X is hinted only once something already has it.
+  const MCPhysReg *CSRs = getCalleeSavedRegs(&MF);
+  auto IsUnusedCSR = [&](MCPhysReg Reg) {
+    if (!Matrix || Matrix->isPhysRegUsed(Reg))
+      return false;
+    for (const MCPhysReg *CSR = CSRs; *CSR; ++CSR)
+      if (regsOverlap(*CSR, Reg))
+        return true;
+    return false;
+  };
+  static const MCPhysReg Short[] = {CPU6::rA, CPU6::rB, CPU6::rX, CPU6::rAL};
+  SmallVector<std::pair<unsigned, MCPhysReg>, 4> Scores;
+  for (MCPhysReg Reg : Short) {
+    if (!is_contained(Order, Reg) || is_contained(Hints, Reg) ||
+        IsUnusedCSR(Reg))
+      continue;
+    unsigned Score = 0;
+    for (const MachineOperand &MO : MRI.reg_nodbg_operands(VirtReg)) {
+      MCRegister OpReg =
+          MO.getSubReg() ? getSubReg(Reg, MO.getSubReg()) : MCRegister(Reg);
+      if (OpReg)
+        Score +=
+            TII.getShortFormSaving(*MO.getParent(), MO.getOperandNo(), OpReg);
+    }
+    if (Score)
+      Scores.push_back({Score, Reg});
+  }
+  // Highest saving first; a tie keeps the order of Short.
+  llvm::stable_sort(
+      Scores, [](const auto &L, const auto &R) { return L.first > R.first; });
+  for (const auto &S : Scores)
+    Hints.push_back(S.second);
   return false;
 }
 

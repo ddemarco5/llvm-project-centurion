@@ -110,23 +110,6 @@ static MachineInstr *shrink(const CPU6InstrInfo &TII,
   return B;
 }
 
-// The accumulator and index forms that replace a word XFR or STR, by data
-// register.
-struct TransferForms {
-  MCRegister Data;
-  unsigned LdImm, LdAbs, LdIdx, LdIdxDisp, StAbs, StIdx, StIdxDisp;
-  // The byte literal into the data register's low half, or 0.
-  unsigned LdByteImm;
-};
-static const TransferForms Transfers[] = {
-    {CPU6::rA, CPU6::LDA_0, CPU6::LDA_1, CPU6::LDA_5_0, CPU6::LDA_5_8,
-     CPU6::STA_1, CPU6::STA_5_0, CPU6::STA_5_8, CPU6::LDAB_0},
-    {CPU6::rB, CPU6::LDB_0, CPU6::LDB_1, CPU6::LDB_5_0, CPU6::LDB_5_8,
-     CPU6::STB_1, CPU6::STB_5_0, CPU6::STB_5_8, CPU6::LDBB_0},
-    {CPU6::rX, CPU6::LDX_0, CPU6::LDX_1, CPU6::LDX_5_0, CPU6::LDX_5_8,
-     CPU6::STX_1, CPU6::STX_5_0, CPU6::STX_5_8, 0},
-};
-
 // Whether Reg, a byte register, is read after MI before something writes
 // it. A successor that takes in any register overlapping Reg reads it.
 static bool isByteLiveAfter(const MachineInstr &MI, MCRegister Reg,
@@ -221,11 +204,9 @@ static MachineInstr *shrinkTransfer(const CPU6InstrInfo &TII,
   if (Opc != CPU6::XFRimm && Opc != CPU6::XFRabs && Opc != CPU6::XFRidx &&
       Opc != CPU6::STRmem && Opc != CPU6::STRidx)
     return nullptr;
-  const MachineOperand &DataMO = MI.getOperand(0);
-  const TransferForms *F = find_if(Transfers, [&](const TransferForms &T) {
-    return DataMO.getReg() == T.Data;
-  });
-  if (F == std::end(Transfers))
+  const CPU6TransferForms *F =
+      getCPU6TransferForms(MI.getOperand(0).getReg().asMCReg());
+  if (!F)
     return nullptr;
 
   unsigned NewOpc = 0;

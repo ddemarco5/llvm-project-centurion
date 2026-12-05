@@ -58,6 +58,18 @@ struct CPU6FrameAccess {
 // Null for an opcode that is not in the table.
 const CPU6FrameAccess *getCPU6FrameAccess(unsigned Opcode);
 
+// The accumulator and index forms that replace a word XFR or STR whose data
+// register is A, B or X (CPU6ShrinkInstrs).
+struct CPU6TransferForms {
+  MCRegister Data;
+  unsigned LdImm, LdAbs, LdIdx, LdIdxDisp, StAbs, StIdx, StIdxDisp;
+  // The byte literal into the data register's low half, or 0.
+  unsigned LdByteImm;
+};
+
+// Null for a data register other than A, B or X.
+const CPU6TransferForms *getCPU6TransferForms(MCRegister Data);
+
 inline bool isCPU6BignumIndexed(CPU6BignumMode Mode) {
   return cpu6BignumSrc(Mode) == CPU6BignumSide::Idx ||
          cpu6BignumDst(Mode) == CPU6BignumSide::Idx;
@@ -114,6 +126,12 @@ public:
   bool expandPostRAPseudo(MachineInstr &MI) const override;
 
   unsigned getInstSizeInBytes(const MachineInstr &MI) const override;
+
+  // The bytes MI loses, after allocation, when its operand OpNo is Reg (A, B
+  // or X, or AL for a byte) instead of a register with no short form: a
+  // CPU6TransferForms form, or a one-byte CompressPat form of a count op.
+  unsigned getShortFormSaving(const MachineInstr &MI, unsigned OpNo,
+                              MCRegister Reg) const;
 
   bool isReMaterializableImpl(const MachineInstr &MI) const override;
 
