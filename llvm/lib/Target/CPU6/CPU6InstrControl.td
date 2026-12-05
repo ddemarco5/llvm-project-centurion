@@ -13,9 +13,10 @@
 // Most control ops change machine state no operand describes (interrupts,
 // the halt, the teletype link): HLT, EI, DI, RI, RIM, SYN, DLY, and RSV.
 
-// CenREE: after HLT the microcode reaches no further instruction boundary, so
-// the program does not continue past it. A barrier ends its block, so it is a
-// terminator as well.
+// CenREE: HLT below level 15 enters level 15 the way an interrupt does and
+// runs from level 15's P; an RI there resumes after the HLT. Only HLT at
+// level 15 stops the machine. The backend treats code after HLT as
+// unreachable: a barrier ends its block, so it is a terminator as well.
 let isTerminator = 1, isBarrier = 1, hasSideEffects = 1 in
 def HLT : OneByteOp<0x00, "HLT">;     // Halt
 let hasSideEffects = 0 in
@@ -46,10 +47,11 @@ def CL : OneByteOp<0x08, "CL">;       // Complement Link
 // return.
 let isReturn = 1, isTerminator = 1, isBarrier = 1, hasSideEffects = 0 in
 def RSR : OneByteOp<0x09, "RSR">;     // Return from Subroutine
-// RI is marked FLMV: returning from an interrupt restores the flags. It is not
+// RI is marked FLMV: it returns to the level in bits 15-12 of this level's
+// C and reloads that level's flags and map from its own C (CenREE). It is not
 // a terminator. Each interrupt level keeps its own PC, so a handler's code
-// after RI runs the next time that level is entered; at level 0 (CenREE) RI
-// goes straight on to the next instruction.
+// after RI runs the next time that level is entered; at level 0, whose C
+// names level 0, RI goes straight on to the next instruction.
 let Defs = FLMV, hasSideEffects = 1 in
 def RI : OneByteOp<0x0A, "RI">;       // Return from Interrupt
 // webCenREE's opcode table lists 0x0B as illegal. In CenREE it jumped to 0,
@@ -64,8 +66,9 @@ let Defs = [rX], hasSideEffects = 0 in
 def PCX : OneByteOp<0x0D, "PCX">;     // Move PC to X
 let hasSideEffects = 1 in
 def DLY : OneByteOp<0x0E, "DLY">;     // Delay
-// The return from SVC. CenREE: the PC comes off the stack, and control does
-// not fall through.
+// The return from SVC. CenREE: the PC comes from X, X is popped, and the
+// other three bytes SVC pushed are dropped (S rises by 5). Control does not
+// fall through.
 let isReturn = 1, isTerminator = 1, isBarrier = 1, hasSideEffects = 1,
     mayLoad = 1 in
 def RSV : OneByteOp<0x0F, "RSV">;     // Return from JSYS using stack
@@ -148,8 +151,10 @@ def CPU6OppositeBranchTable : GenericTable {
   let PrimaryKeyName = "getCPU6OppositeBranch";
 }
 
-// The byte is a service number, not a displacement. CenREE: SVC 9 at 0x103
-// and SVC 200 at 0x101 go to the same place.
+// The byte is a service number, not a displacement. CenREE: SVC stays at the
+// current level and jumps to 0x100. It pushes a word laid out like C (level
+// and status, then flags and map), then X, then the service byte, and leaves
+// the address after the SVC in X for RSV.
 let hasSideEffects = 1, mayLoad = 0, mayStore = 0 in
 def SVC : SingleArg16<0x66, (outs), (ins uimm8:$argbyte), "SVC",
                       "$argbyte">; // System call

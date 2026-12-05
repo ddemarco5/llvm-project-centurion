@@ -26,7 +26,10 @@ shortcuts). See also the `cpu6-cenree-validation` skill.
 - PTE lookup index: `(map << 5) | page`.
 - Each PTE is one byte:
   - bits `[6:0]` = high 7 bits of the physical address (physical page frame)
-  - bit `[7]` = page valid/present (`1` = valid in the webCenREE hardware path)
+  - bit `[7]` = special page. `0` for ordinary RAM and devices: every Map 0
+    entry after reset has it clear (CenREE, 2026-12-05). `1` sends the access
+    through a microcode subroutine (the `~pbit` / register-file check); what
+    that path does is not characterized. It is not a "present" bit.
 - Physical address (18-bit, 256 KiB):
   - `PA = (pte[6:0] << 11) | offset`
 
@@ -44,16 +47,25 @@ before changing the LLVM target.
 
 ## C register cache on interrupt
 
-The map comes from the hardware PTA register. On interrupt / IPL switch,
-microcode caches state in the current level's **C** register roughly as:
+The map comes from the hardware PTA register. Each level's **C** holds that
+level's own saved context (verified on CenREE, 2026-12-05, with nested MUX
+interrupts 0 -> 6 -> 9):
 
-- `CL[3:0]` holds the map (low 3 bits used) together with CCR flag bits in
-  `CL[7:4]` (V/M/F/L packing as used by interrupt entry)
-- `CH` high nibble holds the previous IPL so `RI` / `RIM` can return
+- `CL[7:4]` = this level's flags (V, M, F, L) and `CL[3:0]` = its map (low 3
+  bits used). Written when this level is interrupted or executes `HLT`.
+- `CH[7:4]` (C bits 15-12) = the level that was running when this level was
+  entered; `RI` returns there. `CH[3:0]` read 5 in every test (status bits).
 
-On return from interrupt, PTA is restored from the saved C low bits. Software
-that inspects C after an interrupt is looking at this cached snapshot, not a
-live alias of PTA at all times.
+Interrupt entry to level L: the outgoing level's flags and map go into its own
+CL, its PC stays in its own P, L's CH gets the previous level, and then the
+flags and **map are loaded from L's CL**. A level whose C holds stale data
+starts under the wrong map: seeding level 6's C with FFFF ran its handler
+under map 7. Set a level's C (`SAR L,C`) before it is first entered.
+
+`RI` returns to the level in CH[7:4] and reloads that level's flags and map
+from its CL. After `RI`, the level that returned read CL = 00 although its
+Fault flag had been set; whether `RI` clears CL is open. Software that
+inspects C is looking at this saved state, not a live alias of PTA.
 
 ## Map 0 boot initialization
 
@@ -67,14 +79,13 @@ CPU6 init microcode programs **Map 0** only:
 Other maps are not initialized by that boot sequence unless later software or
 diag code fills them.
 
-### Ambiguity: valid bit on init
+### Bit 7 after reset
 
-Discord and the webCenREE page-map path treat PTE bit 7 as valid/present.
-EtchedPixels/Centurion's documented microcode-style Map 0 init writes frames
-`0..29`, `0x7E`, `0x7F` **without** forcing bit 7, and its high-level mapper
-historically ignored that bit. If validity or I/O decode matters, step the
-**reset microcode** in CenREE and read the page-map RAM rather than trusting
-either project's simplified reset helper.
+Settled on CenREE (hosted v0.23, 2026-12-05): after the reset microcode, the
+32 Map 0 entries read `00`..`1D`, `7E`, `7F` with bit 7 **clear**, as
+EtchedPixels/Centurion's init has them, and ordinary RAM and device accesses
+work through them. Treating bit 7 as "valid" (Discord) is wrong for this
+path. Map 1 read all zero in the same run; the other maps were not read.
 
 ## Faults / invalid pages
 
