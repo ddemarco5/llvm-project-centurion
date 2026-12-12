@@ -37,7 +37,7 @@ let Defs = FLMV in {
 def CMP : DoubleReg16RMW<0x51, "SUB">;
 def CMPB : DoubleReg16BRMW<0x41, "SUBB">;
 }
-def CMPimm : DoubleRegImm32<0x51, "SUB">;
+def CMPimm : DoubleRegImm32<0x51, "SUB", GPR, sabs16>;
 // The spill fold's compare with a slot (foldMemoryOperandImpl).
 def CMPidx : AluIdx32<0x51, "SUB">;
 let hasSideEffects = 0, mayLoad = 0, mayStore = 0, Defs = MV in {

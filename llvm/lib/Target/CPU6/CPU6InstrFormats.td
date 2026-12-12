@@ -209,12 +209,12 @@ multiclass MemModes<int base, string name, bit isLoad, bit isStore,
         def _5_2 : MemIdx16<M5, 0x2, (outs GPR:$wb), (ins GPR:$arg),
                             name # "_D", "(${arg})">;
       }
-      def _5_8 : MemIdx24<M5, 0x8, (outs), (ins GPR:$r, i8imm:$arg), name,
+      def _5_8 : MemIdx24<M5, 0x8, (outs), (ins GPR:$r, disp8:$arg), name,
                           "(${r}),$arg">;
       let Constraints = "$wb = $r" in {
-        def _5_9 : MemIdx24<M5, 0x9, (outs GPR:$wb), (ins GPR:$r, i8imm:$arg),
+        def _5_9 : MemIdx24<M5, 0x9, (outs GPR:$wb), (ins GPR:$r, disp8:$arg),
                             name # "_I", "(${r}),$arg">;
-        def _5_A : MemIdx24<M5, 0xA, (outs GPR:$wb), (ins GPR:$r, i8imm:$arg),
+        def _5_A : MemIdx24<M5, 0xA, (outs GPR:$wb), (ins GPR:$r, disp8:$arg),
                             name # "_D", "(${r}),$arg">;
       }
     }
@@ -231,12 +231,12 @@ multiclass MemModes<int base, string name, bit isLoad, bit isStore,
       def _5_6 : MemIdx16<M5, 0x6, (outs GPR:$wb), (ins GPR:$arg),
                           name # "_D", "((${arg}))">;
     }
-    def _5_C : MemIdx24<M5, 0xC, (outs), (ins GPR:$r, i8imm:$arg), name,
+    def _5_C : MemIdx24<M5, 0xC, (outs), (ins GPR:$r, disp8:$arg), name,
                         "((${r})),$arg">;
     let Constraints = "$wb = $r" in {
-      def _5_D : MemIdx24<M5, 0xD, (outs GPR:$wb), (ins GPR:$r, i8imm:$arg),
+      def _5_D : MemIdx24<M5, 0xD, (outs GPR:$wb), (ins GPR:$r, disp8:$arg),
                           name # "_I", "((${r})),$arg">;
-      def _5_E : MemIdx24<M5, 0xE, (outs GPR:$wb), (ins GPR:$r, i8imm:$arg),
+      def _5_E : MemIdx24<M5, 0xE, (outs GPR:$wb), (ins GPR:$r, disp8:$arg),
                           name # "_D", "((${r})),$arg">;
     }
   }

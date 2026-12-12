@@ -73,12 +73,14 @@
 # pct is the next instruction, displacement 0. pct2 is one past the NOP.
 # Local absolute symbols become a section relocation whose addend is the
 # offset of the label (.text+0x21 is abs, .text+0x23 is abs+2).
-# OBJ: BZ -2
-# OBJ: BZ 1
+# llvm-objdump prints a jump's target address and symbol in place of the
+# displacement byte, and a PC-relative data address as a comment.
+# OBJ: 14 fe BZ 0x1 <loop>
+# OBJ: 14 01 BZ 0x6 <fwd>
 # OBJ: R_CPU6_16 .text+0x21
 # OBJ: R_CPU6_16 .text+0x23
-# OBJ: JMP (PC),0
-# OBJ: LDA (PC),1
+# OBJ: 73 00 JMP (PC),0x19 <pct>
+# OBJ: 93 01 LDA (PC),0x1 # 0x1c <pct2>
 # OBJ: R_CPU6_8_PCREL missing
 # OBJ: R_CPU6_16 missing
 

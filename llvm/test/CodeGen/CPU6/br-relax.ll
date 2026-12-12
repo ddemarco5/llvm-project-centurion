@@ -77,8 +77,8 @@ e:
 ; CHECK-NEXT: .LBB1_3:
 ; CHECK:      JMP (.LBB1_1)
 ; OBJ-LABEL: <back>:
-; OBJ:      10 03 BL 3
-; OBJ-NEXT: 71 00 00 JMP (0)
+; OBJ:      10 03 BL 0x{{[0-9a-f]+}} <back+0x{{[0-9a-f]+}}>
+; OBJ-NEXT: 71 00 00 JMP (0x0)
 ; OBJ-NEXT: R_CPU6_16 .text+0xa1
 define void @back(i16 %n) {
 entry:

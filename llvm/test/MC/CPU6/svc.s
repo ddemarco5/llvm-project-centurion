@@ -10,9 +10,9 @@
 # CHECK: SVC 0 # encoding: [0x66,0x00]
 # CHECK: SVC 200 # encoding: [0x66,0xc8]
 # CHECK: SVC 255 # encoding: [0x66,0xff]
-# DIS:   66 00 SVC 0
-# DIS:   66 c8 SVC 200
-# DIS:   66 ff SVC 255
+# DIS:   66 00 SVC 0x0
+# DIS:   66 c8 SVC 0xc8
+# DIS:   66 ff SVC 0xff
 SVC 0
 SVC 200
 SVC 255

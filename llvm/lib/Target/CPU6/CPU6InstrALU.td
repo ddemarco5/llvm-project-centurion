@@ -154,7 +154,7 @@ class CountMem32<bits<8> opcode, string opstr>
   let Word = addr;
 }
 class CountIdx32<bits<8> opcode, string opstr>
-      : RRW32<opcode, (outs), (ins GPR:$base, i16imm:$disp, uimm4:$count),
+      : RRW32<opcode, (outs), (ins GPR:$base, disp16:$disp, uimm4:$count),
               opstr, "(${base}),$disp,$count"> {
   let hasSideEffects = 0;
   let mayLoad = 1;
@@ -323,10 +323,11 @@ defm ORE : AluOp<0x4, "ORE">;            // OR Exclusive
 // ADD X, X, 0xffec. The even/even register form is DoubleReg16, so the two
 // encodings do not alias. The literal forms write the same flags as the
 // register forms.
-// DstRC narrows the destination for MULimmLo and DIVimmLo.
+// DstRC narrows the destination for MULimmLo and DIVimmLo. ImmOp is sabs16
+// for ADD and SUB, whose literal is an addend, so it prints signed.
 class DoubleRegImm32<bits<8> opcode, string opstr,
-                     RegisterClass DstRC = GPR>
-      : RRW32<opcode, (outs DstRC:$dst), (ins GPR:$src, abs16:$imm), opstr,
+                     RegisterClass DstRC = GPR, Operand ImmOp = abs16>
+      : RRW32<opcode, (outs DstRC:$dst), (ins GPR:$src, ImmOp:$imm), opstr,
               "$src,$dst,$imm"> {
   let hasSideEffects = 0;
   let mayLoad = 0;
@@ -343,13 +344,13 @@ class DoubleRegImm32<bits<8> opcode, string opstr,
 // is safe to repeat: a stack slot's address (frame index plus a constant)
 // whose flag writes are dead. Any other ADDimm stays rejected.
 let isReMaterializable = 1 in
-def ADDimm : DoubleRegImm32<0x50, "ADD">;
+def ADDimm : DoubleRegImm32<0x50, "ADD", GPR, sabs16>;
 // Same literal tail: odd high nibble, even destination, big-endian imm16.
 // load7: `51 10 7f ff` sub A,A; `52 10 00 02` and A,A; `53 10 00 01` or A,A;
 // `53 32 00 03` or B,B; `54 10 00 02` xor A,A. `77 32 00 0a` is multiply
 // and `78 32 01 90` is divide. load7's text swaps those two names; the
 // wiki's 0x78 row is DIV.
-def SUBimm : DoubleRegImm32<0x51, "SUB">;
+def SUBimm : DoubleRegImm32<0x51, "SUB", GPR, sabs16>;
 def ANDimm : DoubleRegImm32<0x52, "AND">;
 def ORIimm : DoubleRegImm32<0x53, "ORI">;
 def OREimm : DoubleRegImm32<0x54, "ORE">;
@@ -381,7 +382,7 @@ class AluMem32<bits<8> opcode, string opstr>
   let Word = addr;
 }
 class AluIdx32<bits<8> opcode, string opstr>
-      : RRW32<opcode, (outs GPR:$dst), (ins GPR:$base, abs16:$disp, GPR:$in),
+      : RRW32<opcode, (outs GPR:$dst), (ins GPR:$base, sabs16:$disp, GPR:$in),
               opstr, "(${base}),$dst,$disp"> {
   let Constraints = "$dst = $in";
   let hasSideEffects = 0;
@@ -442,7 +443,7 @@ def XFRimm : RRW32<0x55, (outs GPR:$dst), (ins abs16:$imm), "XFR",
 // or folded into an ALU source there (foldMemoryOperandImpl).
 let hasSideEffects = 0, mayLoad = 1, mayStore = 0, Defs = MV,
     isReMaterializable = 1, canFoldAsLoad = 1 in
-def XFRidx : RRW32<0x55, (outs GPR:$dst), (ins GPR:$base, abs16:$disp),
+def XFRidx : RRW32<0x55, (outs GPR:$dst), (ins GPR:$base, sabs16:$disp),
                    "XFR", "(${base}),$dst,$disp"> {
   bits<4> dst;
   bits<4> base;
@@ -511,7 +512,7 @@ def DIVimm : DoubleRegImm32<0x78, "DIV">;
 // with its low bit set. The tail is a big-endian displacement.
 // The literal form keeps the destination even, so the two do not alias.
 let Defs = FLMV, hasSideEffects = 0, mayLoad = 1, mayStore = 0 in
-def DIVidx : RRW32<0x78, (outs), (ins GPR:$src, GPR:$dst, i16imm:$disp),
+def DIVidx : RRW32<0x78, (outs), (ins GPR:$src, GPR:$dst, disp16:$disp),
                    "DIV", "(${src}),$dst,$disp"> {
   bits<4> src;
   bits<4> dst;

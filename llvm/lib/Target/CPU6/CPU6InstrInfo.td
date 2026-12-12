@@ -50,10 +50,12 @@ class SImmAsmOperand<int width, string suffix = "">
 
 // Define operands that don't derive definitions elsewhere
 // unsigned 4 bit immediate. The parser class limits it to 0-15; the i8 type
-// is what instruction selection builds the constant as.
+// is what instruction selection builds the constant as. Every use is a count
+// or a length, so it prints in decimal even where other immediates are hex.
 def uimm4 : Operand<i8> {
   let ParserMatchClass = UImmAsmOperand<4>;
   let DecoderMethod = "decodeUImmOperand<4>";
+  let PrintMethod = "printDecOperand";
 }
 // unsigned 8 bit immediate
 def uimm8 : Operand<i8> {
@@ -69,6 +71,17 @@ def simm8 : Operand<i8> {
 def simm16 : Operand<i16> {
   let ParserMatchClass = SImmAsmOperand<16>;
   let DecoderMethod = "decodeSImmOperand<16>";
+}
+// Byte and word displacements that the hardware adds as signed values but
+// that the assembler takes in any form (i8imm, i16imm). The field decodes
+// unsigned; the printer shows the signed value, as code generation writes it.
+def disp8 : Operand<i8> {
+  let OperandType = "OPERAND_IMMEDIATE";
+  let PrintMethod = "printSImmOperand<8>";
+}
+def disp16 : Operand<i16> {
+  let OperandType = "OPERAND_IMMEDIATE";
+  let PrintMethod = "printSImmOperand<16>";
 }
 
 // A branch target or other PC-relative byte. A symbol is fixup_cpu6_pcrel_8:
@@ -122,6 +135,11 @@ def abs16 : Abs16Operand<0>;
 def abs16_t1 : Abs16Operand<1>;
 def abs16_t2 : Abs16Operand<2>;
 def abs16_t3 : Abs16Operand<3>;
+// The same word used as a signed quantity: an ADD or SUB literal, or an
+// indexed word displacement. It prints signed; an address prints unsigned.
+def sabs16 : Abs16Operand<0> {
+  let PrintMethod = "printSImmOperand<16>";
+}
 
 // The encoding classes. They come after the operands, which the memory-mode
 // and extended-mode multiclasses name.

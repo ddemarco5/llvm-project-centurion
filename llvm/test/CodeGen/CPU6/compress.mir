@@ -172,7 +172,7 @@ body: |
 # OBJ-NEXT:  31 2f DCR B,15
 # OBJ-NEXT:  31 a5 DCR S,5
 # OBJ-NEXT:  3e INX
-# OBJ-NEXT:  50 10 00 11 ADD A,A,17
+# OBJ-NEXT:  50 10 00 11 ADD A,A,0x11
 
 # Wrong register, wrong count, wrong direction, or no implicit form (ORIB,
 # OREB): left alone.

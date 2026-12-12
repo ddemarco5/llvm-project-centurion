@@ -159,7 +159,7 @@ def STRmem : RRW32<0xD6, (outs), (ins GPR:$src, abs16:$addr), "STR",
 // storeRegToStackSlot emits this with S as the base and a frame index as
 // the displacement.
 let hasSideEffects = 0, mayLoad = 0, mayStore = 1, Defs = MV in
-def STRidx : RRW32<0xD6, (outs), (ins GPR:$src, GPR:$base, abs16:$disp),
+def STRidx : RRW32<0xD6, (outs), (ins GPR:$src, GPR:$base, sabs16:$disp),
                    "STR", "$src,(${base}),$disp"> {
   bits<4> src;
   bits<4> base;

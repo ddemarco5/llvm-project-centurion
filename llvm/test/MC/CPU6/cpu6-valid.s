@@ -1,8 +1,8 @@
 # RUN: llvm-mc %s -triple=cpu6 -show-encoding \
 # RUN:     | FileCheck -check-prefixes=CHECK-ASM,CHECK-ASM-AND-OBJ %s
 # RUN: llvm-mc %s -filetype=obj -triple=cpu6 < %s \
-# RUN:      | llvm-objdump -d -r - \
-# RUN:      | FileCheck --check-prefix=CHECK-ASM-AND-OBJ %s
+# RUN:      | llvm-objdump -d -r --no-print-imm-hex - \
+# RUN:      | FileCheck --check-prefixes=CHECK-ASM-AND-OBJ,CHECK-OBJ %s
 
 # CHECK-ASM-AND-OBJ: HLT
 # CHECK-ASM: encoding: [0x00]
@@ -53,52 +53,70 @@ DLY
 # CHECK-ASM: encoding: [0x0f]
 RSV
 
-# CHECK-ASM-AND-OBJ: BL 50
+# llvm-objdump prints the address a branch or (PC),b jump goes to: the
+# displacement counts from the next instruction.
+# CHECK-ASM: BL 50
+# CHECK-OBJ: BL 0x44
 # CHECK-ASM: encoding: [0x10,0x32]
 BL 50
-# CHECK-ASM-AND-OBJ: BNL 50
+# CHECK-ASM: BNL 50
+# CHECK-OBJ: BNL 0x46
 # CHECK-ASM: encoding: [0x11,0x32]
 BNL 50
-# CHECK-ASM-AND-OBJ: BF 50
+# CHECK-ASM: BF 50
+# CHECK-OBJ: BF 0x48
 # CHECK-ASM: encoding: [0x12,0x32]
 BF 50
-# CHECK-ASM-AND-OBJ: BNF 50
+# CHECK-ASM: BNF 50
+# CHECK-OBJ: BNF 0x4a
 # CHECK-ASM: encoding: [0x13,0x32]
 BNF 50
-# CHECK-ASM-AND-OBJ: BZ 50
+# CHECK-ASM: BZ 50
+# CHECK-OBJ: BZ 0x4c
 # CHECK-ASM: encoding: [0x14,0x32]
 BZ 50
-# CHECK-ASM-AND-OBJ: BNZ 50
+# CHECK-ASM: BNZ 50
+# CHECK-OBJ: BNZ 0x4e
 # CHECK-ASM: encoding: [0x15,0x32]
 BNZ 50
-# CHECK-ASM-AND-OBJ: BM 50
+# CHECK-ASM: BM 50
+# CHECK-OBJ: BM 0x50
 # CHECK-ASM: encoding: [0x16,0x32]
 BM 50
-# CHECK-ASM-AND-OBJ: BP 50
+# CHECK-ASM: BP 50
+# CHECK-OBJ: BP 0x52
 # CHECK-ASM: encoding: [0x17,0x32]
 BP 50
-# CHECK-ASM-AND-OBJ: BGZ 50
+# CHECK-ASM: BGZ 50
+# CHECK-OBJ: BGZ 0x54
 # CHECK-ASM: encoding: [0x18,0x32]
 BGZ 50
-# CHECK-ASM-AND-OBJ: BLE 50
+# CHECK-ASM: BLE 50
+# CHECK-OBJ: BLE 0x56
 # CHECK-ASM: encoding: [0x19,0x32]
 BLE 50
-# CHECK-ASM-AND-OBJ: BS1 50
+# CHECK-ASM: BS1 50
+# CHECK-OBJ: BS1 0x58
 # CHECK-ASM: encoding: [0x1a,0x32]
 BS1 50
-# CHECK-ASM-AND-OBJ: BS2 50
+# CHECK-ASM: BS2 50
+# CHECK-OBJ: BS2 0x5a
 # CHECK-ASM: encoding: [0x1b,0x32]
 BS2 50
-# CHECK-ASM-AND-OBJ: BS3 50
+# CHECK-ASM: BS3 50
+# CHECK-OBJ: BS3 0x5c
 # CHECK-ASM: encoding: [0x1c,0x32]
 BS3 50
-# CHECK-ASM-AND-OBJ: BS4 50
+# CHECK-ASM: BS4 50
+# CHECK-OBJ: BS4 0x5e
 # CHECK-ASM: encoding: [0x1d,0x32]
 BS4 50
-# CHECK-ASM-AND-OBJ: BI 50
+# CHECK-ASM: BI 50
+# CHECK-OBJ: BI 0x60
 # CHECK-ASM: encoding: [0x1e,0x32]
 BI 50
-# CHECK-ASM-AND-OBJ: BCK 50
+# CHECK-ASM: BCK 50
+# CHECK-OBJ: BCK 0x62
 # CHECK-ASM: encoding: [0x1f,0x32]
 BCK 50
 
@@ -298,16 +316,16 @@ LDA ((48879))
 # CHECK-ASM-AND-OBJ: LDAB ((48879))
 # CHECK-ASM: encoding: [0x82,0xbe,0xef]
 LDAB ((48879))
-# CHECK-ASM-AND-OBJ: LDA (PC),205
+# CHECK-ASM-AND-OBJ: LDA (PC),-51
 # CHECK-ASM: encoding: [0x93,0xcd]
 LDA (PC),205
-# CHECK-ASM-AND-OBJ: LDAB (PC),205
+# CHECK-ASM-AND-OBJ: LDAB (PC),-51
 # CHECK-ASM: encoding: [0x83,0xcd]
 LDAB (PC),205
-# CHECK-ASM-AND-OBJ: LDA ((PC),205)
+# CHECK-ASM-AND-OBJ: LDA ((PC),-51)
 # CHECK-ASM: encoding: [0x94,0xcd]
 LDA ((PC),205)
-# CHECK-ASM-AND-OBJ: LDAB ((PC),205)
+# CHECK-ASM-AND-OBJ: LDAB ((PC),-51)
 # CHECK-ASM: encoding: [0x84,0xcd]
 LDAB ((PC),205)
 # CHECK-ASM-AND-OBJ: LDA (X)
@@ -514,16 +532,16 @@ STA ((48879))
 # CHECK-ASM: encoding: [0xa2,0xbe,0xef]
 STAB ((48879))
 
-# CHECK-ASM-AND-OBJ: STA (PC),205
+# CHECK-ASM-AND-OBJ: STA (PC),-51
 # CHECK-ASM: encoding: [0xb3,0xcd]
 STA (PC),205
-# CHECK-ASM-AND-OBJ: STAB (PC),205
+# CHECK-ASM-AND-OBJ: STAB (PC),-51
 # CHECK-ASM: encoding: [0xa3,0xcd]
 STAB (PC),205
-# CHECK-ASM-AND-OBJ: STA ((PC),205)
+# CHECK-ASM-AND-OBJ: STA ((PC),-51)
 # CHECK-ASM: encoding: [0xb4,0xcd]
 STA ((PC),205)
-# CHECK-ASM-AND-OBJ: STAB ((PC),205)
+# CHECK-ASM-AND-OBJ: STAB ((PC),-51)
 # CHECK-ASM: encoding: [0xa4,0xcd]
 STAB ((PC),205)
 
@@ -671,16 +689,16 @@ LDB ((48879))
 # CHECK-ASM: encoding: [0xc2,0xbe,0xef]
 LDBB ((48879))
 
-# CHECK-ASM-AND-OBJ: LDB (PC),205
+# CHECK-ASM-AND-OBJ: LDB (PC),-51
 # CHECK-ASM: encoding: [0xd3,0xcd]
 LDB (PC),205
-# CHECK-ASM-AND-OBJ: LDBB (PC),205
+# CHECK-ASM-AND-OBJ: LDBB (PC),-51
 # CHECK-ASM: encoding: [0xc3,0xcd]
 LDBB (PC),205
-# CHECK-ASM-AND-OBJ: LDB ((PC),205)
+# CHECK-ASM-AND-OBJ: LDB ((PC),-51)
 # CHECK-ASM: encoding: [0xd4,0xcd]
 LDB ((PC),205)
-# CHECK-ASM-AND-OBJ: LDBB ((PC),205)
+# CHECK-ASM-AND-OBJ: LDBB ((PC),-51)
 # CHECK-ASM: encoding: [0xc4,0xcd]
 LDBB ((PC),205)
 
@@ -828,16 +846,16 @@ STB ((48879))
 # CHECK-ASM: encoding: [0xe2,0xbe,0xef]
 STBB ((48879))
 
-# CHECK-ASM-AND-OBJ: STB (PC),205
+# CHECK-ASM-AND-OBJ: STB (PC),-51
 # CHECK-ASM: encoding: [0xf3,0xcd]
 STB (PC),205
-# CHECK-ASM-AND-OBJ: STBB (PC),205
+# CHECK-ASM-AND-OBJ: STBB (PC),-51
 # CHECK-ASM: encoding: [0xe3,0xcd]
 STBB (PC),205
-# CHECK-ASM-AND-OBJ: STB ((PC),205)
+# CHECK-ASM-AND-OBJ: STB ((PC),-51)
 # CHECK-ASM: encoding: [0xf4,0xcd]
 STB ((PC),205)
-# CHECK-ASM-AND-OBJ: STBB ((PC),205)
+# CHECK-ASM-AND-OBJ: STBB ((PC),-51)
 # CHECK-ASM: encoding: [0xe4,0xcd]
 STBB ((PC),205)
 
@@ -1028,7 +1046,8 @@ JMP (48879)
 # CHECK-ASM-AND-OBJ: JMP ((48879))
 # CHECK-ASM: encoding: [0x72,0xbe,0xef]
 JMP ((48879))
-# CHECK-ASM-AND-OBJ: JMP (PC),10
+# CHECK-ASM: JMP (PC),10
+# CHECK-OBJ: JMP (PC),0x288
 # CHECK-ASM: encoding: [0x73,0x0a]
 JMP (PC),10
 # CHECK-ASM-AND-OBJ: JMP ((PC),10)
@@ -1077,7 +1096,8 @@ JSR (48879)
 # CHECK-ASM-AND-OBJ: JSR ((48879))
 # CHECK-ASM: encoding: [0x7a,0xbe,0xef]
 JSR ((48879))
-# CHECK-ASM-AND-OBJ: JSR (PC),10
+# CHECK-ASM: JSR (PC),10
+# CHECK-OBJ: JSR (PC),0x2b0
 # CHECK-ASM: encoding: [0x7b,0x0a]
 JSR (PC),10
 # CHECK-ASM-AND-OBJ: JSR ((PC),10)
@@ -1440,7 +1460,7 @@ CFB 4,2,X,(Y),10
 # CHECK-ASM-AND-OBJ: CFB 4,2,X,Y
 # CHECK-ASM: encoding: [0x46,0x42,0x9a,0x46]
 CFB 4,2,X,Y
-# CHECK-ASM-AND-OBJ: ADD X,X,65516
+# CHECK-ASM-AND-OBJ: ADD X,X,-20
 # CHECK-ASM: encoding: [0x50,0x54,0xff,0xec]
 ADD X,X,65516
 # CHECK-ASM-AND-OBJ: ADD B,X,400
@@ -1522,7 +1542,7 @@ ADD (X),A,4
 # CHECK-ASM-AND-OBJ: SUB (4660),A,Z
 # CHECK-ASM: encoding: [0x51,0x09,0x12,0x34]
 SUB (4660),A,Z
-# CHECK-ASM-AND-OBJ: SUB (S),B,65534
+# CHECK-ASM-AND-OBJ: SUB (S),B,-2
 # CHECK-ASM: encoding: [0x51,0xb3,0xff,0xfe]
 SUB (S),B,65534
 # CHECK-ASM-AND-OBJ: AND (4660),Y,B
@@ -1588,7 +1608,7 @@ IVR (Z),16,1
 # CHECK-ASM-AND-OBJ: SRR (36917),7
 # CHECK-ASM: encoding: [0x34,0x17,0x90,0x35]
 SRR (36917),7
-# CHECK-ASM-AND-OBJ: SRR (Z),33536,7
+# CHECK-ASM-AND-OBJ: SRR (Z),-32000,7
 # CHECK-ASM: encoding: [0x34,0x97,0x83,0x00]
 SRR (Z),33536,7
 # CHECK-ASM-AND-OBJ: SLR (36917),0
