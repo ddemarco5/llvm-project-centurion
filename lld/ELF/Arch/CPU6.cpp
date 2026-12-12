@@ -6,8 +6,8 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// CPU6 objects are ELF32 LE (the MCAsmBackend endian). Instruction and data
-// fields are big-endian. There is no GOT, PLT, or TLS.
+// CPU6 objects are ELF32 big-endian, like the instruction and data fields in
+// them. There is no GOT, PLT, or TLS.
 //
 //===----------------------------------------------------------------------===//
 

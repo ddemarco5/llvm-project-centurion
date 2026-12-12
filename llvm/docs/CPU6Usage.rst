@@ -69,8 +69,9 @@ Linking
 =======
 
 ``ld.lld`` links the relocatable ELF objects. The container is 32-bit
-little-endian (``EM_CPU6``, 259). Address fields and ``.word`` / ``.long``
-values are big-endian. ``-m elf32cpu6`` selects that target.
+big-endian (``EM_CPU6``, 259), like the address fields, the ``.word`` /
+``.long`` values, and the DWARF debug info in it. ``-m elf32cpu6`` selects
+that target.
 ``OUTPUT_FORMAT(elf32-cpu6)`` does the same from a script. The default
 image base is ``0x100``. Addresses below that are the register file.
 

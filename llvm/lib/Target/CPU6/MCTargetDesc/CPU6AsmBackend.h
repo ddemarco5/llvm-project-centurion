@@ -19,8 +19,11 @@ class CPU6AsmBackend : public MCAsmBackend {
   uint8_t OSABI;
 
 public:
+  // The ELF container is big-endian like the code and data in it, so DWARF
+  // readers, which take the container's byte order, read the debug info
+  // correctly.
   CPU6AsmBackend(uint8_t OSABI)
-      : MCAsmBackend(endianness::little), OSABI(OSABI) {}
+      : MCAsmBackend(endianness::big), OSABI(OSABI) {}
   ~CPU6AsmBackend() override = default;
 
   void applyFixup(const MCFragment &, const MCFixup &, const MCValue &Target,
