@@ -7,7 +7,8 @@
 # RUN: ld.lld -m elf32cpu6 -T %S/../../ELF/cpu6.ld --image-base=0x100 -e side --oformat=binary -o %t.bin %t-weak.o %t-strong.o
 # RUN: %python -c "print(open(r'%t.bin','rb').read().hex())" | FileCheck %s --check-prefix=BYTES
 
-# The weak side occupies the first byte. The strong side is four bytes into
-# the second .text, at 0x108, and the JSR uses that address.
-# ENTRY: start address: 0x00000108
-# BYTES: 09000000790108090109
+# The weak side occupies the first byte. The second .text follows it with no
+# padding, since CPU6 code is byte-aligned. The strong side is four bytes
+# into it, at 0x105, and the JSR uses that address.
+# ENTRY: start address: 0x00000105
+# BYTES: {{^}}09790105090109{{$}}

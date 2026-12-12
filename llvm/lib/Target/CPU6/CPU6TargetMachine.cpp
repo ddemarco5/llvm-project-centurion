@@ -28,6 +28,15 @@ static Reloc::Model getEffectiveRelocModel(std::optional<Reloc::Model> RM) {
   return RM.value_or(Reloc::Static);
 }
 
+namespace {
+// Instructions have no alignment, so .text starts byte-aligned and a link
+// leaves no zero bytes (HLT) between one object's code and the next. The
+// MCObjectFileInfo registered for llvm-mc does the same.
+class CPU6ELFTargetObjectFile : public TargetLoweringObjectFileELF {
+  unsigned getTextSectionAlignment() const override { return 1; }
+};
+} // namespace
+
 CPU6TargetMachine::CPU6TargetMachine(const Target &T, const Triple &TT,
                                      StringRef CPU, StringRef FS,
                                      const TargetOptions &Options,
@@ -37,7 +46,7 @@ CPU6TargetMachine::CPU6TargetMachine(const Target &T, const Triple &TT,
     : CodeGenTargetMachineImpl(T, TT.computeDataLayout(), TT, CPU, FS, Options,
                                getEffectiveRelocModel(RM),
                                getEffectiveCodeModel(CM, CodeModel::Small), OL),
-      TLOF(std::make_unique<TargetLoweringObjectFileELF>()),
+      TLOF(std::make_unique<CPU6ELFTargetObjectFile>()),
       Subtarget(TT, CPU, FS, *this) {
   initAsmInfo();
   // JSR is 3 bytes and RSR is 1. Outlining wins on size and loses a call,

@@ -16,6 +16,7 @@
 #include "TargetInfo/CPU6TargetInfo.h"
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCInstrInfo.h"
+#include "llvm/MC/MCObjectFileInfo.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/TargetRegistry.h"
@@ -65,6 +66,21 @@ static MCAsmInfo *createCPU6MCAsmInfo(const MCRegisterInfo &MRI,
   return new CPU6MCAsmInfo(TT, Options);
 }
 
+namespace {
+// Instructions have no alignment, so .text starts byte-aligned (llvm-mc).
+// CPU6TargetMachine's object file lowering does the same for compiled code.
+class CPU6MCObjectFileInfo : public MCObjectFileInfo {
+  unsigned getTextSectionAlignment() const override { return 1; }
+};
+} // namespace
+
+static MCObjectFileInfo *createCPU6MCObjectFileInfo(MCContext &Ctx, bool PIC,
+                                                    bool LargeCodeModel) {
+  MCObjectFileInfo *MOFI = new CPU6MCObjectFileInfo();
+  MOFI->initMCObjectFileInfo(Ctx, PIC, LargeCodeModel);
+  return MOFI;
+}
+
 static MCInstPrinter *createCPU6MCInstPrinter(const Triple &T,
                                               unsigned SyntaxVariant,
                                               const MCAsmInfo &MAI,
@@ -77,6 +93,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeCPU6TargetMC() {
   for (Target *T : {&getTheCPU6Target()}) { // Can put more targets here in the
                                             // future if needed
     TargetRegistry::RegisterMCAsmInfo(*T, createCPU6MCAsmInfo);
+    TargetRegistry::RegisterMCObjectFileInfo(*T, createCPU6MCObjectFileInfo);
     TargetRegistry::RegisterMCInstrInfo(*T, createCPU6MCInstrInfo);
     TargetRegistry::RegisterMCRegInfo(*T, createCPU6MCRegisterInfo);
     TargetRegistry::RegisterMCSubtargetInfo(*T, createCPU6MCSubtargetInfo);
