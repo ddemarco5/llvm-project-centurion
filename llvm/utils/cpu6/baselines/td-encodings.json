@@ -170,7 +170,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "abs16",
+   "sabs16",
    "GPR"
   ],
   "Defs": [
@@ -212,7 +212,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "abs16"
+   "sabs16"
   ],
   "Defs": [
    "rF",
@@ -454,7 +454,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "abs16",
+   "sabs16",
    "GPR"
   ],
   "Defs": [
@@ -3470,7 +3470,7 @@
   "AsmString": "CLR\t(${%0}),$%1,$%2",
   "Operands": [
    "GPR",
-   "i16imm",
+   "disp16",
    "uimm4"
   ],
   "Defs": [
@@ -3674,7 +3674,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "abs16",
+   "sabs16",
    "GPR"
   ],
   "Defs": [
@@ -3716,7 +3716,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "abs16"
+   "sabs16"
   ],
   "Defs": [
    "rF",
@@ -5468,7 +5468,7 @@
   "AsmString": "DCR\t(${%0}),$%1,$%2",
   "Operands": [
    "GPR",
-   "i16imm",
+   "disp16",
    "uimm4"
   ],
   "Defs": [
@@ -5790,7 +5790,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i16imm"
+   "disp16"
   ],
   "Defs": [
    "rF",
@@ -8180,6 +8180,38 @@
   "isNotDuplicable": 0,
   "hasNoSchedulingInfo": 0
  },
+ "HLTdebug": {
+  "Inst": "0 0 0 0 0 0 0 0",
+  "Size": 1,
+  "AsmString": "HLT\t",
+  "Operands": [],
+  "Defs": [],
+  "Uses": [],
+  "Constraints": "",
+  "DecoderNamespace": "",
+  "isPseudo": 0,
+  "isCodeGenOnly": 1,
+  "isAsmParserOnly": 0,
+  "mayLoad": 0,
+  "mayStore": 0,
+  "hasSideEffects": 1,
+  "isBranch": 0,
+  "isIndirectBranch": 0,
+  "isTerminator": 0,
+  "isReturn": 0,
+  "isCall": 0,
+  "isBarrier": 0,
+  "isCompare": 0,
+  "isMoveImm": 0,
+  "isAsCheapAsAMove": 0,
+  "isReMaterializable": 0,
+  "usesCustomInserter": 0,
+  "isCommutable": 0,
+  "isConvertibleToThreeAddress": 0,
+  "hasDelaySlot": 0,
+  "isNotDuplicable": 0,
+  "hasNoSchedulingInfo": 0
+ },
  "INA": {
   "Inst": "0 0 1 1 1 0 0 0",
   "Size": 1,
@@ -8348,7 +8380,7 @@
   "AsmString": "INR\t(${%0}),$%1,$%2",
   "Operands": [
    "GPR",
-   "i16imm",
+   "disp16",
    "uimm4"
   ],
   "Defs": [
@@ -8622,7 +8654,7 @@
   "AsmString": "IVR\t(${%0}),$%1,$%2",
   "Operands": [
    "GPR",
-   "i16imm",
+   "disp16",
    "uimm4"
   ],
   "Defs": [
@@ -9043,7 +9075,7 @@
   "AsmString": "JMP\t(${%0}),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [],
   "Uses": [],
@@ -9079,7 +9111,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [],
   "Uses": [],
@@ -9115,7 +9147,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [],
   "Uses": [],
@@ -9150,7 +9182,7 @@
   "AsmString": "JMP\t((${%0})),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [],
   "Uses": [],
@@ -9186,7 +9218,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [],
   "Uses": [],
@@ -9222,7 +9254,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [],
   "Uses": [],
@@ -9621,7 +9653,7 @@
   "AsmString": "JSR\t(${%0}),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [],
   "Uses": [
@@ -9659,7 +9691,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [],
   "Uses": [
@@ -9697,7 +9729,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [],
   "Uses": [
@@ -9734,7 +9766,7 @@
   "AsmString": "JSR\t((${%0})),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [],
   "Uses": [
@@ -9772,7 +9804,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [],
   "Uses": [
@@ -9810,7 +9842,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [],
   "Uses": [
@@ -10309,7 +10341,7 @@
   "AsmString": "LDAB\t(${%0}),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rAL",
@@ -10349,7 +10381,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rAL",
@@ -10389,7 +10421,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rAL",
@@ -10428,7 +10460,7 @@
   "AsmString": "LDAB\t((${%0})),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rAL",
@@ -10468,7 +10500,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rAL",
@@ -10508,7 +10540,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rAL",
@@ -10914,7 +10946,7 @@
   "isCompare": 0,
   "isMoveImm": 0,
   "isAsCheapAsAMove": 0,
-  "isReMaterializable": 0,
+  "isReMaterializable": 1,
   "usesCustomInserter": 0,
   "isCommutable": 0,
   "isConvertibleToThreeAddress": 0,
@@ -11350,7 +11382,7 @@
   "AsmString": "LDA\t(${%0}),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rA",
@@ -11390,7 +11422,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rA",
@@ -11430,7 +11462,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rA",
@@ -11469,7 +11501,7 @@
   "AsmString": "LDA\t((${%0})),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rA",
@@ -11509,7 +11541,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rA",
@@ -11549,7 +11581,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rA",
@@ -11955,7 +11987,7 @@
   "isCompare": 0,
   "isMoveImm": 0,
   "isAsCheapAsAMove": 0,
-  "isReMaterializable": 0,
+  "isReMaterializable": 1,
   "usesCustomInserter": 0,
   "isCommutable": 0,
   "isConvertibleToThreeAddress": 0,
@@ -12391,7 +12423,7 @@
   "AsmString": "LDBB\t(${%0}),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rBL",
@@ -12431,7 +12463,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rBL",
@@ -12471,7 +12503,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rBL",
@@ -12510,7 +12542,7 @@
   "AsmString": "LDBB\t((${%0})),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rBL",
@@ -12550,7 +12582,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rBL",
@@ -12590,7 +12622,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rBL",
@@ -12996,7 +13028,7 @@
   "isCompare": 0,
   "isMoveImm": 0,
   "isAsCheapAsAMove": 0,
-  "isReMaterializable": 0,
+  "isReMaterializable": 1,
   "usesCustomInserter": 0,
   "isCommutable": 0,
   "isConvertibleToThreeAddress": 0,
@@ -13509,7 +13541,7 @@
   "AsmString": "LDB\t(${%0}),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rB",
@@ -13549,7 +13581,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rB",
@@ -13589,7 +13621,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rB",
@@ -13628,7 +13660,7 @@
   "AsmString": "LDB\t((${%0})),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rB",
@@ -13668,7 +13700,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rB",
@@ -13708,7 +13740,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rB",
@@ -15318,7 +15350,7 @@
   "AsmString": "LDX\t(${%0}),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -15358,7 +15390,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -15398,7 +15430,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -15437,7 +15469,7 @@
   "AsmString": "LDX\t((${%0})),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -15477,7 +15509,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -15517,7 +15549,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -19305,7 +19337,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "abs16",
+   "sabs16",
    "GPR"
   ],
   "Defs": [
@@ -19511,7 +19543,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "abs16",
+   "sabs16",
    "GPR"
   ],
   "Defs": [
@@ -21118,7 +21150,7 @@
   "AsmString": "SLR\t(${%0}),$%1,$%2",
   "Operands": [
    "GPR",
-   "i16imm",
+   "disp16",
    "uimm4"
   ],
   "Defs": [
@@ -21559,7 +21591,7 @@
   "AsmString": "SRR\t(${%0}),$%1,$%2",
   "Operands": [
    "GPR",
-   "i16imm",
+   "disp16",
    "uimm4"
   ],
   "Defs": [
@@ -22794,7 +22826,7 @@
   "AsmString": "STAB\t(${%0}),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -22835,7 +22867,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -22876,7 +22908,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -22916,7 +22948,7 @@
   "AsmString": "STAB\t((${%0})),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -22957,7 +22989,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -22998,7 +23030,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -23852,7 +23884,7 @@
   "AsmString": "STA\t(${%0}),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -23893,7 +23925,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -23934,7 +23966,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -23974,7 +24006,7 @@
   "AsmString": "STA\t((${%0})),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -24015,7 +24047,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -24056,7 +24088,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -24910,7 +24942,7 @@
   "AsmString": "STBB\t(${%0}),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -24951,7 +24983,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -24992,7 +25024,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -25032,7 +25064,7 @@
   "AsmString": "STBB\t((${%0})),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -25073,7 +25105,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -25114,7 +25146,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -26045,7 +26077,7 @@
   "AsmString": "STB\t(${%0}),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -26086,7 +26118,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -26127,7 +26159,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -26167,7 +26199,7 @@
   "AsmString": "STB\t((${%0})),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -26208,7 +26240,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -26249,7 +26281,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -27514,7 +27546,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "abs16"
+   "sabs16"
   ],
   "Defs": [
    "rM",
@@ -28105,7 +28137,7 @@
   "AsmString": "STX\t(${%0}),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -28146,7 +28178,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -28187,7 +28219,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -28227,7 +28259,7 @@
   "AsmString": "STX\t((${%0})),$%1",
   "Operands": [
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -28268,7 +28300,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -28309,7 +28341,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "i8imm"
+   "disp8"
   ],
   "Defs": [
    "rM",
@@ -28432,7 +28464,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "abs16",
+   "sabs16",
    "GPR"
   ],
   "Defs": [
@@ -28474,7 +28506,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "abs16"
+   "sabs16"
   ],
   "Defs": [
    "rF",
@@ -29684,7 +29716,7 @@
   "Operands": [
    "GPR",
    "GPR",
-   "abs16"
+   "sabs16"
   ],
   "Defs": [
    "rM",
@@ -29708,7 +29740,7 @@
   "isCompare": 0,
   "isMoveImm": 0,
   "isAsCheapAsAMove": 0,
-  "isReMaterializable": 0,
+  "isReMaterializable": 1,
   "usesCustomInserter": 0,
   "isCommutable": 0,
   "isConvertibleToThreeAddress": 0,

@@ -37,8 +37,8 @@
   },
   "CodeGen/bignum-lit.ll@O2": {
    "status": "ok",
-   "bytes": 174,
-   "insts": 58
+   "bytes": 249,
+   "insts": 80
   },
   "CodeGen/bignum-value-order.ll@O0": {
    "status": "ok",
@@ -352,6 +352,21 @@
    "status": "ok",
    "bytes": 117,
    "insts": 53
+  },
+  "CodeGen/text-align.ll@O2": {
+   "status": "ok",
+   "bytes": 1,
+   "insts": 1
+  },
+  "CodeGen/trap.ll@O0": {
+   "status": "ok",
+   "bytes": 23,
+   "insts": 14
+  },
+  "CodeGen/trap.ll@O2": {
+   "status": "ok",
+   "bytes": 13,
+   "insts": 9
   },
   "CodeGen/vararg.ll@O0": {
    "status": "ok",
@@ -989,6 +1004,24 @@
   "CodeGen/bignum-lit.ll@O2|dload": {
    "bytes": 23,
    "insts": 8,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/bignum-lit.ll@O2|far_d32": {
+   "bytes": 20,
+   "insts": 6,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/bignum-lit.ll@O2|far_m32": {
+   "bytes": 20,
+   "insts": 6,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/bignum-lit.ll@O2|far_store32s": {
+   "bytes": 35,
+   "insts": 10,
    "spills": 0,
    "reloads": 0
   },
@@ -4067,6 +4100,60 @@
   "CodeGen/tail.ll@O2|stack": {
    "bytes": 26,
    "insts": 12,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/text-align.ll@O2|f": {
+   "bytes": 1,
+   "insts": 1,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/trap.ll@O0|check": {
+   "bytes": 16,
+   "insts": 9,
+   "spills": 1,
+   "reloads": 1
+  },
+  "CodeGen/trap.ll@O0|debugtrap": {
+   "bytes": 5,
+   "insts": 3,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/trap.ll@O0|trap": {
+   "bytes": 1,
+   "insts": 1,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/trap.ll@O0|ubsantrap": {
+   "bytes": 1,
+   "insts": 1,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/trap.ll@O2|check": {
+   "bytes": 6,
+   "insts": 4,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/trap.ll@O2|debugtrap": {
+   "bytes": 5,
+   "insts": 3,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/trap.ll@O2|trap": {
+   "bytes": 1,
+   "insts": 1,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/trap.ll@O2|ubsantrap": {
+   "bytes": 1,
+   "insts": 1,
    "spills": 0,
    "reloads": 0
   },
@@ -8116,9 +8203,9 @@
   }
  },
  "totals": {
-  "bytes": 55192,
-  "insts": 19571,
-  "spills": 1142,
-  "reloads": 1641
+  "bytes": 55304,
+  "insts": 19617,
+  "spills": 1143,
+  "reloads": 1642
  }
 }
