@@ -19,6 +19,14 @@
 // unreachable: a barrier ends its block, so it is a terminator as well.
 let isTerminator = 1, isBarrier = 1, hasSideEffects = 1 in
 def HLT : OneByteOp<0x00, "HLT">;     // Halt
+// llvm.trap is noreturn, so it is the terminating HLT; llvm.ubsantrap is
+// legalized to it. llvm.debugtrap (Zig's @breakpoint) is HLT too, but the
+// code after it runs once level 15 returns, so that HLT does not end the
+// block.
+def : Pat<(trap), (HLT)>;
+let isCodeGenOnly = 1, hasSideEffects = 1 in
+def HLTdebug : OneByteOp<0x00, "HLT">;
+def : Pat<(debugtrap), (HLTdebug)>;
 let hasSideEffects = 0 in
 def NOP : OneByteOp<0x01, "NOP">;     // No-op
 // SF and RF write Fault and leave the other three bits alone.

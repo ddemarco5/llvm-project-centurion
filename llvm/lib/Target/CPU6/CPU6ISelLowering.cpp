@@ -180,6 +180,9 @@ CPU6TargetLowering::CPU6TargetLowering(const TargetMachine &TM,
   setOperationAction({ISD::SHL_PARTS, ISD::SRL_PARTS, ISD::SRA_PARTS}, MVT::i16,
                      Expand);
   setOperationAction(ISD::BRCOND, MVT::Other, Expand);
+  // Traps are HLT (CPU6InstrControl.td) instead of a call to abort, which a
+  // freestanding program does not have. UBSANTRAP expands to TRAP.
+  setOperationAction({ISD::TRAP, ISD::DEBUGTRAP}, MVT::Other, Legal);
   // A jump table is a list of absolute block addresses. BR_JT has no
   // pattern; Expand turns it into the entry's load, XFR (r),r,table with the
   // index doubled, and brind (JMP (r)). isSuitableForJumpTable picks the
