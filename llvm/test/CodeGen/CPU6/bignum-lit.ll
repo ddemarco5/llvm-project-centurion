@@ -131,3 +131,46 @@ define void @store300s() nounwind optsize {
   store i32 300, ptr @g
   ret void
 }
+
+; The byte object sits nearest S and the i32 is 200 bytes further, past a
+; signed byte: the indexed literal widens to the 16-bit displacement.
+; CHECK-LABEL: far_m32:
+; CHECK:      M 3,10,(S),(200)
+; CHECK:      RSR
+define void @far_m32() nounwind {
+  %big = alloca [200 x i8], align 1
+  %p = alloca i32, align 1
+  store i8 1, ptr %big, align 1
+  %v = load i32, ptr %p, align 1
+  %m = mul i32 %v, 10
+  store i32 %m, ptr %p, align 1
+  ret void
+}
+
+; CHECK-LABEL: far_d32:
+; CHECK:      D 3,-3,(S),(200)
+; CHECK:      RSR
+define void @far_d32() nounwind {
+  %big = alloca [200 x i8], align 1
+  %p = alloca i32, align 1
+  store i8 1, ptr %big, align 1
+  %v = load i32, ptr %p, align 1
+  %m = sdiv i32 %v, -3
+  store i32 %m, ptr %p, align 1
+  ret void
+}
+
+declare void @use(ptr)
+
+; CHECK-LABEL: far_store32s:
+; CHECK:      ZAD 3,-3,(S),(200)
+; CHECK:      RSR
+define void @far_store32s() nounwind optsize {
+  %big = alloca [200 x i8], align 1
+  %p = alloca i32, align 1
+  store i8 1, ptr %big, align 1
+  store i32 -3, ptr %p, align 1
+  call void @use(ptr %big)
+  %v = load volatile i32, ptr %p, align 1
+  ret void
+}
