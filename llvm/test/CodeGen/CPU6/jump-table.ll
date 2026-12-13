@@ -1,5 +1,9 @@
 ; RUN: llc -mtriple=cpu6 -O2 -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=cpu6 -O0 -verify-machineinstrs < %s -o /dev/null
+; CPU6 code is always static (see reloc-model.ll), so a PIC request gives the
+; same absolute table.
+; RUN: llc -mtriple=cpu6 -O2 -relocation-model=pic -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=cpu6 -O0 -relocation-model=pic -verify-machineinstrs < %s -o /dev/null
 
 ; A switch becomes a jump table when the table is smaller than a compare and
 ; branch per case (optsize), or at most twice that size (otherwise). The

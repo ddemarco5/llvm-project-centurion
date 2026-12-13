@@ -65,6 +65,19 @@ libcalls (``__addsf3``, ``__adddf3``, and the rest of the compiler-rt
 soft-float set). The exception model is none: a C++ ``try`` is not
 lowered to an EH runtime.
 
+Relocation model
+================
+
+There is no position-independent code. The ELF relocations are
+``R_CPU6_16`` and ``R_CPU6_32`` (absolute) and ``R_CPU6_8_PCREL`` (a branch
+displacement), with no GOT, no PLT and no 16-bit PC-relative address, and
+``ld.lld`` links one image at a fixed address. The backend therefore
+compiles every relocation model as static: ``-fPIC``, ``-fPIE`` and
+``-relocation-model=pic`` (Zig's default for objects) give the same code
+and sections as ``-relocation-model=static``. A jump table is a list of
+absolute 16-bit block addresses, and a constant table of pointers stays in
+``.rodata``.
+
 Linking
 =======
 

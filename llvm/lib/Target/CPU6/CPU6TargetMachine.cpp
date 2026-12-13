@@ -24,8 +24,18 @@
 
 using namespace llvm;
 
-static Reloc::Model getEffectiveRelocModel(std::optional<Reloc::Model> RM) {
-  return RM.value_or(Reloc::Static);
+// CPU6 has no position-independent code model, so every requested model is
+// compiled as static. The ELF relocations (CPU6.def) are absolute 16- and
+// 32-bit addresses and an 8-bit PC-relative branch displacement: there is no
+// GOT, no PLT and no 16-bit PC-relative address, and ld.lld links one image
+// at a fixed address. Honoring PIC would only switch generic code to forms
+// that do not apply here: jump tables of 32-bit label differences (which
+// instruction selection cannot load), constant pointer tables in the
+// writable .data.rel.ro, and "$local" alias labels. Front ends ask for PIC
+// by default in places (Zig for objects and libraries), so the request is
+// ignored rather than rejected, as the GPU targets do.
+static Reloc::Model getEffectiveRelocModel(std::optional<Reloc::Model>) {
+  return Reloc::Static;
 }
 
 namespace {
