@@ -743,19 +743,26 @@ unsigned CPU6InstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
   switch (MI.getOpcode()) {
   case CPU6::USUBSAT:
   case CPU6::USUBSATB:
-  case CPU6::USUBSATimm: {
-    // CPU6AsmPrinter::emitUSubSat: the operation, BL, CLR. SUB A,B becomes
-    // SAB and CLR A,0 becomes CLA (CLRB AL,0 CLAB), each one byte.
-    bool Byte = MI.getOpcode() == CPU6::USUBSATB;
+  case CPU6::USUBSATimm:
+  case CPU6::UADDSAT:
+  case CPU6::UADDSATB:
+  case CPU6::UADDSATimm: {
+    // CPU6AsmPrinter::emitSaturating: the operation, the branch, then CLR
+    // (and DCR for an add). SUB A,B is SAB, ADD A,B is AAB, and CLR A,0 and
+    // DCR A,0 are CLA and DCA (CLAB and DCAB on AL), one byte each.
+    unsigned Opc = MI.getOpcode();
+    bool Byte = Opc == CPU6::USUBSATB || Opc == CPU6::UADDSATB;
+    bool Add = Opc == CPU6::UADDSAT || Opc == CPU6::UADDSATB ||
+               Opc == CPU6::UADDSATimm;
+    bool Imm = Opc == CPU6::USUBSATimm || Opc == CPU6::UADDSATimm;
     Register Dst = MI.getOperand(0).getReg();
     Register Acc = Byte ? CPU6::rAL : CPU6::rA;
     unsigned Size = MI.getDesc().getSize();
-    if (MI.getOpcode() != CPU6::USUBSATimm &&
-        MI.getOperand(1).getReg() == Acc &&
+    if (!Imm && MI.getOperand(1).getReg() == Acc &&
         Dst == (Byte ? CPU6::rBL : CPU6::rB))
       --Size;
     if (Dst == Acc)
-      --Size;
+      Size -= Add ? 2 : 1;
     return Size;
   }
   }

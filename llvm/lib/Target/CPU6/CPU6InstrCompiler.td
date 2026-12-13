@@ -91,6 +91,28 @@ def : Pat<(usubsat GPRB:$a, GPRB:$b), (USUBSATB GPRB:$a, GPRB:$b)>;
 def : Pat<(usubsat GPR:$a, nonzero_imm16:$b),
           (USUBSATimm GPR:$a, (neg_imm16 imm:$b))>;
 
+// a +| b (llvm.uadd.sat), the same way: ADD sets Link on a carry, and then
+// the answer is all ones. The branch is BNL, and the fill is CLR then DCR
+// (CLA and DCA, one byte each, when dst is A):
+//   UADDSAT     ADD a,dst      BNL 1f  CLR dst,0  DCR dst,0  1:
+//   UADDSATB    ADDB a,dst     BNL 1f  CLRB dst,0 DCRB dst,0 1:
+//   UADDSATimm  ADD dst,a,b    BNL 1f  CLR dst,0  DCR dst,0  1:
+// ADD A,B is AAB. Adding 0 never carries, which is the answer for b = 0.
+let hasSideEffects = 0, mayLoad = 0, mayStore = 0, Defs = FLMV in {
+let Constraints = "$dst = $b", Size = 8, isCommutable = 1 in {
+def UADDSAT : CPU6Pseudo<(outs GPR:$dst), (ins GPR:$a, GPR:$b), "#UADDSAT",
+                         "$dst,$a,$b">;
+def UADDSATB : CPU6Pseudo<(outs GPRB:$dst), (ins GPRB:$a, GPRB:$b),
+                          "#UADDSATB", "$dst,$a,$b">;
+}
+let Size = 10 in
+def UADDSATimm : CPU6Pseudo<(outs GPR:$dst), (ins GPR:$a, sabs16:$b),
+                            "#UADDSATimm", "$dst,$a,$b">;
+}
+def : Pat<(uaddsat GPR:$a, GPR:$b), (UADDSAT GPR:$a, GPR:$b)>;
+def : Pat<(uaddsat GPRB:$a, GPRB:$b), (UADDSATB GPRB:$a, GPRB:$b)>;
+def : Pat<(uaddsat GPR:$a, (i16 imm:$b)), (UADDSATimm GPR:$a, imm:$b)>;
+
 //===----------------------------------------------------------------------===//
 // Select and step
 //===----------------------------------------------------------------------===//

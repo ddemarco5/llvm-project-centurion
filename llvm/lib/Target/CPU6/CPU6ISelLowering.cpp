@@ -209,9 +209,10 @@ CPU6TargetLowering::CPU6TargetLowering(const TargetMachine &TM,
   // llvm.frameaddress are 0, which ends a stack walk at once.
   setOperationAction(ISD::RETURNADDR, MVT::i16, Custom);
   setOperationAction(ISD::FRAMEADDR, MVT::i16, Expand);
-  // a -| b is one SUB (or ADD of -b) and a short branch on its Link, which
-  // the USUBSAT pseudos keep together (CPU6InstrCompiler.td).
-  setOperationAction(ISD::USUBSAT, {MVT::i8, MVT::i16}, Legal);
+  // a -| b and a +| b are one SUB or ADD and a short branch on its Link,
+  // which the USUBSAT and UADDSAT pseudos keep together
+  // (CPU6InstrCompiler.td).
+  setOperationAction({ISD::USUBSAT, ISD::UADDSAT}, {MVT::i8, MVT::i16}, Legal);
 
   // One load and store pair moves up to two bytes. From three bytes on, one
   // MVF or FIL (CPU6SelectionDAGInfo) is shorter and about as fast.

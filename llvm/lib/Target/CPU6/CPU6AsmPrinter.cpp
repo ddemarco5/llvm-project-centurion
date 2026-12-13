@@ -44,9 +44,9 @@ public:
 
   // Inst, in its one-byte form where a CompressPat applies.
   void emitCompressed(MCInst Inst);
-  // USUBSAT, USUBSATB, USUBSATimm: the operation, BL to a local label, the
-  // clear the branch skips, then the label.
-  void emitUSubSat(const MachineInstr *MI);
+  // USUBSAT* and UADDSAT*: the operation, a branch on Link to a local label,
+  // the fill the branch skips, then the label.
+  void emitSaturating(const MachineInstr *MI);
 
   // TableGen'erated from the PseudoInstExpansion records (TAILJMP).
   bool lowerPseudoInstExpansion(const MachineInstr *MI, MCInst &Inst);
@@ -141,7 +141,10 @@ void CPU6AsmPrinter::emitInstruction(const MachineInstr *MI) {
   case CPU6::USUBSAT:
   case CPU6::USUBSATB:
   case CPU6::USUBSATimm:
-    emitUSubSat(MI);
+  case CPU6::UADDSAT:
+  case CPU6::UADDSATB:
+  case CPU6::UADDSATimm:
+    emitSaturating(MI);
     return;
   }
   MCInst TmpInst;
@@ -157,23 +160,29 @@ void CPU6AsmPrinter::emitCompressed(MCInst Inst) {
   OutStreamer->emitInstruction(Inst, getSubtargetInfo());
 }
 
-// The operation sets Link exactly when a >= b, and its result is then a - b.
-// The branch keeps it; otherwise the clear makes it 0. The label is local to
-// the sequence, so the branch always reaches.
-void CPU6AsmPrinter::emitUSubSat(const MachineInstr *MI) {
+// The operation is a - b or a + b. For a subtract, Link set means nothing
+// was borrowed, the difference is the answer, and BL keeps it; otherwise
+// CLR makes it 0. For an add, Link set means a carry: BNL keeps the sum, and
+// otherwise CLR and DCR make it all ones. The label is local to the
+// sequence, so the branch always reaches.
+void CPU6AsmPrinter::emitSaturating(const MachineInstr *MI) {
+  unsigned Opc = MI->getOpcode();
   MCRegister Dst = MI->getOperand(0).getReg();
   MCRegister A = MI->getOperand(1).getReg();
-  bool Byte = MI->getOpcode() == CPU6::USUBSATB;
+  bool Byte = Opc == CPU6::USUBSATB || Opc == CPU6::UADDSATB;
+  bool Add = Opc == CPU6::UADDSAT || Opc == CPU6::UADDSATB ||
+             Opc == CPU6::UADDSATimm;
   MCInst Op;
-  if (MI->getOpcode() == CPU6::USUBSATimm) {
-    // ADD dst,a,-b.
+  if (Opc == CPU6::USUBSATimm || Opc == CPU6::UADDSATimm) {
+    // ADD dst,a,imm: the addend, or -b for a subtract.
     Op.setOpcode(CPU6::ADDimm);
     Op.addOperand(MCOperand::createReg(Dst));
     Op.addOperand(MCOperand::createReg(A));
     Op.addOperand(MCOperand::createImm(MI->getOperand(2).getImm()));
   } else {
-    // SUB a,dst is dst = a - dst, and dst holds b.
-    Op.setOpcode(Byte ? CPU6::SUBB : CPU6::SUB);
+    // SUB a,dst is dst = a - dst, and ADD a,dst is dst = a + dst. dst holds b.
+    Op.setOpcode(Add ? (Byte ? CPU6::ADDB : CPU6::ADD)
+                     : (Byte ? CPU6::SUBB : CPU6::SUB));
     Op.addOperand(MCOperand::createReg(Dst));
     Op.addOperand(MCOperand::createReg(A));
     Op.addOperand(MCOperand::createReg(Dst));
@@ -182,7 +191,7 @@ void CPU6AsmPrinter::emitUSubSat(const MachineInstr *MI) {
 
   MCSymbol *Done = OutContext.createTempSymbol();
   MCInst Br;
-  Br.setOpcode(CPU6::BL);
+  Br.setOpcode(Add ? CPU6::BNL : CPU6::BL);
   Br.addOperand(MCOperand::createExpr(MCSymbolRefExpr::create(Done, OutContext)));
   OutStreamer->emitInstruction(Br, getSubtargetInfo());
 
@@ -191,6 +200,15 @@ void CPU6AsmPrinter::emitUSubSat(const MachineInstr *MI) {
   Clear.addOperand(MCOperand::createReg(Dst));
   Clear.addOperand(MCOperand::createImm(0));
   emitCompressed(Clear);
+  if (Add) {
+    // DCR r,0 subtracts 1: 0 becomes all ones.
+    MCInst Dec;
+    Dec.setOpcode(Byte ? CPU6::DCRB : CPU6::DCR);
+    Dec.addOperand(MCOperand::createReg(Dst));
+    Dec.addOperand(MCOperand::createReg(Dst));
+    Dec.addOperand(MCOperand::createImm(0));
+    emitCompressed(Dec);
+  }
   OutStreamer->emitLabel(Done);
 }
 
