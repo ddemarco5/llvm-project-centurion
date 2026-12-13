@@ -552,6 +552,12 @@ def : Pat<(CPU6callseq_end timm:$amt1, timm:$amt2),
 defm : CallTargets<CPU6tcret, TAILJMP>;
 def : Pat<(CPU6tcret GPR:$dst), (TAILJMPr GPR:$dst)>;
 
+// llvm.returnaddress at depth 0. CPU6TargetLowering::finalizeLowering
+// replaces it with a copy of X from the entry or a load from (X)+0, once
+// hasFP is known, before any pass that tracks flags or memory runs.
+let mayLoad = 0, mayStore = 0 in
+def RETADDR : CPU6Pseudo<(outs GPR:$dst), (ins), "#RETADDR", "$dst">;
+
 //===----------------------------------------------------------------------===//
 // Frame accesses
 //===----------------------------------------------------------------------===//

@@ -46,6 +46,18 @@ go on the stack. A scalar return uses the same registers: ``i16`` in
 The only processor name is ``CPU6``. ``-mcpu=`` may be omitted; ``cpu6``
 and ``CPU6`` are the same processor.
 
+Return and frame addresses
+--------------------------
+
+``JSR`` pushes the caller's ``X`` and leaves the return address in ``X``;
+``RSR`` jumps to ``X`` and pops it back. ``__builtin_return_address(0)``
+(``llvm.returnaddress``, Zig ``@returnAddress()``) is that value: ``X`` as
+it was on entry, or, in a function whose frame pointer replaces ``X``, the
+copy of it the prologue pushed. Nothing links one frame to the next, so a
+deeper level is 0, and so is ``__builtin_frame_address`` at any level.
+Code pointers are address space 1 and data pointers address space 0; both
+are 16-bit addresses, and a cast between them keeps the bits.
+
 Atomics
 =======
 

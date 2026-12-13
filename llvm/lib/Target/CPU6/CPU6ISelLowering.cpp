@@ -204,6 +204,11 @@ CPU6TargetLowering::CPU6TargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::VAARG, MVT::Other, Expand);
   setOperationAction(ISD::VACOPY, MVT::Other, Expand);
   setOperationAction(ISD::VAEND, MVT::Other, Expand);
+  // JSR leaves the return address in X and nothing links one frame to the
+  // next. llvm.returnaddress(0) reads X (LowerRETURNADDR); deeper levels and
+  // llvm.frameaddress are 0, which ends a stack walk at once.
+  setOperationAction(ISD::RETURNADDR, MVT::i16, Custom);
+  setOperationAction(ISD::FRAMEADDR, MVT::i16, Expand);
 
   // One load and store pair moves up to two bytes. From three bytes on, one
   // MVF or FIL (CPU6SelectionDAGInfo) is shorter and about as fast.
@@ -1374,6 +1379,61 @@ SDValue CPU6TargetLowering::LowerVASTART(SDValue Op, SelectionDAG &DAG) const {
                       MachinePointerInfo(SV));
 }
 
+// A caller's return address is wherever that caller saved its own X, if it
+// did, and no frame chain leads there, so only depth 0 has an answer.
+SDValue CPU6TargetLowering::LowerRETURNADDR(SDValue Op,
+                                            SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  if (Op.getConstantOperandVal(0) != 0)
+    return DAG.getConstant(0, DL, MVT::i16);
+  DAG.getMachineFunction().getFrameInfo().setReturnAddressIsTaken(true);
+  return SDValue(DAG.getMachineNode(CPU6::RETADDR, DL, MVT::i16), 0);
+}
+
+// JSR leaves the return address in X. Whether X still holds it where
+// RETADDR runs depends on hasFP, and a variable-sized alloca in any block
+// can make that true, so RETADDR is replaced only here, after every block
+// is selected. The reserved registers, which follow hasFP, freeze here too.
+//  - No frame pointer: X is an ordinary callee-saved register. RETADDR
+//    becomes a copy of the value X has on entry.
+//  - Frame pointer: the prologue pushes X with the callee-saved registers,
+//    X's slot lowest, then sets X to S (CPU6FrameLowering::emitPrologue).
+//    The return address is the word at (X)+0. Shrink wrapping keeps the
+//    prologue ahead of that load, since it reads X, a callee-saved register.
+void CPU6TargetLowering::finalizeLowering(MachineFunction &MF) const {
+  TargetLowering::finalizeLowering(MF);
+  if (!MF.getFrameInfo().isReturnAddressTaken())
+    return;
+  const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
+  MachineRegisterInfo &MRI = MF.getRegInfo();
+  bool HasFP = MF.getSubtarget().getFrameLowering()->hasFP(MF);
+  Register OnEntry;
+  for (MachineBasicBlock &MBB : MF)
+    for (MachineInstr &MI : make_early_inc_range(MBB)) {
+      if (MI.getOpcode() != CPU6::RETADDR)
+        continue;
+      Register Dst = MI.getOperand(0).getReg();
+      if (HasFP) {
+        BuildMI(MBB, MI, MI.getDebugLoc(), TII.get(CPU6::XFRidx), Dst)
+            .addReg(CPU6::rX)
+            .addImm(0);
+      } else {
+        if (!OnEntry) {
+          MachineBasicBlock &Entry = MF.front();
+          OnEntry = MRI.createVirtualRegister(&CPU6::GPRRegClass);
+          BuildMI(Entry, Entry.begin(), DebugLoc(), TII.get(TargetOpcode::COPY),
+                  OnEntry)
+              .addReg(CPU6::rX);
+          if (!Entry.isLiveIn(CPU6::rX))
+            Entry.addLiveIn(CPU6::rX);
+        }
+        BuildMI(MBB, MI, MI.getDebugLoc(), TII.get(TargetOpcode::COPY), Dst)
+            .addReg(OnEntry);
+      }
+      MI.eraseFromParent();
+    }
+}
+
 bool CPU6TargetLowering::CanLowerReturn(
     CallingConv::ID CallConv, MachineFunction &MF, bool IsVarArg,
     const SmallVectorImpl<ISD::OutputArg> &Outs, LLVMContext &Context,
@@ -1998,6 +2058,8 @@ SDValue CPU6TargetLowering::LowerOperation(SDValue Op,
   }
   case ISD::VASTART:
     return LowerVASTART(Op, DAG);
+  case ISD::RETURNADDR:
+    return LowerRETURNADDR(Op, DAG);
   }
   llvm_unreachable("unexpected custom lowering");
 }

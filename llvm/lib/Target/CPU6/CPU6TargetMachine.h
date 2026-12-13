@@ -38,6 +38,14 @@ public:
     return TLOF.get();
   }
 
+  // Code pointers (address space 1, P1 in the data layout) and data pointers
+  // (0) are both 16-bit addresses in the one logical space the MMU maps, so
+  // a cast between them keeps the bits. C needs this for a code address in a
+  // void *: __builtin_return_address, and &&label.
+  bool isNoopAddrSpaceCast(unsigned SrcAS, unsigned DestAS) const override {
+    return SrcAS <= 1 && DestAS <= 1;
+  }
+
   void registerPassBuilderCallbacks(PassBuilder &PB) override;
 
   MachineFunctionInfo *

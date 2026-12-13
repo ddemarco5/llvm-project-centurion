@@ -161,6 +161,9 @@ public:
   EmitInstrWithCustomInserter(MachineInstr &MI,
                               MachineBasicBlock *BB) const override;
 
+  // Replaces RETADDR once every block is selected and hasFP is final.
+  void finalizeLowering(MachineFunction &MF) const override;
+
 private:
   // Fold a store of a wide value into a 0x46 bignum op while the type is
   // still i32, i64, or i128; combineBignumRem is the srem case. A bignum
@@ -211,6 +214,9 @@ private:
 
   // Store the address of the first variadic word into the va_list.
   SDValue LowerVASTART(SDValue Op, SelectionDAG &DAG) const;
+
+  // llvm.returnaddress: RETADDR at depth 0, else 0.
+  SDValue LowerRETURNADDR(SDValue Op, SelectionDAG &DAG) const;
 
   // Spill the argument registers the named parameters did not take into the
   // homes the caller reserved. Records the frame index of the first one.
