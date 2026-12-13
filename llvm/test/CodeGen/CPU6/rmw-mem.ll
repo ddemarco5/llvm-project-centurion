@@ -86,10 +86,13 @@ define void @lshr1() nounwind {
   ret void
 }
 
-; A struct field through a pointer: the register plus a displacement.
+; A struct field through a pointer: the register plus a displacement. The
+; pointer arrives in A, which these forms cannot use as a base (A encodes as
+; the direct form), so it moves to B first.
 ; CHECK-LABEL: field:
-; CHECK:       INR (A),2,0
-; CHECK-NEXT:  CLR (A),4,9
+; CHECK:       XAB
+; CHECK-NEXT:  INR (B),2,0
+; CHECK-NEXT:  CLR (B),4,9
 ; CHECK-NEXT:  RSR
 define void @field(ptr %p) nounwind {
   %b = getelementptr i8, ptr %p, i16 2

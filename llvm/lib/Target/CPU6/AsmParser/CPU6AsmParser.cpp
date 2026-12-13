@@ -323,6 +323,9 @@ bool CPU6AsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     return Error(OpLoc, "PC-relative displacement out of range");
   case Match_InvalidAbs16:
     return Error(OpLoc, "absolute address does not fit in 16 bits");
+  case Match_InvalidGPRNoA:
+    return Error(OpLoc, "A cannot be the base register here; use B, X, Y, Z, "
+                        "S, C or P");
   default:
     // A diagnostic type added to the .td without a message here.
     return Error(OpLoc, "invalid operand for instruction");

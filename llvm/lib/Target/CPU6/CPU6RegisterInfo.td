@@ -90,6 +90,16 @@ def GPR : RegisterClass<"CPU6", [i16], 8, (add rA, rB, rX, rY, rZ, rS, rC, rP)> 
   let AltOrderSelect = [{ return MF.getFunction().hasOptSize() ? 2 : 1; }];
 }
 
+// A base register in a form that encodes it as {reg[3:1], 1} in one nibble
+// (CountIdx32). A there gives 0001, the absolute-address form, so A is left
+// out. Same orders as GPR.
+def GPRNoA : RegisterClass<"CPU6", [i16], 8, (sub GPR, rA)> {
+  let DiagnosticType = "InvalidGPRNoA";
+  let AltOrders = [(add rB, rC, rZ, rY, rX, rS, rP),
+                   (add rB, rC, rX, rY, rZ, rS, rP)];
+  let AltOrderSelect = [{ return MF.getFunction().hasOptSize() ? 2 : 1; }];
+}
+
 // Unsigned MUL's low 16 bits. A destination of A, X, Z, or C receives the
 // high half and writes the low half into the next register (B, Y, S, P).
 // B and Y receive only the low half. Z would clobber S and C would clobber

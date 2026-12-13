@@ -75,6 +75,16 @@ static DecodeStatus DecodeGPRRegisterClass(MCInst &Inst, uint64_t RegNo,
   return MCDisassembler::Success;
 }
 
+// GPRNoA: a word register other than A. Number 0 in that field is the
+// absolute form, which decodes as a separate instruction.
+static DecodeStatus DecodeGPRNoARegisterClass(MCInst &Inst, uint64_t RegNo,
+                                              uint64_t Address,
+                                              const MCDisassembler *Decoder) {
+  if (RegNo == 0)
+    return MCDisassembler::Fail;
+  return DecodeGPRRegisterClass(Inst, RegNo, Address, Decoder);
+}
+
 // GPRlo: the low bytes only, the odd numbers.
 static DecodeStatus DecodeGPRloRegisterClass(MCInst &Inst, uint64_t RegNo,
                                              uint64_t Address,

@@ -52,8 +52,8 @@
   },
   "CodeGen/bignum.ll@O2": {
    "status": "ok",
-   "bytes": 2040,
-   "insts": 704
+   "bytes": 2044,
+   "insts": 707
   },
   "CodeGen/br-relax.ll@O0": {
    "status": "ok",
@@ -278,6 +278,11 @@
    "bytes": 111,
    "insts": 55
   },
+  "CodeGen/reloc-model.ll@O2": {
+   "status": "ok",
+   "bytes": 28,
+   "insts": 14
+  },
   "CodeGen/ret-i32.ll@O0": {
    "status": "ok",
    "bytes": 15,
@@ -303,15 +308,25 @@
    "bytes": 49,
    "insts": 27
   },
+  "CodeGen/returnaddress.ll@O0": {
+   "status": "ok",
+   "bytes": 158,
+   "insts": 72
+  },
+  "CodeGen/returnaddress.ll@O2": {
+   "status": "ok",
+   "bytes": 129,
+   "insts": 61
+  },
   "CodeGen/rmw-mem.ll@O0": {
    "status": "ok",
    "bytes": 123,
-   "insts": 56
+   "insts": 57
   },
   "CodeGen/rmw-mem.ll@O2": {
    "status": "ok",
-   "bytes": 97,
-   "insts": 40
+   "bytes": 98,
+   "insts": 41
   },
   "CodeGen/rotate.ll@O2": {
    "status": "ok",
@@ -332,6 +347,16 @@
    "status": "ok",
    "bytes": 21,
    "insts": 10
+  },
+  "CodeGen/stack-byte-arg.ll@O0": {
+   "status": "ok",
+   "bytes": 28,
+   "insts": 10
+  },
+  "CodeGen/stack-byte-arg.ll@O2": {
+   "status": "ok",
+   "bytes": 30,
+   "insts": 11
   },
   "CodeGen/stack.ll@O0": {
    "status": "ok",
@@ -367,6 +392,26 @@
    "status": "ok",
    "bytes": 13,
    "insts": 9
+  },
+  "CodeGen/uaddsat.ll@O0": {
+   "status": "ok",
+   "bytes": 68,
+   "insts": 41
+  },
+  "CodeGen/uaddsat.ll@O2": {
+   "status": "ok",
+   "bytes": 49,
+   "insts": 29
+  },
+  "CodeGen/usubsat.ll@O0": {
+   "status": "ok",
+   "bytes": 77,
+   "insts": 44
+  },
+  "CodeGen/usubsat.ll@O2": {
+   "status": "ok",
+   "bytes": 60,
+   "insts": 34
   },
   "CodeGen/vararg.ll@O0": {
    "status": "ok",
@@ -560,8 +605,8 @@
   },
   "clang/blockmove-profile.c@O2": {
    "status": "ok",
-   "bytes": 823,
-   "insts": 302
+   "bytes": 790,
+   "insts": 291
   },
   "clang/blockmove-profile.c@Os": {
    "status": "ok",
@@ -597,6 +642,21 @@
    "status": "ok",
    "bytes": 86,
    "insts": 40
+  },
+  "clang/return-address.c@O0": {
+   "status": "ok",
+   "bytes": 21,
+   "insts": 13
+  },
+  "clang/return-address.c@O2": {
+   "status": "ok",
+   "bytes": 7,
+   "insts": 6
+  },
+  "clang/return-address.c@Os": {
+   "status": "ok",
+   "bytes": 7,
+   "insts": 6
   },
   "clang/soft-float.c@O0": {
    "status": "ok",
@@ -1182,8 +1242,8 @@
    "reloads": 0
   },
   "CodeGen/bignum.ll@O2|bna32_store_between": {
-   "bytes": 44,
-   "insts": 17,
+   "bytes": 46,
+   "insts": 18,
    "spills": 0,
    "reloads": 0
   },
@@ -1344,14 +1404,14 @@
    "reloads": 0
   },
   "CodeGen/bignum.ll@O2|lit_add16_1": {
-   "bytes": 5,
-   "insts": 2,
+   "bytes": 6,
+   "insts": 3,
    "spills": 0,
    "reloads": 0
   },
   "CodeGen/bignum.ll@O2|lit_add16_5": {
-   "bytes": 5,
-   "insts": 2,
+   "bytes": 6,
+   "insts": 3,
    "spills": 0,
    "reloads": 0
   },
@@ -3551,6 +3611,24 @@
    "spills": 0,
    "reloads": 0
   },
+  "CodeGen/reloc-model.ll@O2|call": {
+   "bytes": 16,
+   "insts": 7,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/reloc-model.ll@O2|f0": {
+   "bytes": 6,
+   "insts": 3,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/reloc-model.ll@O2|f1": {
+   "bytes": 6,
+   "insts": 4,
+   "spills": 0,
+   "reloads": 0
+  },
   "CodeGen/ret-i32.ll@O0|imm": {
    "bytes": 5,
    "insts": 3,
@@ -3605,6 +3683,114 @@
    "spills": 0,
    "reloads": 0
   },
+  "CodeGen/returnaddress.ll@O0|fa0": {
+   "bytes": 2,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/returnaddress.ll@O0|ra0": {
+   "bytes": 3,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/returnaddress.ll@O0|ra1": {
+   "bytes": 2,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/returnaddress.ll@O0|ra_align": {
+   "bytes": 27,
+   "insts": 11,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/returnaddress.ll@O0|ra_call": {
+   "bytes": 17,
+   "insts": 8,
+   "spills": 1,
+   "reloads": 1
+  },
+  "CodeGen/returnaddress.ll@O0|ra_late": {
+   "bytes": 28,
+   "insts": 13,
+   "spills": 2,
+   "reloads": 2
+  },
+  "CodeGen/returnaddress.ll@O0|ra_noreturn": {
+   "bytes": 5,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/returnaddress.ll@O0|ra_vla": {
+   "bytes": 22,
+   "insts": 11,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/returnaddress.ll@O0|ra_vla_saves": {
+   "bytes": 52,
+   "insts": 21,
+   "spills": 3,
+   "reloads": 3
+  },
+  "CodeGen/returnaddress.ll@O2|fa0": {
+   "bytes": 2,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/returnaddress.ll@O2|ra0": {
+   "bytes": 3,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/returnaddress.ll@O2|ra1": {
+   "bytes": 2,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/returnaddress.ll@O2|ra_align": {
+   "bytes": 27,
+   "insts": 11,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/returnaddress.ll@O2|ra_call": {
+   "bytes": 11,
+   "insts": 5,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/returnaddress.ll@O2|ra_late": {
+   "bytes": 14,
+   "insts": 7,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/returnaddress.ll@O2|ra_noreturn": {
+   "bytes": 5,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/returnaddress.ll@O2|ra_vla": {
+   "bytes": 20,
+   "insts": 10,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/returnaddress.ll@O2|ra_vla_saves": {
+   "bytes": 45,
+   "insts": 20,
+   "spills": 1,
+   "reloads": 1
+  },
   "CodeGen/rmw-mem.ll@O0|add16": {
    "bytes": 9,
    "insts": 4,
@@ -3625,7 +3811,7 @@
   },
   "CodeGen/rmw-mem.ll@O0|field": {
    "bytes": 13,
-   "insts": 5,
+   "insts": 6,
    "spills": 0,
    "reloads": 0
   },
@@ -3702,8 +3888,8 @@
    "reloads": 0
   },
   "CodeGen/rmw-mem.ll@O2|field": {
-   "bytes": 9,
-   "insts": 3,
+   "bytes": 10,
+   "insts": 4,
    "spills": 0,
    "reloads": 0
   },
@@ -3836,6 +4022,30 @@
   "CodeGen/spill.ll@O2|two": {
    "bytes": 10,
    "insts": 5,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/stack-byte-arg.ll@O0|far_byte_arg": {
+   "bytes": 24,
+   "insts": 8,
+   "spills": 1,
+   "reloads": 1
+  },
+  "CodeGen/stack-byte-arg.ll@O0|near_byte_arg": {
+   "bytes": 4,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/stack-byte-arg.ll@O2|far_byte_arg": {
+   "bytes": 26,
+   "insts": 9,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/stack-byte-arg.ll@O2|near_byte_arg": {
+   "bytes": 4,
+   "insts": 2,
    "spills": 0,
    "reloads": 0
   },
@@ -4154,6 +4364,150 @@
   "CodeGen/trap.ll@O2|ubsantrap": {
    "bytes": 1,
    "insts": 1,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/uaddsat.ll@O0|uadd16": {
+   "bytes": 16,
+   "insts": 10,
+   "spills": 1,
+   "reloads": 1
+  },
+  "CodeGen/uaddsat.ll@O0|uadd16_const": {
+   "bytes": 9,
+   "insts": 5,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/uaddsat.ll@O0|uadd16_mem": {
+   "bytes": 13,
+   "insts": 7,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/uaddsat.ll@O0|uadd8": {
+   "bytes": 18,
+   "insts": 11,
+   "spills": 1,
+   "reloads": 1
+  },
+  "CodeGen/uaddsat.ll@O0|uadd8_const": {
+   "bytes": 12,
+   "insts": 8,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/uaddsat.ll@O2|uadd16": {
+   "bytes": 7,
+   "insts": 5,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/uaddsat.ll@O2|uadd16_const": {
+   "bytes": 9,
+   "insts": 5,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/uaddsat.ll@O2|uadd16_mem": {
+   "bytes": 14,
+   "insts": 7,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/uaddsat.ll@O2|uadd8": {
+   "bytes": 7,
+   "insts": 5,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/uaddsat.ll@O2|uadd8_const": {
+   "bytes": 12,
+   "insts": 7,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/usubsat.ll@O0|usub16": {
+   "bytes": 15,
+   "insts": 9,
+   "spills": 1,
+   "reloads": 1
+  },
+  "CodeGen/usubsat.ll@O0|usub16_const": {
+   "bytes": 8,
+   "insts": 4,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/usubsat.ll@O0|usub16_mem": {
+   "bytes": 12,
+   "insts": 6,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/usubsat.ll@O0|usub16_min": {
+   "bytes": 8,
+   "insts": 4,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/usubsat.ll@O0|usub16_rev": {
+   "bytes": 6,
+   "insts": 4,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/usubsat.ll@O0|usub8": {
+   "bytes": 17,
+   "insts": 10,
+   "spills": 1,
+   "reloads": 1
+  },
+  "CodeGen/usubsat.ll@O0|usub8_const": {
+   "bytes": 11,
+   "insts": 7,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/usubsat.ll@O2|usub16": {
+   "bytes": 8,
+   "insts": 5,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/usubsat.ll@O2|usub16_const": {
+   "bytes": 8,
+   "insts": 4,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/usubsat.ll@O2|usub16_mem": {
+   "bytes": 12,
+   "insts": 6,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/usubsat.ll@O2|usub16_min": {
+   "bytes": 8,
+   "insts": 4,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/usubsat.ll@O2|usub16_rev": {
+   "bytes": 6,
+   "insts": 4,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/usubsat.ll@O2|usub8": {
+   "bytes": 8,
+   "insts": 5,
+   "spills": 0,
+   "reloads": 0
+  },
+  "CodeGen/usubsat.ll@O2|usub8_const": {
+   "bytes": 10,
+   "insts": 6,
    "spills": 0,
    "reloads": 0
   },
@@ -7368,10 +7722,10 @@
    "reloads": 0
   },
   "clang/blockmove-profile.c@O2|fill_var": {
-   "bytes": 126,
-   "insts": 45,
-   "spills": 7,
-   "reloads": 7
+   "bytes": 93,
+   "insts": 34,
+   "spills": 2,
+   "reloads": 2
   },
   "clang/blockmove-profile.c@O2|move_down": {
    "bytes": 17,
@@ -7766,6 +8120,60 @@
   "clang/memops.c@Os|setvar": {
    "bytes": 19,
    "insts": 10,
+   "spills": 0,
+   "reloads": 0
+  },
+  "clang/return-address.c@O0|fa": {
+   "bytes": 2,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "clang/return-address.c@O0|ra": {
+   "bytes": 9,
+   "insts": 5,
+   "spills": 0,
+   "reloads": 0
+  },
+  "clang/return-address.c@O0|ra2": {
+   "bytes": 10,
+   "insts": 6,
+   "spills": 0,
+   "reloads": 0
+  },
+  "clang/return-address.c@O2|fa": {
+   "bytes": 2,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "clang/return-address.c@O2|ra": {
+   "bytes": 3,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "clang/return-address.c@O2|ra2": {
+   "bytes": 2,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "clang/return-address.c@Os|fa": {
+   "bytes": 2,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "clang/return-address.c@Os|ra": {
+   "bytes": 3,
+   "insts": 2,
+   "spills": 0,
+   "reloads": 0
+  },
+  "clang/return-address.c@Os|ra2": {
+   "bytes": 2,
+   "insts": 2,
    "spills": 0,
    "reloads": 0
   },
@@ -8203,9 +8611,9 @@
   }
  },
  "totals": {
-  "bytes": 55304,
-  "insts": 19617,
-  "spills": 1143,
-  "reloads": 1642
+  "bytes": 55938,
+  "insts": 19952,
+  "spills": 1150,
+  "reloads": 1649
  }
 }

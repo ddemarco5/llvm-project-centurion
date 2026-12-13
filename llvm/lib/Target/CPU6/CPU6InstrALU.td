@@ -138,6 +138,7 @@ defm RLR : CountOp<0x7, "RLR">;          // Rotate Register Left
 // Any other odd nibble is indexed from that register, and the next word
 // is a big-endian displacement: `31 70 00 35` dec [Y+0x0035], #1;
 // `32 90 00 10` clr [Z+0x0010], #0; `34 97 83 00` srl [Z+0x8300], #8.
+// A would encode as nibble 1, the direct form, so the base is GPRNoA.
 // The low nibble is the same count field as the register form.
 // A 2-byte def only matches an even register, so it does not swallow these.
 // They read, modify and write the memory word; CLR only writes it.
@@ -154,7 +155,7 @@ class CountMem32<bits<8> opcode, string opstr>
   let Word = addr;
 }
 class CountIdx32<bits<8> opcode, string opstr>
-      : RRW32<opcode, (outs), (ins GPR:$base, disp16:$disp, uimm4:$count),
+      : RRW32<opcode, (outs), (ins GPRNoA:$base, disp16:$disp, uimm4:$count),
               opstr, "(${base}),$disp,$count"> {
   let hasSideEffects = 0;
   let mayLoad = 1;
