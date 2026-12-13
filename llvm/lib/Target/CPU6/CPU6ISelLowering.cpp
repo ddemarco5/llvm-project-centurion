@@ -1540,6 +1540,23 @@ bool CPU6TargetLowering::mayBeEmittedAsTailCall(const CallInst *CI) const {
   return Words <= 2;
 }
 
+// A byte frame access has a signed-byte displacement and no wider form, so
+// it reaches only slots within 127 bytes of S. orderFrameObjects places the
+// frame's own byte slots there, but an incoming stack argument is a fixed
+// object above the whole frame. Its word is loaded with XFR, which takes a
+// word displacement; taking the low byte by narrowing that load to LDAB
+// would fail once the frame is large enough.
+bool CPU6TargetLowering::shouldReduceLoadWidth(
+    SDNode *Load, ISD::LoadExtType ExtTy, EVT NewVT,
+    std::optional<unsigned> ByteOffset) const {
+  if (NewVT.getStoreSize() == 1)
+    if (auto *FI = dyn_cast<FrameIndexSDNode>(
+            cast<LoadSDNode>(Load)->getBasePtr()))
+      if (FI->getIndex() < 0)
+        return false;
+  return TargetLowering::shouldReduceLoadWidth(Load, ExtTy, NewVT, ByteOffset);
+}
+
 bool CPU6TargetLowering::isSuitableForJumpTable(const SwitchInst *SI,
                                                 uint64_t NumCases,
                                                 uint64_t Range,

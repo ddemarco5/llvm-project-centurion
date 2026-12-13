@@ -11,5 +11,5 @@ ELF_RELOC(R_CPU6_NONE,    0)
 ELF_RELOC(R_CPU6_16,      1)
 ELF_RELOC(R_CPU6_8_PCREL, 2)
 // Big-endian 32-bit absolute (S + A). Generic data (.long and FK_Data_4),
-// not an instruction field. The ELF container stays little-endian.
+// not an instruction field. The ELF container is big-endian too.
 ELF_RELOC(R_CPU6_32,      3)

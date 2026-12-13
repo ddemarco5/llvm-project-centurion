@@ -18,8 +18,8 @@ void CPU6MCAsmInfo::anchor() {}
 
 CPU6MCAsmInfo::CPU6MCAsmInfo(const Triple &, const MCTargetOptions &Options)
     : MCAsmInfoELF(Options) {
-  // Integer data is big-endian, matching the data layout. The ELF container
-  // stays little-endian; that is the AsmBackend endian ld.lld reads.
+  // Integer data is big-endian, matching the data layout and the ELF
+  // container (CPU6AsmBackend).
   IsLittleEndian = false;
   // Pointers and CSR slots are 16-bit words.
   CodePointerSize = 2;

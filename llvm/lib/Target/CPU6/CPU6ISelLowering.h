@@ -100,6 +100,12 @@ public:
                               uint64_t Range, ProfileSummaryInfo *PSI,
                               BlockFrequencyInfo *BFI) const override;
 
+  // Whether the combiner may load part of a value instead of all of it.
+  // Not a byte of an incoming stack argument: see the definition.
+  bool shouldReduceLoadWidth(
+      SDNode *Load, ISD::LoadExtType ExtTy, EVT NewVT,
+      std::optional<unsigned> ByteOffset = std::nullopt) const override;
+
   // The modes instruction selection forms: a global plus a constant
   // (absaddr), or one register plus a constant that fits the access, a
   // signed byte for a byte and any word otherwise (addr, waddr). No
