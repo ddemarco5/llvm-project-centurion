@@ -740,6 +740,25 @@ unsigned CPU6InstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
                               MI.getMF()->getTarget().getMCAsmInfo());
   if (isCompressibleInst(MI, MI.getMF()->getSubtarget<CPU6Subtarget>()))
     return 1;
+  switch (MI.getOpcode()) {
+  case CPU6::USUBSAT:
+  case CPU6::USUBSATB:
+  case CPU6::USUBSATimm: {
+    // CPU6AsmPrinter::emitUSubSat: the operation, BL, CLR. SUB A,B becomes
+    // SAB and CLR A,0 becomes CLA (CLRB AL,0 CLAB), each one byte.
+    bool Byte = MI.getOpcode() == CPU6::USUBSATB;
+    Register Dst = MI.getOperand(0).getReg();
+    Register Acc = Byte ? CPU6::rAL : CPU6::rA;
+    unsigned Size = MI.getDesc().getSize();
+    if (MI.getOpcode() != CPU6::USUBSATimm &&
+        MI.getOperand(1).getReg() == Acc &&
+        Dst == (Byte ? CPU6::rBL : CPU6::rB))
+      --Size;
+    if (Dst == Acc)
+      --Size;
+    return Size;
+  }
+  }
   return MI.getDesc().getSize();
 }
 

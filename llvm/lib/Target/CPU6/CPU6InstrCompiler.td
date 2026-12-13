@@ -54,6 +54,44 @@ def : Pat<(CPU6tst GPR:$r), (TST GPR:$r)>;
 def : Pat<(CPU6tst GPRB:$r), (TSTB GPRB:$r)>;
 
 //===----------------------------------------------------------------------===//
+// Saturating subtract
+//===----------------------------------------------------------------------===//
+
+// a -| b (llvm.usub.sat). SUB and ADD set Link when nothing is borrowed or
+// something is carried, so after a - b, or a + (-b), Link set means a >= b
+// and the difference is the answer. Otherwise the answer is 0. The
+// AsmPrinter emits each as three instructions with a local label, which
+// keeps the flags and the branch together where no copy or spill can come
+// between them:
+//   USUBSAT     SUB a,dst      BL 1f   CLR dst,0   1:   (dst holds b)
+//   USUBSATB    SUBB a,dst     BL 1f   CLRB dst,0  1:
+//   USUBSATimm  ADD dst,a,-b   BL 1f   CLR dst,0   1:
+// SUB A,B is SAB and CLR A,0 is CLA, one byte each
+// (CPU6InstrInfo::getInstSizeInBytes). Size is the longest form. A byte
+// constant has no ADDB literal, so it uses USUBSATB with b in a register.
+// ADD of 0 never carries, so b = 0 (a -| 0 is a) keeps the register form.
+def nonzero_imm16 : ImmLeaf<i16, [{ return Imm != 0; }]>;
+def neg_imm16 : SDNodeXForm<imm, [{
+  return CurDAG->getSignedTargetConstant(int16_t(-N->getSExtValue()),
+                                         SDLoc(N), MVT::i16);
+}]>;
+let hasSideEffects = 0, mayLoad = 0, mayStore = 0, Defs = FLMV in {
+let Constraints = "$dst = $b", Size = 6 in {
+def USUBSAT : CPU6Pseudo<(outs GPR:$dst), (ins GPR:$a, GPR:$b), "#USUBSAT",
+                         "$dst,$a,$b">;
+def USUBSATB : CPU6Pseudo<(outs GPRB:$dst), (ins GPRB:$a, GPRB:$b),
+                          "#USUBSATB", "$dst,$a,$b">;
+}
+let Size = 8 in
+def USUBSATimm : CPU6Pseudo<(outs GPR:$dst), (ins GPR:$a, sabs16:$negb),
+                            "#USUBSATimm", "$dst,$a,$negb">;
+}
+def : Pat<(usubsat GPR:$a, GPR:$b), (USUBSAT GPR:$a, GPR:$b)>;
+def : Pat<(usubsat GPRB:$a, GPRB:$b), (USUBSATB GPRB:$a, GPRB:$b)>;
+def : Pat<(usubsat GPR:$a, nonzero_imm16:$b),
+          (USUBSATimm GPR:$a, (neg_imm16 imm:$b))>;
+
+//===----------------------------------------------------------------------===//
 // Select and step
 //===----------------------------------------------------------------------===//
 
