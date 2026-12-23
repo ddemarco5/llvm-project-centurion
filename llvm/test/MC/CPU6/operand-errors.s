@@ -33,3 +33,17 @@ LDA ((PC),205
 # CHECK: :[[@LINE+1]]:13: error: unexpected token, expected end of line
 LDA (PC),205)
 # CHECK-NOT: error:
+
+# DMA: EAB and DAB take no register. SMN and RMN take a low byte register;
+# the word forms take a word register.
+# CHECK: :[[@LINE+1]]:5: error: invalid operand for instruction
+EAB A
+# CHECK: :[[@LINE+1]]:5: error: invalid operand for instruction
+SMN A
+# CHECK: :[[@LINE+1]]:5: error: invalid operand for instruction
+RMN AU
+# CHECK: :[[@LINE+1]]:5: error: invalid operand for instruction
+SAD AL
+# CHECK: :[[@LINE+1]]:5: error: unsigned 4 bit integer must be between 0 and 15
+SDV 16
+# CHECK-NOT: error:

@@ -1166,18 +1166,18 @@ RCT X
 # CHECK-ASM-AND-OBJ: RDV X
 # CHECK-ASM: encoding: [0x2f,0x45]
 RDV X
-# CHECK-ASM-AND-OBJ: EAB X
-# CHECK-ASM: encoding: [0x2f,0x46]
-EAB X
-# CHECK-ASM-AND-OBJ: DAB X
-# CHECK-ASM: encoding: [0x2f,0x47]
-DAB X
-# CHECK-ASM-AND-OBJ: SMN X
-# CHECK-ASM: encoding: [0x2f,0x48]
-SMN X
-# CHECK-ASM-AND-OBJ: RMN X
-# CHECK-ASM: encoding: [0x2f,0x49]
-RMN X
+# CHECK-ASM-AND-OBJ: EAB
+# CHECK-ASM: encoding: [0x2f,0x06]
+EAB
+# CHECK-ASM-AND-OBJ: DAB
+# CHECK-ASM: encoding: [0x2f,0x07]
+DAB
+# CHECK-ASM-AND-OBJ: SMN XL
+# CHECK-ASM: encoding: [0x2f,0x58]
+SMN XL
+# CHECK-ASM-AND-OBJ: RMN XL
+# CHECK-ASM: encoding: [0x2f,0x59]
+RMN XL
 
 # Bignum 0x46: source then destination mode. A is `(addr)`, X is
 # `(reg),disp`, R is a bare register.

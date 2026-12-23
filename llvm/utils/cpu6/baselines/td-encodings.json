@@ -3469,7 +3469,7 @@
   "Size": 4,
   "AsmString": "CLR\t(${%0}),$%1,$%2",
   "Operands": [
-   "GPR",
+   "GPRNoA",
    "disp16",
    "uimm4"
   ],
@@ -5267,12 +5267,10 @@
   "hasNoSchedulingInfo": 0
  },
  "DAB": {
-  "Inst": "0 0 1 0 1 1 1 1 %0[3] %0[2] %0[1] %0[0] 0 1 1 1",
+  "Inst": "0 0 1 0 1 1 1 1 ? ? ? ? 0 1 1 1",
   "Size": 2,
-  "AsmString": "DAB\t$%0",
-  "Operands": [
-   "GPR"
-  ],
+  "AsmString": "DAB\t",
+  "Operands": [],
   "Defs": [],
   "Uses": [],
   "Constraints": "",
@@ -5467,7 +5465,7 @@
   "Size": 4,
   "AsmString": "DCR\t(${%0}),$%1,$%2",
   "Operands": [
-   "GPR",
+   "GPRNoA",
    "disp16",
    "uimm4"
   ],
@@ -7106,12 +7104,10 @@
   "hasNoSchedulingInfo": 0
  },
  "EAB": {
-  "Inst": "0 0 1 0 1 1 1 1 %0[3] %0[2] %0[1] %0[0] 0 1 1 0",
+  "Inst": "0 0 1 0 1 1 1 1 ? ? ? ? 0 1 1 0",
   "Size": 2,
-  "AsmString": "EAB\t$%0",
-  "Operands": [
-   "GPR"
-  ],
+  "AsmString": "EAB\t",
+  "Operands": [],
   "Defs": [],
   "Uses": [],
   "Constraints": "",
@@ -8379,7 +8375,7 @@
   "Size": 4,
   "AsmString": "INR\t(${%0}),$%1,$%2",
   "Operands": [
-   "GPR",
+   "GPRNoA",
    "disp16",
    "uimm4"
   ],
@@ -8653,7 +8649,7 @@
   "Size": 4,
   "AsmString": "IVR\t(${%0}),$%1,$%2",
   "Operands": [
-   "GPR",
+   "GPRNoA",
    "disp16",
    "uimm4"
   ],
@@ -19917,6 +19913,40 @@
   "isNotDuplicable": 0,
   "hasNoSchedulingInfo": 0
  },
+ "RETADDR": {
+  "Inst": null,
+  "Size": 0,
+  "AsmString": "#RETADDR\t$%0",
+  "Operands": [
+   "GPR"
+  ],
+  "Defs": [],
+  "Uses": [],
+  "Constraints": "",
+  "DecoderNamespace": "",
+  "isPseudo": 1,
+  "isCodeGenOnly": 1,
+  "isAsmParserOnly": 0,
+  "mayLoad": 0,
+  "mayStore": 0,
+  "hasSideEffects": 0,
+  "isBranch": 0,
+  "isIndirectBranch": 0,
+  "isTerminator": 0,
+  "isReturn": 0,
+  "isCall": 0,
+  "isBarrier": 0,
+  "isCompare": 0,
+  "isMoveImm": 0,
+  "isAsCheapAsAMove": 0,
+  "isReMaterializable": 0,
+  "usesCustomInserter": 0,
+  "isCommutable": 0,
+  "isConvertibleToThreeAddress": 0,
+  "hasDelaySlot": 0,
+  "isNotDuplicable": 0,
+  "hasNoSchedulingInfo": 0
+ },
  "RF": {
   "Inst": "0 0 0 0 0 0 1 1",
   "Size": 1,
@@ -20145,7 +20175,7 @@
   "Size": 2,
   "AsmString": "RMN\t$%0",
   "Operands": [
-   "GPR"
+   "DMAMapReg"
   ],
   "Defs": [],
   "Uses": [],
@@ -21149,7 +21179,7 @@
   "Size": 4,
   "AsmString": "SLR\t(${%0}),$%1,$%2",
   "Operands": [
-   "GPR",
+   "GPRNoA",
    "disp16",
    "uimm4"
   ],
@@ -21230,7 +21260,7 @@
   "Size": 2,
   "AsmString": "SMN\t$%0",
   "Operands": [
-   "GPR"
+   "DMAMapReg"
   ],
   "Defs": [],
   "Uses": [],
@@ -21590,7 +21620,7 @@
   "Size": 4,
   "AsmString": "SRR\t(${%0}),$%1,$%2",
   "Operands": [
-   "GPR",
+   "GPRNoA",
    "disp16",
    "uimm4"
   ],
@@ -28813,6 +28843,252 @@
   "isCall": 0,
   "isBarrier": 0,
   "isCompare": 1,
+  "isMoveImm": 0,
+  "isAsCheapAsAMove": 0,
+  "isReMaterializable": 0,
+  "usesCustomInserter": 0,
+  "isCommutable": 0,
+  "isConvertibleToThreeAddress": 0,
+  "hasDelaySlot": 0,
+  "isNotDuplicable": 0,
+  "hasNoSchedulingInfo": 0
+ },
+ "UADDSAT": {
+  "Inst": null,
+  "Size": 8,
+  "AsmString": "#UADDSAT\t$%0,$%1,$%2",
+  "Operands": [
+   "GPR",
+   "GPR",
+   "GPR"
+  ],
+  "Defs": [
+   "rF",
+   "rL",
+   "rM",
+   "rV"
+  ],
+  "Uses": [],
+  "Constraints": "$%0 = $%2",
+  "DecoderNamespace": "",
+  "isPseudo": 1,
+  "isCodeGenOnly": 1,
+  "isAsmParserOnly": 0,
+  "mayLoad": 0,
+  "mayStore": 0,
+  "hasSideEffects": 0,
+  "isBranch": 0,
+  "isIndirectBranch": 0,
+  "isTerminator": 0,
+  "isReturn": 0,
+  "isCall": 0,
+  "isBarrier": 0,
+  "isCompare": 0,
+  "isMoveImm": 0,
+  "isAsCheapAsAMove": 0,
+  "isReMaterializable": 0,
+  "usesCustomInserter": 0,
+  "isCommutable": 1,
+  "isConvertibleToThreeAddress": 0,
+  "hasDelaySlot": 0,
+  "isNotDuplicable": 0,
+  "hasNoSchedulingInfo": 0
+ },
+ "UADDSATB": {
+  "Inst": null,
+  "Size": 8,
+  "AsmString": "#UADDSATB\t$%0,$%1,$%2",
+  "Operands": [
+   "GPRB",
+   "GPRB",
+   "GPRB"
+  ],
+  "Defs": [
+   "rF",
+   "rL",
+   "rM",
+   "rV"
+  ],
+  "Uses": [],
+  "Constraints": "$%0 = $%2",
+  "DecoderNamespace": "",
+  "isPseudo": 1,
+  "isCodeGenOnly": 1,
+  "isAsmParserOnly": 0,
+  "mayLoad": 0,
+  "mayStore": 0,
+  "hasSideEffects": 0,
+  "isBranch": 0,
+  "isIndirectBranch": 0,
+  "isTerminator": 0,
+  "isReturn": 0,
+  "isCall": 0,
+  "isBarrier": 0,
+  "isCompare": 0,
+  "isMoveImm": 0,
+  "isAsCheapAsAMove": 0,
+  "isReMaterializable": 0,
+  "usesCustomInserter": 0,
+  "isCommutable": 1,
+  "isConvertibleToThreeAddress": 0,
+  "hasDelaySlot": 0,
+  "isNotDuplicable": 0,
+  "hasNoSchedulingInfo": 0
+ },
+ "UADDSATimm": {
+  "Inst": null,
+  "Size": 10,
+  "AsmString": "#UADDSATimm\t$%0,$%1,$%2",
+  "Operands": [
+   "GPR",
+   "GPR",
+   "sabs16"
+  ],
+  "Defs": [
+   "rF",
+   "rL",
+   "rM",
+   "rV"
+  ],
+  "Uses": [],
+  "Constraints": "",
+  "DecoderNamespace": "",
+  "isPseudo": 1,
+  "isCodeGenOnly": 1,
+  "isAsmParserOnly": 0,
+  "mayLoad": 0,
+  "mayStore": 0,
+  "hasSideEffects": 0,
+  "isBranch": 0,
+  "isIndirectBranch": 0,
+  "isTerminator": 0,
+  "isReturn": 0,
+  "isCall": 0,
+  "isBarrier": 0,
+  "isCompare": 0,
+  "isMoveImm": 0,
+  "isAsCheapAsAMove": 0,
+  "isReMaterializable": 0,
+  "usesCustomInserter": 0,
+  "isCommutable": 0,
+  "isConvertibleToThreeAddress": 0,
+  "hasDelaySlot": 0,
+  "isNotDuplicable": 0,
+  "hasNoSchedulingInfo": 0
+ },
+ "USUBSAT": {
+  "Inst": null,
+  "Size": 6,
+  "AsmString": "#USUBSAT\t$%0,$%1,$%2",
+  "Operands": [
+   "GPR",
+   "GPR",
+   "GPR"
+  ],
+  "Defs": [
+   "rF",
+   "rL",
+   "rM",
+   "rV"
+  ],
+  "Uses": [],
+  "Constraints": "$%0 = $%2",
+  "DecoderNamespace": "",
+  "isPseudo": 1,
+  "isCodeGenOnly": 1,
+  "isAsmParserOnly": 0,
+  "mayLoad": 0,
+  "mayStore": 0,
+  "hasSideEffects": 0,
+  "isBranch": 0,
+  "isIndirectBranch": 0,
+  "isTerminator": 0,
+  "isReturn": 0,
+  "isCall": 0,
+  "isBarrier": 0,
+  "isCompare": 0,
+  "isMoveImm": 0,
+  "isAsCheapAsAMove": 0,
+  "isReMaterializable": 0,
+  "usesCustomInserter": 0,
+  "isCommutable": 0,
+  "isConvertibleToThreeAddress": 0,
+  "hasDelaySlot": 0,
+  "isNotDuplicable": 0,
+  "hasNoSchedulingInfo": 0
+ },
+ "USUBSATB": {
+  "Inst": null,
+  "Size": 6,
+  "AsmString": "#USUBSATB\t$%0,$%1,$%2",
+  "Operands": [
+   "GPRB",
+   "GPRB",
+   "GPRB"
+  ],
+  "Defs": [
+   "rF",
+   "rL",
+   "rM",
+   "rV"
+  ],
+  "Uses": [],
+  "Constraints": "$%0 = $%2",
+  "DecoderNamespace": "",
+  "isPseudo": 1,
+  "isCodeGenOnly": 1,
+  "isAsmParserOnly": 0,
+  "mayLoad": 0,
+  "mayStore": 0,
+  "hasSideEffects": 0,
+  "isBranch": 0,
+  "isIndirectBranch": 0,
+  "isTerminator": 0,
+  "isReturn": 0,
+  "isCall": 0,
+  "isBarrier": 0,
+  "isCompare": 0,
+  "isMoveImm": 0,
+  "isAsCheapAsAMove": 0,
+  "isReMaterializable": 0,
+  "usesCustomInserter": 0,
+  "isCommutable": 0,
+  "isConvertibleToThreeAddress": 0,
+  "hasDelaySlot": 0,
+  "isNotDuplicable": 0,
+  "hasNoSchedulingInfo": 0
+ },
+ "USUBSATimm": {
+  "Inst": null,
+  "Size": 8,
+  "AsmString": "#USUBSATimm\t$%0,$%1,$%2",
+  "Operands": [
+   "GPR",
+   "GPR",
+   "sabs16"
+  ],
+  "Defs": [
+   "rF",
+   "rL",
+   "rM",
+   "rV"
+  ],
+  "Uses": [],
+  "Constraints": "",
+  "DecoderNamespace": "",
+  "isPseudo": 1,
+  "isCodeGenOnly": 1,
+  "isAsmParserOnly": 0,
+  "mayLoad": 0,
+  "mayStore": 0,
+  "hasSideEffects": 0,
+  "isBranch": 0,
+  "isIndirectBranch": 0,
+  "isTerminator": 0,
+  "isReturn": 0,
+  "isCall": 0,
+  "isBarrier": 0,
+  "isCompare": 0,
   "isMoveImm": 0,
   "isAsCheapAsAMove": 0,
   "isReMaterializable": 0,

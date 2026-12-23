@@ -95,6 +95,14 @@ static DecodeStatus DecodeGPRloRegisterClass(MCInst &Inst, uint64_t RegNo,
   return MCDisassembler::Success;
 }
 
+// The low byte of a register pair, from either number of the pair: SMN and RMN
+// ignore the field's low bit.
+static DecodeStatus decodeLowHalf(MCInst &Inst, uint64_t RegNo,
+                                  uint64_t Address,
+                                  const MCDisassembler *Decoder) {
+  return DecodeGPRloRegisterClass(Inst, RegNo | 1, Address, Decoder);
+}
+
 static DecodeStatus DecodeGPRBRegisterClass(MCInst &Inst, uint64_t RegNo,
                                             uint64_t Address,
                                             const MCDisassembler *Decoder) {

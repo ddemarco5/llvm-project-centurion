@@ -29,38 +29,53 @@ foreach OP = [OpSel<"LDM", 0>, OpSel<"STM", 1>, OpSel<"LSM", 2>,
 // DMA
 //===----------------------------------------------------------------------===//
 
-// ------------------
-// Opcode byte is 0x2F. Phire's WIPL encodes these as 2F 00/02/04/06.
-// Second byte is | r | s | (register nibble, then selector). The wiki
-// form text says `2e rs`. 0x2E is the page-table group above.
-// ------------------
-class SingleReg16DMA<bits<8> opcode, bits<4> sel, string opstr>
-      : SingleArg16DMA<opcode, sel, (outs), (ins GPR:$argnib), opstr,
-                       "$argnib"> {
+// 0x2F: `2F rs`, a register nibble then a selector. One channel moves blocks
+// between memory and a disk controller. These set it up; the transfer starts
+// when the program writes the controller's command register. They are for
+// inline assembly only, and nothing selects them. The transfer itself is
+// invisible to the compiler, so the asm needs a "memory" clobber.
+//
+// Checked on the CenREE microcode. No form changes a flag. An odd nibble in a
+// word form, or a selector above 9, traps to level 15.
+class DMAOp<bits<4> sel, dag outs, dag ins, string opstr, string argstr>
+      : SingleArg16DMA<0x2F, sel, outs, ins, opstr, argstr> {
   let hasSideEffects = 1;
   let mayLoad = 0;
   let mayStore = 0;
 }
-// SDV's high nibble is the DMA mode constant. Mode 0 is `2f 04`;
-// that constant is not a GPR (register A only happens to encode as 0).
-class SingleImm16DMA<bits<8> opcode, bits<4> sel, string opstr>
-      : SingleArg16DMA<opcode, sel, (outs), (ins uimm4:$argnib), opstr,
-                       "$argnib"> {
-  let hasSideEffects = 1;
-  let mayLoad = 0;
-  let mayStore = 0;
+class DMASet<bits<4> sel, string opstr, DAGOperand src>
+      : DMAOp<sel, (outs), (ins src:$argnib), opstr, "$argnib">;
+class DMARead<bits<4> sel, string opstr, DAGOperand dst>
+      : DMAOp<sel, (outs dst:$argnib), (ins), opstr, "$argnib">;
+// The hardware ignores the nibble: it assembles as 0 and decodes from any
+// value.
+class DMAControl<bits<4> sel, string opstr>
+      : DMAOp<sel, (outs), (ins), opstr, ""> {
+  let Inst{7-4} = {?, ?, ?, ?};
 }
 
-def SAD : SingleReg16DMA<0x2F, 0x0, "SAD">;
-def RAD : SingleReg16DMA<0x2F, 0x1, "RAD">;
-def SCT : SingleReg16DMA<0x2F, 0x2, "SCT">;
-def RCT : SingleReg16DMA<0x2F, 0x3, "RCT">;
-def SDV : SingleImm16DMA<0x2F, 0x4, "SDV">;
-def RDV : SingleReg16DMA<0x2F, 0x5, "RDV">;
-def EAB : SingleReg16DMA<0x2F, 0x6, "EAB">;
-def DAB : SingleReg16DMA<0x2F, 0x7, "DAB">;
-def SMN : SingleReg16DMA<0x2F, 0x8, "SMN">;
-def RMN : SingleReg16DMA<0x2F, 0x9, "RMN">;
+// Address: a logical address, translated through the map SMN selects.
+def SAD : DMASet<0x0, "SAD", GPR>;
+def RAD : DMARead<0x1, "RAD", GPR>;
+// Count: the one's complement of the number of bytes.
+def SCT : DMASet<0x2, "SCT", GPR>;
+def RCT : DMARead<0x3, "RCT", GPR>;
+// Device: SDV takes a constant, RDV a word register. Both set it, and both
+// use only the low two bits.
+def SDV : DMASet<0x4, "SDV", uimm4>;
+def RDV : DMASet<0x5, "RDV", GPR>;
+// Enable and disable the channel.
+def EAB : DMAControl<0x6, "EAB">;
+def DAB : DMAControl<0x7, "DAB">;
+// Page map for the address, 0-7, from or to a low byte register. It is
+// separate from the map the program runs under. RMN returns only the low two
+// bits and leaves the high byte of the register pair alone. In inline asm,
+// name the register ("{AL}"): "r" may pick a high byte, which has no encoding.
+def DMAMapReg : RegisterOperand<GPRlo> {
+  let DecoderMethod = "decodeLowHalf";
+}
+def SMN : DMASet<0x8, "SMN", DMAMapReg>;
+def RMN : DMARead<0x9, "RMN", DMAMapReg>;
 
 //===----------------------------------------------------------------------===//
 // Interrupt level and MMIO
