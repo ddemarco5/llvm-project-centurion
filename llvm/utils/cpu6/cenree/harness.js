@@ -66,6 +66,8 @@
   //   console  bind a recorder to MUX0 and program it 0xC5 like WIPL
   //            (default true); captured text has bit 7 stripped
   //   disk     sectors on Hawk unit 0 (default none, and the disk is not run)
+  //   traps    execute an HLT that is not in `halts` instead of stopping at it
+  //            (default false); the program must have set up level 15
   window.cpu6Run = function cpu6Run(opts) {
     const base = opts.base ?? 0x100;
     const entry = opts.entry ?? base;
@@ -92,6 +94,7 @@
     const oldDev = port.get_dev();
     let out = '';
     const useConsole = opts.console ?? true;
+    const stopsAt = (pc) => R(pc) === 0 && (!opts.traps || (opts.halts ?? []).includes(pc));
     if (useConsole) {
       port.reset();
       port.write_control(0xC5);   // WIPL's baud/framing byte; CRT0 is "already up"
@@ -118,7 +121,7 @@
           instrs++;
           if (keepLog) log.push([cpu.memaddr, cpu.cc, s + 1 - last]);
           last = s + 1;
-          if (R(cpu.memaddr) === 0) { halted = true; s++; break; }  // next opcode is HLT
+          if (stopsAt(cpu.memaddr)) { halted = true; s++; break; }  // next opcode is HLT
         }
         prevB = b;
       }

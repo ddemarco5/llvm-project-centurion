@@ -21,6 +21,8 @@ Source comments add more:
   CENREE-SHOW: <symbol>                 read back without checking
   CENREE-STEPS: <n>                     microstep cap (default 5,000,000)
   CENREE-DISK: <n>                      n patterned sectors on Hawk unit 0
+  CENREE-TRAPS: 1                       run through HLTs outside the entry
+                                        function (level 15 must return)
 """
 
 import argparse
@@ -102,7 +104,7 @@ def main():
     if args.builtins:
         srcs += [RT / f"{n}.c" for n in BUILTINS[args.builtins]]
 
-    expects, shows, steps, disk = {}, [], args.steps, None
+    expects, shows, steps, disk, traps = {}, [], args.steps, None, False
     for e in args.expect:
         k, v = e.split("=", 1)
         expects[k] = v.lower()
@@ -133,6 +135,7 @@ def main():
             m = re.search(r"CENREE-DISK:\s*(\d+)", text)
             if m:
                 disk = int(m.group(1))
+            traps |= bool(re.search(r"CENREE-TRAPS:\s*1\b", text))
 
     entry_sym = args.entry or "_start"
     link = [lld, "-m", "elf32cpu6", "-T", ROOT / "lld/ELF/cpu6.ld",
@@ -195,6 +198,8 @@ def main():
         call["steps"] = steps
     if disk:
         call["disk"] = disk
+    if traps:
+        call["traps"] = True
     js = "await cpu6RunZ(" + json.dumps(call) + ")\n"
     out.with_suffix(".run.js").write_text(js, encoding="utf-8")
     print(f"{binf}: {len(img)} bytes, entry 0x{call['entry']:x}, "

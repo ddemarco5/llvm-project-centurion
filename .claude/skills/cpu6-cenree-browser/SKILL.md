@@ -65,6 +65,10 @@ the DMA channel disabled or set to another device; the harness fails such a
 run and lists it in `diskErrors`. `dma-hawk.c` and `page-aperture.c` show
 DMA (0x2F) and the page map (0x2E) from inline asm.
 
+`CENREE-TRAPS: 1` makes the run execute the `HLT`s outside `_start` (such as
+`__builtin_debugtrap`) instead of stopping at the first one. The program must
+first give level 15 a handler that ends in `RI`: `debugtrap.c` shows how.
+
 Keep a targeted program small: exercise the one path a change touched (one
 wide multiply, one shift loop, one memcmp), not a whole application. Runs
 cost real time: the simulator steps each microinstruction in JavaScript.
