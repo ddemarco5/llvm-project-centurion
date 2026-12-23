@@ -63,6 +63,12 @@ Every backend change runs these on top of lit:
    the baseline (`snapshot`) only at the end of a phase, or with a note in the
    change summary explaining an accepted regression (e.g. a correctness fix).
 
+   Every unit is compiled twice, as is and with `reserve-c` (clang
+   `-ffixed-c`, for code that runs with interrupts enabled; see "Interrupts"
+   in `llvm/docs/CPU6Usage.rst`). The second unit's name ends in
+   `+reserve-c`. Every gate and `diff-asm` cover both, so a change may not
+   make either configuration worse.
+
    `--gate` picks what fails, matching the task tags in
    `llvm/utils/cpu6/OPTIMIZATION_PLAN.md`:
    - `strict` (default, `[lower]` tasks): the rule above.
@@ -74,8 +80,9 @@ Every backend change runs these on top of lit:
    - `speed` (`[speed]` tasks): strict, except -O2 may grow; CenREE cycles
      are the gate there.
 
-   `--summary` prints totals per opt level (always on for `desc` and
-   `speed`). `--now SNAP.json` compares a saved snapshot instead of
+   `--summary` prints totals per opt level and configuration, then what
+   `reserve-c` costs over the default (always on for `desc` and `speed`).
+   `--now SNAP.json` compares a saved snapshot instead of
    compiling, which is handy for weighing variants side by side.
 2. **TableGen encoding dump** for `.td` refactors.
    `python llvm\utils\cpu6\td-encoding-dump.py compare llvm\utils\cpu6\baselines\td-encodings.json`

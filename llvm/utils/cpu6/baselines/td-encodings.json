@@ -8181,7 +8181,9 @@
   "Size": 1,
   "AsmString": "HLT\t",
   "Operands": [],
-  "Defs": [],
+  "Defs": [
+   "rCL"
+  ],
   "Uses": [],
   "Constraints": "",
   "DecoderNamespace": "",

@@ -15,8 +15,8 @@ Folded Spill / Folded Reload counts (the rules in the cpu6-asm-listing skill).
       speed   strict, except that -O2 may grow (a CenREE cycle win is the
               gate there); -O2 egregious changes are listed
       In every mode a unit that compiled and now fails is fatal. --summary
-      prints totals per opt level; --now compares a saved snapshot instead
-      of compiling the corpus.
+      prints totals per opt level and what reserve-c costs over default;
+      --now compares a saved snapshot instead of compiling the corpus.
   diff-asm DIR                        fail if any .s differs from DIR (NFC
                                       check; DIR comes from snapshot --asm-dir)
 
@@ -25,8 +25,9 @@ Corpus:
     RUN lines use, plus -O2 (MIR and -stop-after runs are skipped)
   * clang/test/CodeGen/CPU6/*.c at -O0, -O2, -Os
   * compiler-rt float and double soft-float builtins at -O2
-  * cent_stdlibs demos at -O2, when C:/Users/Dominic/Desktop/cent_stdlibs
-    (or $CPU6_STDLIBS) exists
+Each of these is compiled twice: as is, and with C reserved (reserve-c, clang
+-ffixed-c), the configuration for code that runs with interrupts enabled. The
+second unit's name ends in "+reserve-c". Every gate covers both.
 """
 
 import argparse
@@ -55,6 +56,11 @@ FLOAT_BUILTINS = ["floatunsisf", "addsf3", "subsf3", "mulsf3", "comparesf2",
 DOUBLE_BUILTINS = ["adddf3", "subdf3", "muldf3", "divdf3", "comparedf2",
                    "extendsfdf2", "truncdfsf2", "floatsidf", "floatunsidf",
                    "fixdfsi", "fixunsdfsi"]
+
+
+# The unit name suffix of the reserve-c configuration, and its flag per tool.
+RESERVE_C = "+reserve-c"
+RESERVE_C_FLAG = {"llc": "-mattr=+reserve-c", "clang": "-ffixed-c"}
 
 
 class Unit:
@@ -125,14 +131,8 @@ def corpus():
         units.append(Unit(f"builtins/{b}.c@O2", "clang", rt / f"{b}.c",
                           ["-target", "cpu6", "-ffreestanding", "-O2",
                            "-I", str(rt)]))
-    std = Path(os.environ.get("CPU6_STDLIBS",
-                              "C:/Users/Dominic/Desktop/cent_stdlibs"))
-    if std.is_dir():
-        for p in sorted(list(std.glob("*.c")) + list((std / "src").glob("*.c"))):
-            units.append(Unit(f"stdlibs/{p.name}@O2", "clang", p,
-                              ["-target", "cpu6", "-ffreestanding", "-O2",
-                               "-I", str(std / "include")]))
-    return units
+    return units + [Unit(u.name + RESERVE_C, u.kind, u.src,
+                         u.args + [RESERVE_C_FLAG[u.kind]]) for u in units]
 
 
 def normalize_asm(text):
@@ -247,12 +247,20 @@ def collect(bindir, asm_dir=None, jobs=None):
     return result, asms
 
 
+def config(unit):
+    """The configuration of a unit name: "default" or "reserve-c"."""
+    return RESERVE_C[1:] if unit.endswith(RESERVE_C) else "default"
+
+
 def totals(res):
-    t = {"bytes": 0, "insts": 0, "spills": 0, "reloads": 0}
-    for m in res["functions"].values():
+    """Totals per configuration."""
+    out = {}
+    for key, m in res["functions"].items():
+        t = out.setdefault(config(key.partition("|")[0]),
+                           {"bytes": 0, "insts": 0, "spills": 0, "reloads": 0})
         for k in t:
             t[k] += m[k]
-    return t
+    return dict(sorted(out.items()))
 
 
 def cmd_snapshot(args):
@@ -264,7 +272,9 @@ def cmd_snapshot(args):
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8")
     print(f"{len(res['units'])} units ({len(errors)} fail to compile), "
-          f"{len(res['functions'])} functions, totals {res['totals']}")
+          f"{len(res['functions'])} functions")
+    for cfg, t in res["totals"].items():
+        print(f"  {cfg}: {t}")
     for n in errors:
         print(f"  compile error: {n}: {res['units'][n]['msg']}")
     print(f"wrote {args.out}")
@@ -286,17 +296,37 @@ def fn_metric(m, k):
 
 
 def level_totals(res, units):
-    """Totals per opt level over every function of the given units."""
+    """Totals per opt level and configuration ("O2", "O2+reserve-c") over every
+    function of the given units."""
     out = {}
     for key, m in res["functions"].items():
         unit = key.partition("|")[0]
         if unit not in units:
             continue
-        t = out.setdefault(opt_level(unit), {"bytes": 0, "insts": 0,
-                                              "spills+reloads": 0})
+        level = opt_level(unit)
+        if config(unit) != "default":
+            level += RESERVE_C
+        t = out.setdefault(level, {"bytes": 0, "insts": 0,
+                                   "spills+reloads": 0})
         for k in t:
             t[k] += fn_metric(m, k)
     return out
+
+
+def print_reserve_c_cost(res):
+    """What reserve-c costs over default, per opt level, now."""
+    ok = {n for n, u in res["units"].items() if u["status"] == "ok"}
+    both = {n for n in ok if n + RESERVE_C in ok}
+    t = level_totals(res, both | {n + RESERVE_C for n in both})
+    if both:
+        print("cost of reserve-c over default, now:")
+    for level in sorted(l for l in t if not l.endswith(RESERVE_C)):
+        cells = []
+        for k, o in t[level].items():
+            n = t[level + RESERVE_C][k]
+            pct = f" ({100 * (n - o) / o:+.1f}%)" if o else ""
+            cells.append(f"{k} {o} -> {n}{pct}")
+        print(f"  {level:>3}: " + ", ".join(cells))
 
 
 def strict_level(gate, level):
@@ -357,8 +387,9 @@ def cmd_compare(args):
         if name not in res["units"]:
             print(f"  unit missing from corpus: {name}")
 
-    bt, nt = base.get("totals") or totals(base), totals(res)
-    print(f"totals: baseline {bt}\n        now      {nt}")
+    bt, nt = totals(base), totals(res)
+    for cfg, t in nt.items():
+        print(f"totals, {cfg}:\n  baseline {bt.get(cfg)}\n  now      {t}")
     worse_totals = []
     if args.summary or gate != "strict":
         bl, nl = level_totals(base, common), level_totals(res, common)
@@ -370,9 +401,10 @@ def cmd_compare(args):
                 n = nl.get(level, {}).get(k, 0)
                 cells.append(f"{k} {o} -> {n} ({n - o:+d})")
                 if n > o and (gate == "desc" or
-                              (gate == "speed" and level != "O2")):
+                              (gate == "speed" and not level.startswith("O2"))):
                     worse_totals.append(f"{level}: {k} {o} -> {n}")
-            print(f"  {level:>3}: " + ", ".join(cells))
+            print(f"  {level:>12}: " + ", ".join(cells))
+        print_reserve_c_cost(res)
     if good:
         print(f"{len(good)} improvements:")
         for g in good[: args.limit]:
@@ -454,8 +486,8 @@ def main():
                    "totals per opt level must not grow and no function may "
                    "change egregiously; speed: strict except at -O2")
     c.add_argument("--summary", action="store_true",
-                   help="print totals per opt level (always on for desc and "
-                   "speed)")
+                   help="print totals per opt level and the cost of reserve-c "
+                   "(always on for desc and speed)")
     c.add_argument("--now", metavar="NOW.json",
                    help="compare this snapshot instead of compiling the corpus")
     d = sub.add_parser("diff-asm")

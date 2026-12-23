@@ -12,7 +12,7 @@ description: >-
 # CPU6 build
 
 There is one Visual Studio 2022 tree, `build\`, at the root of the main
-checkout `C:\Users\Dominic\Desktop\llvm-project-centurion` (`/build*` is
+checkout `C:\Users\Dominic\Desktop\centurion\llvm-project-centurion` (`/build*` is
 gitignored). It
 builds LLVM with Clang and lld enabled as projects, so `clang.exe` and
 `ld.lld.exe` sit next to `llc.exe` and link the same freshly built

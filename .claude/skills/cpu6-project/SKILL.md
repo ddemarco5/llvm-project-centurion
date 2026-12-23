@@ -33,8 +33,8 @@ RISC-like semantics. Architecture notes are in `cpu6-architecture` and
 | Generic LLVM change | `TargetFrameLowering::orderFrameObjectsForCorrectness` + `PrologEpilogInserter.cpp` (kept on purpose) |
 | User docs | `llvm/docs/CPU6Usage.rst` |
 | Cleanup tooling | `llvm/utils/cpu6/` (metrics, TableGen dump, CenREE harness, emulator programs, baselines) |
-| Runtime support (outside repo) | `C:\Users\Dominic\Desktop\cent_stdlibs` (`src/crt0.s`, `src/putchar.c`, mandelbrot demos) |
-| CenREE source (outside repo, unbuilt) | `C:\Users\Dominic\Desktop\webCenREE\src\cen.ts` |
+| Runtime support for emulator images | `llvm/utils/cpu6/cenree/rt/` (`crt0.s`, `putchar.c`) |
+| CenREE source (outside repo, unbuilt) | `C:\Users\Dominic\Desktop\centurion\webCenREE\src\cen.ts` |
 
 How to build is in `cpu6-build`. How to run tests and the quality gates is in
 `cpu6-tests`. How to run code on the emulator is in `cpu6-cenree-browser`.

@@ -19,7 +19,7 @@ Use the hosted build, https://eciv.net/meisaka/cen/cen.html. It is static
 JavaScript: the simulator runs entirely in the page, so after the one page
 load nothing goes back to the server. The hosted page was v0.23
 (`window.cen_ts_version`) on 2026-11-30. The local checkout
-`C:\Users\Dominic\Desktop\webCenREE` is v0.20 and unbuilt (no Node), but its
+`C:\Users\Dominic\Desktop\centurion\webCenREE` is v0.20 and unbuilt (no Node), but its
 `src/cen.ts` is still the readable reference for the page's objects; every
 global the harness uses is the same in both.
 

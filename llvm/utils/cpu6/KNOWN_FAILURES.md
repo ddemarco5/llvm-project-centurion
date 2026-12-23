@@ -16,8 +16,9 @@ No pre-existing failures.
 `codegen-metrics.py` records these units as `error` in the baseline. They are
 not regressions:
 
-- `CodeGen/byte-frame-range.ll` (`-O0`, `-O2`): `LLVM ERROR: CPU6 byte frame
-  access is out of displacement range`. The test asserts this fatal error on
+- `CodeGen/byte-frame-range.ll` (`-O0`, `-O2`, each also with `+reserve-c`):
+  `LLVM ERROR: CPU6 byte frame access is out of displacement range`. The test
+  asserts this fatal error on
   purpose: there is no fallback for an out-of-range byte frame access yet
   (see "Not in this cleanup" in `CLEANUP_PLAN.md`).
 
