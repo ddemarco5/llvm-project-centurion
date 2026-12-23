@@ -930,6 +930,10 @@ void tools::getTargetFeatures(const Driver &D, const llvm::Triple &Triple,
   case llvm::Triple::msp430:
     msp430::getMSP430TargetFeatures(D, Args, Features);
     break;
+  case llvm::Triple::cpu6:
+    if (Args.hasArg(options::OPT_ffixed_c))
+      Features.push_back("+reserve-c");
+    break;
   case llvm::Triple::ve:
     ve::getVETargetFeatures(D, Args, Features);
     break;

@@ -1394,6 +1394,34 @@ SDValue CPU6TargetLowering::LowerRETURNADDR(SDValue Op,
   return SDValue(DAG.getMachineNode(CPU6::RETADDR, DL, MVT::i16), 0);
 }
 
+// With reserve-c, only an inline asm operand such as "={C}" copies to or from
+// C. The coalescer merges a value with the reserved register it is copied
+// from, and the value would then sit in C for the rest of its life, where an
+// interrupt overwrites it. It leaves a real transfer alone.
+static void transferReservedC(MachineFunction &MF) {
+  const auto &STI = MF.getSubtarget<CPU6Subtarget>();
+  if (!STI.reservesC())
+    return;
+  const TargetInstrInfo &TII = *STI.getInstrInfo();
+  const TargetRegisterInfo &TRI = *STI.getRegisterInfo();
+  for (MachineBasicBlock &MBB : MF)
+    for (MachineInstr &MI : make_early_inc_range(MBB)) {
+      if (!MI.isFullCopy())
+        continue;
+      Register Dst = MI.getOperand(0).getReg();
+      Register Src = MI.getOperand(1).getReg();
+      Register Phys = Dst.isPhysical() ? Dst : Src;
+      if (!Phys.isPhysical() || !TRI.regsOverlap(Phys, CPU6::rC))
+        continue;
+      unsigned Opc = Phys == CPU6::rC ? CPU6::XFR : CPU6::XFRB;
+      MachineInstr *New =
+          BuildMI(MBB, MI, MI.getDebugLoc(), TII.get(Opc), Dst).addReg(Src);
+      New->addRegisterDead(CPU6::rM, &TRI);
+      New->addRegisterDead(CPU6::rV, &TRI);
+      MI.eraseFromParent();
+    }
+}
+
 // JSR leaves the return address in X. Whether X still holds it where
 // RETADDR runs depends on hasFP, and a variable-sized alloca in any block
 // can make that true, so RETADDR is replaced only here, after every block
@@ -1406,6 +1434,7 @@ SDValue CPU6TargetLowering::LowerRETURNADDR(SDValue Op,
 //    prologue ahead of that load, since it reads X, a callee-saved register.
 void CPU6TargetLowering::finalizeLowering(MachineFunction &MF) const {
   TargetLowering::finalizeLowering(MF);
+  transferReservedC(MF);
   if (!MF.getFrameInfo().isReturnAddressTaken())
     return;
   const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();

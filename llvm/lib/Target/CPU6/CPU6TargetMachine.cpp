@@ -56,14 +56,31 @@ CPU6TargetMachine::CPU6TargetMachine(const Target &T, const Triple &TT,
     : CodeGenTargetMachineImpl(T, TT.computeDataLayout(), TT, CPU, FS, Options,
                                getEffectiveRelocModel(RM),
                                getEffectiveCodeModel(CM, CodeModel::Small), OL),
-      TLOF(std::make_unique<CPU6ELFTargetObjectFile>()),
-      Subtarget(TT, CPU, FS, *this) {
+      TLOF(std::make_unique<CPU6ELFTargetObjectFile>()) {
   initAsmInfo();
   // JSR is 3 bytes and RSR is 1. Outlining wins on size and loses a call,
   // so the default is minsize functions. -enable-machine-outliner=always
   // still outlines every function.
   setMachineOutliner(true);
   setSupportsDefaultOutlining(true);
+}
+
+// The function's own features win over the command line's. In an LTO link the
+// functions come from objects built with and without reserve-c, and the
+// linker's TargetMachine has neither.
+const CPU6Subtarget *
+CPU6TargetMachine::getSubtargetImpl(const Function &F) const {
+  Attribute CPUAttr = F.getFnAttribute("target-cpu");
+  Attribute FSAttr = F.getFnAttribute("target-features");
+  StringRef CPU =
+      CPUAttr.isValid() ? CPUAttr.getValueAsString() : StringRef(TargetCPU);
+  StringRef FS =
+      FSAttr.isValid() ? FSAttr.getValueAsString() : StringRef(TargetFS);
+
+  auto &ST = SubtargetMap[(CPU + "," + FS).str()];
+  if (!ST)
+    ST = std::make_unique<CPU6Subtarget>(TargetTriple, CPU, FS, *this);
+  return ST.get();
 }
 
 TargetTransformInfo

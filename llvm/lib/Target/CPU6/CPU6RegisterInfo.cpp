@@ -69,6 +69,12 @@ BitVector CPU6RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   Reserved.set(CPU6::rL);
   Reserved.set(CPU6::rM);
   Reserved.set(CPU6::rV);
+  // An interrupt overwrites CL, and RI takes the return level from CU.
+  if (MF.getSubtarget<CPU6Subtarget>().reservesC()) {
+    Reserved.set(CPU6::rC);
+    Reserved.set(CPU6::rCU);
+    Reserved.set(CPU6::rCL);
+  }
   // X holds the frame pointer in a function that realigns S.
   if (MF.getSubtarget().getFrameLowering()->hasFP(MF)) {
     Reserved.set(CPU6::rX);

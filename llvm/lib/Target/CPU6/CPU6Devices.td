@@ -6,7 +6,18 @@
 //
 //===----------------------------------------------------------------------===//
 
-// A target needs at least one processor. CPU6 has one and no features.
+// Taking an interrupt writes the interrupted level's flags and page map over
+// the low byte of that level's own C, and RI reads the level to return to
+// from the high byte of the handler's C. So code that runs with interrupts
+// enabled, and code that runs in a handler, can keep nothing in C. This is
+// off by default: other code gets a caller-saved register out of it.
+def FeatureReserveC
+    : SubtargetFeature<"reserve-c", "ReserveC", "true",
+                       "Never allocate C, for code that runs with interrupts "
+                       "enabled or in an interrupt handler">;
+
+// A target needs at least one processor. CPU6 has one, and it turns on no
+// features.
 // No per-instruction scheduling data. The model only says CPU6 has no
 // latency to hide: one instruction at a time, and every result, a load's
 // included, is ready for the next instruction. Without it the

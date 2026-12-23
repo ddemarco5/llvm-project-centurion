@@ -40,12 +40,12 @@ public:
       : BaseT(TM, F.getDataLayout()), ST(TM->getSubtargetImpl(F)),
         TLI(ST->getTargetLowering()) {}
 
-  // A, B, X, Y, Z and C. S and P are reserved, and X is too in a function
-  // that realigns the stack, which this cannot see. There are no vector
-  // registers.
+  // A, B, X, Y, Z, and C unless it is reserved. S and P always are, and X is
+  // too in a function that realigns the stack, which this cannot see. There
+  // are no vector registers.
   unsigned getNumberOfRegisters(unsigned ClassID) const override {
     bool Vector = ClassID == 1;
-    return Vector ? 0 : 6;
+    return Vector ? 0 : ST->reservesC() ? 5 : 6;
   }
 
   TypeSize

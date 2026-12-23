@@ -5708,6 +5708,8 @@ def mno_restrict_it: Flag<["-"], "mno-restrict-it">, Group<m_arm_Features_Group>
 def marm : Flag<["-"], "marm">, Alias<mno_thumb>;
 def ffixed_r9 : Flag<["-"], "ffixed-r9">, Group<m_Group>,
   HelpText<"Reserve the r9 register (ARM/Hexagon/x86_64 only)">;
+def ffixed_c : Flag<["-"], "ffixed-c">, Group<m_Group>, Flags<[TargetSpecific]>,
+  HelpText<"Reserve the C register, for code that runs with interrupts enabled (CPU6 only)">;
 def mno_movt : Flag<["-"], "mno-movt">, Group<m_arm_Features_Group>,
   HelpText<"Disallow use of movt/movw pairs (ARM only)">;
 def mcrc : Flag<["-"], "mcrc">, Group<m_Group>,

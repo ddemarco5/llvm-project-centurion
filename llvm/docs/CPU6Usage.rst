@@ -69,6 +69,46 @@ atomic operations to ``__atomic_*`` libcalls (``__atomic_load_1``,
 provide those symbols. The backend does not inline them. ``DI`` and
 ``EI`` mask interrupts; they are not used as atomics.
 
+Interrupts
+==========
+
+The machine has 16 interrupt levels, each with its own ``A``, ``B``, ``X``,
+``Y``, ``Z``, ``S``, ``C`` and ``P``. A handler runs on its own level's
+registers, so an interrupt leaves the interrupted code's registers alone,
+except ``C``:
+
+* Taking an interrupt writes the interrupted level's flags (``CL`` bits 7-4)
+  and page map (bits 3-0) over the low byte of that level's ``C``. ``CU``
+  keeps its value. On CenREE, ``C`` = ``0x1234`` reads ``0x1200`` after one
+  interrupt, and ``0xFFFF`` with Link and Fault set reads ``0xFF30``.
+* In the handler, the top four bits of ``CU`` are the level ``RI`` returns
+  to. A handler that changes them returns to the wrong level. ``RI`` does not
+  keep the handler's own ``CL`` either.
+
+By default the compiler allocates ``C`` like any other caller-saved
+register. A value it keeps there while interrupts are enabled is silently
+corrupted. ``-ffixed-c`` keeps the compiler out of ``C``, ``CU`` and ``CL``::
+
+   clang -target cpu6 -ffixed-c -O2 -c prog.c
+
+It is the ``reserve-c`` target feature: ``llc -mattr=+reserve-c``,
+``__attribute__((target("reserve-c")))`` on one C function, or
+``"target-features"="+reserve-c"`` on a function in IR. The feature belongs to
+each function, so it survives an LTO link and is not lost when objects built
+with and without it are linked together.
+
+* Build everything that can be interrupted with it, including libraries and
+  the compiler-rt builtins, and everything a handler calls. The linker does
+  not check. Code that runs only while interrupts are disabled does not need
+  it.
+* It does not look inside inline assembly. An asm statement may still name
+  ``C``, and then the same rules apply to it. An operand tied to ``C``, such
+  as ``"={C}"``, is moved out of ``C`` right after the asm and into it right
+  before, so the value is not left there across other code.
+* The code is somewhat larger and slower, because one register fewer means
+  more saves and spills. Without the option, enable interrupts only inside one
+  asm statement that lists ``"C"`` as a clobber.
+
 Floating point and exceptions
 =============================
 

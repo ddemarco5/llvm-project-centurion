@@ -10,6 +10,7 @@
 #define LLVM_LIB_TARGET_CPU6_CPU6TARGETMACHINE_H
 
 #include "CPU6Subtarget.h"
+#include "llvm/ADT/StringMap.h"
 #include "llvm/CodeGen/CodeGenTargetMachineImpl.h"
 #include <optional>
 
@@ -17,7 +18,8 @@ namespace llvm {
 
 class CPU6TargetMachine : public CodeGenTargetMachineImpl {
   std::unique_ptr<TargetLoweringObjectFile> TLOF;
-  CPU6Subtarget Subtarget;
+  // One per CPU and feature string, made when a function first asks for it.
+  mutable StringMap<std::unique_ptr<CPU6Subtarget>> SubtargetMap;
 
 public:
   CPU6TargetMachine(const Target &T, const Triple &TT, StringRef CPU,
@@ -26,9 +28,7 @@ public:
                     std::optional<CodeModel::Model> CM, CodeGenOptLevel OL,
                     bool JIT);
 
-  const CPU6Subtarget *getSubtargetImpl(const Function &) const override {
-    return &Subtarget;
-  }
+  const CPU6Subtarget *getSubtargetImpl(const Function &F) const override;
 
   TargetPassConfig *createPassConfig(PassManagerBase &PM) override;
 

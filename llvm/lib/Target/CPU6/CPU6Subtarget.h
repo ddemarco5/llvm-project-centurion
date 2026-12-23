@@ -7,8 +7,8 @@
 //===----------------------------------------------------------------------===//
 //
 // The subtarget is the bag of objects the rest of codegen asks for: instruction
-// info, register info, frame lowering, and DAG lowering. One CPU6 device is
-// enough, so one subtarget is shared by every function.
+// info, register info, frame lowering, and DAG lowering. There is one CPU6
+// device; functions with different features (reserve-c) get their own.
 
 #ifndef LLVM_LIB_TARGET_CPU6_CPU6SUBTARGET_H
 #define LLVM_LIB_TARGET_CPU6_CPU6SUBTARGET_H
@@ -51,7 +51,14 @@ public:
 
   bool enableMachineScheduler() const override;
 
+  // The compiler may not use C (FeatureReserveC).
+  bool reservesC() const { return ReserveC; }
+
 private:
+  // Before InstrInfo: ParseSubtargetFeatures sets it while InstrInfo is
+  // being initialized.
+  bool ReserveC = false;
+
   CPU6InstrInfo InstrInfo;
   CPU6FrameLowering FrameLowering;
   CPU6TargetLowering TLInfo;

@@ -161,7 +161,8 @@ public:
   EmitInstrWithCustomInserter(MachineInstr &MI,
                               MachineBasicBlock *BB) const override;
 
-  // Replaces RETADDR once every block is selected and hasFP is final.
+  // Replaces RETADDR once every block is selected and hasFP is final, and
+  // the copies to and from a reserved C.
   void finalizeLowering(MachineFunction &MF) const override;
 
 private:

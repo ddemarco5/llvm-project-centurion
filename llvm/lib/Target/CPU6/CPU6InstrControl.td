@@ -22,9 +22,11 @@ def HLT : OneByteOp<0x00, "HLT">;     // Halt
 // llvm.trap is noreturn, so it is the terminating HLT; llvm.ubsantrap is
 // legalized to it. llvm.debugtrap (Zig's @breakpoint) is HLT too, but the
 // code after it runs once level 15 returns, so that HLT does not end the
-// block.
+// block. CenREE: it leaves the flags and page map of the level that ran it in
+// that level's CL. CU, the other registers and the flags are unchanged after
+// the RI.
 def : Pat<(trap), (HLT)>;
-let isCodeGenOnly = 1, hasSideEffects = 1 in
+let Defs = [rCL], isCodeGenOnly = 1, hasSideEffects = 1 in
 def HLTdebug : OneByteOp<0x00, "HLT">;
 def : Pat<(debugtrap), (HLTdebug)>;
 let hasSideEffects = 0 in

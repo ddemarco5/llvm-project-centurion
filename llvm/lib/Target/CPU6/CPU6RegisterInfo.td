@@ -83,7 +83,8 @@ let SubRegIndices = [sub_hi, sub_lo] in {
 // Z, Y, X; X also holds the return address, and JSR writes it. A function
 // optimized for size takes X, Y, Z instead: X has one-byte forms (INX, DCX,
 // XAX), and X through Z save together in one STK X,5. Measured on the
-// metrics corpus (OPTIMIZATION_PLAN O3.1). S and P are reserved.
+// metrics corpus (OPTIMIZATION_PLAN O3.1). S and P are reserved, and
+// getReservedRegs adds C under FeatureReserveC.
 def GPR : RegisterClass<"CPU6", [i16], 8, (add rA, rB, rX, rY, rZ, rS, rC, rP)> {
   let AltOrders = [(add rA, rB, rC, rZ, rY, rX, rS, rP),
                    (add rA, rB, rC, rX, rY, rZ, rS, rP)];
