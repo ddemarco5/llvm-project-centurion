@@ -12,10 +12,18 @@
 
 // 0x2E page-table ops, on the extended-mode operands (CPU6InstrFormats.td):
 // the wiki form is `2E ssssmmnn`, and load7 uses both 5-byte and 6-byte tails
-// (`2e 1c 78 80 d3`, `2e 30 a1 fc a0 fb`). They change the MMU's page map,
-// and each moves map entries to or from memory; which way FLM and MFM go is
-// not characterized, so every form is marked as both loading and storing.
-// The literal-source forms are the _M3 ones.
+// (`2e 1c 78 80 d3`, `2e 30 a1 fc a0 fb`). The literal-source forms are the
+// _M3 ones.
+//
+// The first operand is a selector byte, n << 3 | map, and the second is where
+// the one-byte map entries are in memory. In the register form both registers
+// hold addresses. Checked on the CenREE microcode, where no form changes a
+// flag:
+//   LSM, SSM  load or store the entry of page n
+//   LDM, STM  load or store the entries of pages 0 to n
+//   FLM       load all 32 entries, starting at page n and wrapping
+//   MFM       trapped to level 15 in every form tried; its use is unknown
+// Every form is marked as both loading and storing, which is safe for all.
 
 foreach OP = [OpSel<"LDM", 0>, OpSel<"STM", 1>, OpSel<"LSM", 2>,
               OpSel<"SSM", 3>, OpSel<"FLM", 4>, OpSel<"MFM", 5>] in

@@ -10,7 +10,7 @@ description: >-
 
 CPU6 descends from the Eldorado Electrodata **EE200**. Much opcode/flag/addressing knowledge comes from EE200 docs plus Centurion-specific differences.
 
-Use [EtchedPixels/Centurion](https://github.com/EtchedPixels/Centurion) for architecture notes and a practical instruction-set emulator. Known CPU6-vs-EE200 deltas called out there include DMA (`2F`), MMU (`2E`, `47xx`/`35xx`/`7Exx`/`7Fxx`), syscall-like `0x0F`, IPL jump `0x76`, and V-flag quirks (e.g. `22 32`).
+Use [EtchedPixels/Centurion](https://github.com/EtchedPixels/Centurion) for architecture notes and a practical instruction-set emulator. Known CPU6-vs-EE200 deltas called out there include DMA (`2F`), MMU (`2E`; its notes also list `47xx`/`35xx`/`7Exx`/`7Fxx`, but those are block operations, `SLR` on memory, `STK` and `POP`), syscall-like `0x0F`, IPL jump `0x76`, and V-flag quirks (e.g. `22 32`).
 
 When implementing or changing the LLVM target:
 

@@ -96,10 +96,57 @@ access.
 
 ## Programming interface (ISA)
 
-Page-map transfers are the `0x2E` page group (`LDM`/`STM`/`LSM`/`SSM`/`FLM`/`MFM`
-and related encodings in `CPU6InstrSystem.td`). Transfers use virtual addresses;
-there is no MMU bypass for the data being moved. DMA is a separate `0x2F`
-engine.
+Verified on CenREE (hosted v0.23, 2026-12-22). `page-aperture.c` and
+`dma-hawk.c` in `llvm/utils/cpu6/cenree/programs/` are the runnable examples.
+
+### Page map (`0x2E`)
+
+Each instruction takes a selector byte, `n << 3 | map`, then the memory that
+holds the one-byte entries. That memory is a logical address in the current
+map; there is no MMU bypass. No form changes a flag.
+
+| Instruction | Moves | Microcycles (literal selector) |
+|---|---|---|
+| `LSM` | memory -> the entry of page n | 67 |
+| `SSM` | the entry of page n -> memory | 70 |
+| `LDM` | memory -> the entries of pages 0..n | 70 for 1, 94 for 4, 246 for 23 |
+| `STM` | the entries of pages 0..n -> memory | 73 for 1, 106 for 4, 315 for 23 |
+| `FLM` | memory -> all 32 entries, starting at page n and wrapping | 315 |
+| `MFM` | unknown: all five forms tried trapped to level 15 | |
+
+`LSM 176,(entry)` points page 22 of map 0 at the frame in the byte `entry`.
+In the register form `LSM A,B`, both registers hold **addresses**: A of the
+selector byte, B of the entry byte. An odd register nibble traps.
+
+### DMA (`0x2F`)
+
+The second byte is a register nibble, then a selector. No form changes a flag.
+Selectors A-F, and an odd nibble in a word form, trap to level 15.
+
+| Selector | Instruction | Effect |
+|---|---|---|
+| 0, 1 | `SAD r`, `RAD r` | set, read the address; it ends one past the last byte |
+| 2, 3 | `SCT r`, `RCT r` | set, read the count, which is NOT(bytes); it ends at FFFF |
+| 4 | `SDV n` | select the device from a constant, low 2 bits |
+| 5 | `RDV r` | **select** the device from a register, low 2 bits; it reads nothing |
+| 6, 7 | `EAB`, `DAB` | enable, disable the channel; the nibble is ignored |
+| 8 | `SMN r` | set the page map DMA uses, 0-7, from the low byte of r |
+| 9 | `RMN r` | read that map number, low 2 bits only, into the low byte of r |
+
+- The address is logical and goes through the **`SMN` map**, not the map the
+  program runs under. It is map 0 after reset. Each page is translated
+  separately, so a transfer can cross onto a frame that is not adjacent.
+- Never start a transfer of 0 bytes: a count of FFFF does not stop. On the
+  Hawk it ran for 12,800 bytes, until the disk raised an address error.
+- DMA to logical 0000-00FF through frame 0 reaches the RAM there, not the
+  register file.
+- The completion interrupt enters **level 2**, and only from level 0 or 1. It
+  needs `EAB`, the device selected, and the device's interrupt gate on.
+- In inline asm, give `SMN`/`RMN` a named low byte (`"{AL}"`), and add a
+  `"memory"` clobber: the compiler cannot see the transfer.
+- Not tested: real hardware, the FFC and CMD controllers, and CenREE's fast
+  engine. CenREE's Hawk also moves data with the channel disabled or another
+  device selected, so a working transfer there does not prove the setup.
 
 ## Verification checklist
 
