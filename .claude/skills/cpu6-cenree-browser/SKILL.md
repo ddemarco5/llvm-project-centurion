@@ -51,10 +51,19 @@ cannot fold the computation, compute, then store to
 - `volatile ... cpu6_result`: optional; always read back for debugging.
 
 Source comments add checks: `// CENREE-EXPECT: cpu6_result=002a` (hex bytes,
-big-endian, so an `int` 42 is `002a`), `// CENREE-SHOW: sym`, and
+big-endian, so an `int` 42 is `002a`), `// CENREE-SHOW: sym`,
 `// CENREE-STEPS: 20000000` for a long run (default cap 5,000,000
-microsteps). `.bss` is zero in the image (`lld/ELF/cpu6.ld` stores it), so
-zero-initialised globals need no startup code.
+microsteps), and `// CENREE-DISK: 64` for a disk (below). `.bss` is zero in
+the image (`lld/ELF/cpu6.ld` stores it), so zero-initialised globals need no
+startup code.
+
+`CENREE-DISK: n` puts n 400-byte sectors on Hawk unit 0 for the run. Byte i
+of sector s is `(s * 37 + i + (i >> 8) * 64) & 255`, so a program can check
+what it read. Without it the disk model does not run, and a program that
+polls the Hawk's busy bit never ends. The model would move data even with
+the DMA channel disabled or set to another device; the harness fails such a
+run and lists it in `diskErrors`. `dma-hawk.c` and `page-aperture.c` show
+DMA (0x2F) and the page map (0x2E) from inline asm.
 
 Keep a targeted program small: exercise the one path a change touched (one
 wide multiply, one shift loop, one memcmp), not a whole application. Runs

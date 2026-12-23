@@ -20,6 +20,7 @@ Source comments add more:
   CENREE-EXPECT: <symbol>=<hex bytes>   required memory contents after HLT
   CENREE-SHOW: <symbol>                 read back without checking
   CENREE-STEPS: <n>                     microstep cap (default 5,000,000)
+  CENREE-DISK: <n>                      n patterned sectors on Hawk unit 0
 """
 
 import argparse
@@ -101,7 +102,7 @@ def main():
     if args.builtins:
         srcs += [RT / f"{n}.c" for n in BUILTINS[args.builtins]]
 
-    expects, shows, steps = {}, [], args.steps
+    expects, shows, steps, disk = {}, [], args.steps, None
     for e in args.expect:
         k, v = e.split("=", 1)
         expects[k] = v.lower()
@@ -129,6 +130,9 @@ def main():
             m = re.search(r"CENREE-STEPS:\s*(\d+)", text)
             if m and steps is None:
                 steps = int(m.group(1))
+            m = re.search(r"CENREE-DISK:\s*(\d+)", text)
+            if m:
+                disk = int(m.group(1))
 
     entry_sym = args.entry or "_start"
     link = [lld, "-m", "elf32cpu6", "-T", ROOT / "lld/ELF/cpu6.ld",
@@ -189,6 +193,8 @@ def main():
     }
     if steps:
         call["steps"] = steps
+    if disk:
+        call["disk"] = disk
     js = "await cpu6RunZ(" + json.dumps(call) + ")\n"
     out.with_suffix(".run.js").write_text(js, encoding="utf-8")
     print(f"{binf}: {len(img)} bytes, entry 0x{call['entry']:x}, "

@@ -12,6 +12,7 @@
 //   bpl     backplane: readbyte(pa), writebyte(pa, v). Map 0 is identity
 //           below 60 KiB, so a physical address is the logical address.
 //   io_mux  MUX card: muxports[0] is CRT0 / MUX0 (F200 status, F201 data).
+//   io_dsk2 DSK2 Hawk controller (F140): run(n), reset(), units[0].image
 //
 // cpu.step() runs one microinstruction, so the step count between two
 // instruction boundaries is that instruction's cost in microcycles.
@@ -21,6 +22,35 @@
   const W = (a, v) => bpl.writebyte(a, v & 0xff);
   const hex = (a, n) =>
     Array.from({ length: n }, (_, i) => R(a + i).toString(16).padStart(2, '0')).join('');
+
+  // Hawk unit 0 for one run: `sectors` 400-byte sectors, where byte i of
+  // sector s is (s * 37 + i + (i >> 8) * 64) & 255, so a program can check
+  // what it read. The model finishes a command only when run() ticks it, and
+  // it moves data even when the DMA channel is disabled or set to another
+  // device. A program that relies on that is wrong, so it goes in `errors`.
+  function mountDisk(sectors, errors) {
+    const data = new Uint8Array(sectors * 400);
+    for (let s = 0; s < sectors; s++)
+      for (let i = 0; i < 400; i++) data[s * 400 + i] = s * 37 + i + (i >> 8) * 64;
+    const unit = io_dsk2.units[0], old = unit.image;
+    unit.image = { type: 'hawk', filename: 'cpu6Run', stride: 400,
+                   backing_data: data.buffer, protect: false, data };
+    io_dsk2.reset();
+    io_dsk2.clear_errors();
+    io_dsk2.sel_address = unit.sel_address = 0;
+    io_dsk2.seek_done = false;
+    const write = io_dsk2.writebyte;
+    io_dsk2.writebyte = function (a, v) {
+      if (a === 8 && [0, 1, 4, 5].includes(v & 7) && !this.dma_selected)
+        errors.push(`disk command ${v & 7} without EAB and device 0 selected`);
+      return write.call(this, a, v);
+    };
+    return () => {
+      delete io_dsk2.writebyte;            // back to the class's own method
+      io_dsk2.reset();
+      unit.image = old;
+    };
+  }
 
   // opts:
   //   img      hex string; byte 0 is loaded at `base`
@@ -35,6 +65,7 @@
   //   log      keep [pc, cc, cycles] per instruction in window.__log (default true)
   //   console  bind a recorder to MUX0 and program it 0xC5 like WIPL
   //            (default true); captured text has bit 7 stripped
+  //   disk     sectors on Hawk unit 0 (default none, and the disk is not run)
   window.cpu6Run = function cpu6Run(opts) {
     const base = opts.base ?? 0x100;
     const entry = opts.entry ?? base;
@@ -71,11 +102,15 @@
       });
     }
 
+    const diskErrors = [];
+    const unmount = opts.disk ? mountDisk(opts.disk, diskErrors) : null;
+
     cpu.set_pc(entry);
     const log = [];
     let prevB = true, last = 0, s = 0, instrs = 0, halted = false;
     try {
       for (; s < cap; s++) {
+        if (unmount) io_dsk2.run(1);       // once per microstep, as the page does
         cpu.step();
         if (useConsole && (s & 63) === 0) port.run_tx();
         const b = cpu.at_boundry;
@@ -90,6 +125,7 @@
       if (useConsole) for (let i = 0; i < 64; i++) port.run_tx();  // flush the last byte
     } finally {
       if (useConsole) port.bind_dev(oldDev);
+      if (unmount) unmount();
     }
 
     const finalPc = cpu.memaddr;
@@ -102,6 +138,7 @@
     for (const [name, want] of Object.entries(opts.expect ?? {})) {
       if ((mem[name] ?? '') !== want.toLowerCase()) { pass = false; mismatches.push(name); }
     }
+    if (diskErrors.length) pass = false;
     window.__log = log;
     const res = {
       pass, halted, cleanHalt,
@@ -110,6 +147,7 @@
       console: out,
       ms: Math.round(performance.now() - t0),
     };
+    if (diskErrors.length) res.diskErrors = diskErrors;
     if (opts.name) res.name = opts.name;
     window.__last = res;
     return JSON.stringify(res);
